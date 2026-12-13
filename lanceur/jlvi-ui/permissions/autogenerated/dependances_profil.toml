@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-dependances-profil"
+description = "Enables the dependances_profil command without any pre-configured scope."
+commands.allow = ["dependances_profil"]
+
+[[permission]]
+identifier = "deny-dependances-profil"
+description = "Denies the dependances_profil command without any pre-configured scope."
+commands.deny = ["dependances_profil"]

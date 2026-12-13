@@ -1,0 +1,1989 @@
+//! The warm manifest: for each title pipeline made in an earlier run of the
+//! same build, the name of its blob on disk (`super::blobs::name`), so that a
+//! start after the first passes over a pipeline made only for its blob
+//! (`super::make`, `Pending::make`) without translating its shaders or
+//! describing its host pipeline (`HostPipeline::new`) to learn that name.
+//!
+//! Ported from LarpCity (`gamingwithhomie69/larpcity` `pipeline/manifest.rs`,
+//! GPL-3.0-or-later) and adapted to VODKA's shader-cache identity and runtime
+//! switches.
+//!
+//! A blob's name is a hash of the host description, which follows from the
+//! title pipeline's key only for one build of everything between them: the
+//! executable (translator, root signatures, the host's description of the
+//! state), the translation's settings ([`translation_settings`]), the
+//! screen effects the translations leave out (`crate::screen_effects`, by
+//! their value, whether the environment or the settings file asked for them),
+//! the shader replacements, the static samplers' places (`super::samplers`), the
+//! host's D3D12 runtime and the environment's switches. The file holds a hash
+//! of all of them ([`Parts`]); a file of another identity is not read, and the
+//! next save writes it anew. A name with this run's own sampler places is never
+//! kept ([`note`]). A pipeline passed over by the manifest still has its blob
+//! checked on disk (`super::blobs::on_disk`), so a missing or deleted blob is
+//! made as before.
+//!
+//! The file, `warm-manifest-v1.bin` beside the blobs: [`MAGIC`], the
+//! identity (32 bytes), then records of 32 bytes: the title pipeline's key
+//! and its blob's name, 16 bytes each (both are 32 hex digits). A torn last
+//! record is ignored; of two records of one key the later wins. It is written
+//! whole, to a temporary name renamed over it, by whoever saves the list of
+//! creations (`super::blobs::save_created`), when something changed.
+//!
+//! (JLVI 0.5.3, vodka PR #1314) With `LARP_WARM_MANIFEST_SCOPED`
+//! (`crate::perf_flags::warm_manifest_scoped`, off unless 1) each identity has
+//! a file of its own, `warm-manifest-v1-<identity in hex>.bin`, of the same
+//! format ([`manifest_path`]); the legacy file above is read where this
+//! identity has none and it is of this identity, and is never written again
+//! ([`read_scoped`]). Two settings sharing the folder then keep a manifest each.
+//!
+//! `LARP_WARM_MANIFEST` (read as `larp_core::switch::word_in` reads a word):
+//! unset, empty, `1`, `on`, `true` or `yes` on; `0`, `off`, `false` or `no`
+//! off; `verify` makes each pipeline the manifest would pass over anyway and
+//! warns of an entry whose name differs. Any other value warns and is on.
+
+use std::collections::HashMap;
+use std::ffi::{OsStr, OsString};
+use std::fs::File;
+use std::io::{self, Write};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Mutex, OnceLock};
+
+use larp_shader::emit::Strips;
+
+/// The one file of every identity (0.5.2), and the legacy one read with
+/// `LARP_WARM_MANIFEST_SCOPED` ([`read_scoped`]).
+const LEGACY_FILE: &str = "warm-manifest-v1.bin";
+const MAGIC: &[u8; 8] = b"VICMAN01";
+/// The first of the identity's parts: a change of the format or of what a
+/// name follows from changes it.
+const VERSION: &[u8] = b"warm-manifest-v1";
+const IDENTITY: usize = 32;
+const HEADER: usize = MAGIC.len() + IDENTITY;
+const RECORD: usize = 32;
+
+/// Variables of these names change nothing a blob's name follows from:
+/// runtime knobs, logging, UI/presentation toggles, stall and crash
+/// diagnostics, thread placement, and this switch itself.
+///
+/// (JLVI, jalon 208, after larpcity 443a1fa7 #5011, f882d559 #5003 and
+/// ec83def5 #5890.) A blob's name follows from the title pipeline's key (its
+/// shaders' containers and its graphics state) and from the layer's own
+/// translation, root signatures, description and static samplers. A variable
+/// that changes only the title's code or behaviour, where and at what
+/// priority threads run, the input, the sound, the storage, the presentation
+/// or the workers changes which pipelines are asked for and when, never the
+/// name of one. Each of those after `LARP_MOUSE_RAW_THREAD` was followed
+/// from where it is read and reaches none of these (larpcity's two input
+/// names are read nowhere here); left in the identity, every
+/// settings A/B that flipped one threw the manifest away and measured a
+/// start that translated again. Left in on purpose: `LARP_MIP_BIAS`
+/// (samplers), `LARP_DENORMALS` (the float mode of title threads, which may
+/// translate), `LARP_DATA_DIR` (not traced through; the screen effects of its
+/// `settings.ini` are in by their value, [`Parts::effects`]) and the output
+/// size, upscaler and HDR family (not traced through). The screen effects'
+/// own variables are in by their value too ([`BY_VALUE`]).
+///
+/// vodka 0.6.0's own runtime switches (thread priorities and cores, the
+/// hitch line, direct heap and object writes, merged barriers, shed DXIL,
+/// texture compaction and GPU detiling, DLSS SR kept with RR, the alias
+/// pool's tiles, Frame Warp's library and `LARP_FRAME_WARP*`) are in the
+/// list too: each was followed to where it is read, and none reaches a
+/// translation, a root signature, a description or a static sampler.
+/// vodka 0.6.1 to 0.6.3's switches (upload arenas and heaps, residency, the
+/// mips' read pool, the texture allocator's answers and search, and those
+/// after them below) were followed the same way (JLVI 0.5).
+///
+/// The game features ported from MiniXS v2.1.2 (JLVI, 12/12) are in it too:
+/// the keyboard layout and the scope zoom (input), the field of view (the
+/// viewport made from the camera's frame), Reflex's sleep, the pad's hidden
+/// cursor, F12 screenshots and the launcher sync (files of the layer's).
+///
+/// A slice, not an array: its length is no longer kept by hand.
+const RUNTIME_ONLY: &[&str] = &[
+    "LARP_PRELOAD",
+    "LARP_KEEP_GRAPHICS_PIPELINES",
+    "LARP_KEEP_DRAWN_PIPELINES",
+    "LARP_KEEP_WORLD_LOAD",
+    "LARP_KEPT_MIPS_MB",
+    "LARP_QUAD_PREWARM",
+    "LARP_QUAD_VARIANT_WAIT",
+    "LARP_PIPELINE_WAIT_MS",
+    "LARP_PIPELINE_HOLD_PRIORITY",
+    "LARP_PIPELINE_BLOBS_MEMORY_MB",
+    "LARP_WORKER_STACK_MB",
+    "LARP_LOG",
+    "LARP_CARD_TIMES",
+    "LARP_TRACY_FINE",
+    "LARP_TRACY_WAIT",
+    "LARP_WARM_MANIFEST",
+    "LARP_STALL_S",
+    "LARP_STACKS",
+    "LARP_STACKS_AT_KILL",
+    "LARP_TITLE_WATCHDOG",
+    "LARP_SUBMIT_AHEAD",
+    "LARP_HIDE_PIPELINE_BANNER",
+    "LARP_GAME_LANGUAGE",
+    "LARP_WEATHER_FIX",
+    "LARP_VSYNC",
+    "LARP_MOUSE_RAW_THREAD",
+    // Where threads run and at what priority.
+    // `larp_hle` `placement`: the cores title and frame threads are bound to.
+    "LARP_CORES",
+    // `placement`: whether the layer's background threads (pipeline workers
+    // and blob writers, storage) move onto the host's E-cores in play
+    // (jalon 209, MiniXS #608).
+    "LARP_CORES_BG",
+    // `placement`: whether the title may turn the process's wake boosts off.
+    "LARP_PRIORITY_BOOST",
+    // `placement`: the cap on the priorities the title gives its threads.
+    "LARP_TITLE_PRIORITY_MAX",
+    // `host`: the relay threads' priority (`boost_mmcss_games`).
+    "LARP_RELAY_PRIORITY",
+    // `host`: whether that priority is MMCSS's "Games" task.
+    "LARP_MMCSS_RELAY",
+    // `make`: how many pipeline workers, as `LARP_PRELOAD_THREADS` says.
+    "LARP_PIPELINE_WORKERS",
+    // `make`: how many of the workers may run in play.
+    "LARP_IN_WORLD_PIPELINE_WORKERS",
+    // `make`: the driver compiler threads' priority in play.
+    "LARP_NV_COMPILER_PRIO",
+    // `make`: whether that priority is changed at all.
+    "LARP_THROTTLE_NV_COMPILER",
+    // `make`: whether a draw waits for every graphics pipeline.
+    "LARP_WAIT_PIPELINES",
+    // `make`: no preload of the listed pipelines (the manifest is not read).
+    "LARP_LAZY_PIPELINES",
+    // `list::thin`: how many threads translate the title's command lists.
+    "LARP_THIN_THREADS",
+    // The title's CPU code and settings (`larp_loader`, `apps/larp`,
+    // `larp_hle`): what the title runs, never a shader a key names.
+    // `insertq` made a call to a thunk where it faults, or emulated.
+    "LARP_PATCH_INSERTQ",
+    // `monitorx` and `mwaitx` patched where they fault, or emulated.
+    "LARP_PATCH_WAITS",
+    // The `clzero` loops patched at load, or emulated.
+    "LARP_PATCH_CLZERO",
+    // The sites of the instructions the host lacks rewritten at load, or
+    // where they first fault (JLVI, natif-chargement).
+    "LARP_NATIVE_EAGER",
+    // A count of the emulated `clzero`, for the log.
+    "LARP_CLZERO_STATS",
+    // The `native:` line, the emulated instructions by kind and site (JLVI,
+    // natif-compteur): the log only.
+    "LARP_NATIVE_STATS",
+    // The 15-byte `clzero` loop patched where it first faults, or emulated
+    // (JLVI, natif-instructions): title code only.
+    "LARP_PATCH_NATIVE",
+    // Sites still rewritten where they fault once the pass at load
+    // succeeded, or only emulated (JLVI 0.6): title code only.
+    "LARP_PATCH_AT_RUNTIME",
+    // The title's fence wait detoured to `WaitOnAddress` (`hooks.rs`).
+    "LARP_OPT_FENCE_WAIT",
+    // The title's limit on the camera's turn between frames (`hooks.rs`).
+    "LARP_TURN_LIMIT",
+    // A jump in the title's exposure meter (`hooks.rs`), not a translation.
+    "LARP_AIM_VIGNETTE",
+    // The title's tint lookup leaving on a missing key (`hooks.rs`).
+    "LARP_TINT_EXIT",
+    // Title functions replaced whole by native versions (`native_funcs.rs`,
+    // `larp_game::native`): title code, no pipeline.
+    "LARP_NATIVE_FUNCS",
+    // The title's recording threads: its arrays and counts (`subrender.rs`).
+    "LARP_SUBRENDER_WORKERS",
+    // The title's denoiser filters patched out (`run.rs`).
+    "LARP_TITLE_DENOISERS",
+    // Draw distances in the title's settings block (`larp_hle::settings`).
+    "LARP_DRAW_SCALE",
+    // The title's crowd multiplier (`larp_hle::population`).
+    "LARP_CROWD_DENSITY",
+    // The title's traffic multiplier (`larp_hle::population`).
+    "LARP_TRAFFIC_DENSITY",
+    // The title's view mode (`larp_hle::firstperson`).
+    "LARP_FIRST_PERSON",
+    // The title's frame interval and the frame clock (`frame::apply_live_fps`).
+    "LARP_FRAME_RATE",
+    // The add-ons the store says are owned: what the title loads has its keys.
+    "LARP_OWNED",
+    // The handle of the process a relaunch replaces, taken out at the start.
+    "LARP_RELAUNCHED_FROM",
+    // Native mods (`apps/larp` `mods.rs`): which libraries are loaded before
+    // the title runs, by `LoadLibraryW` alone; what is in them never was a
+    // part of the identity.
+    // Loads the mods folder.
+    "LARP_MODS",
+    // Loads none.
+    "LARP_NO_MODS",
+    // A folder of mods read first.
+    "LARP_MODS_DIR",
+    // Input (`larp_hle` `gameinput`, which gives larp-gpu only window
+    // messages and the overlay's keys).
+    // The title's button prompts, by a hook of its code (`run.rs`).
+    "LARP_PROMPTS",
+    // A scripted pad (a path a test harness gives each run).
+    "LARP_INPUT_SCRIPT",
+    // Mouse and keyboard on or off.
+    "LARP_MNK",
+    // The mouse and keyboard bindings' file.
+    "LARP_MNK_BINDINGS",
+    // Which reader takes the PlayStation pads (HID or none).
+    "LARP_DUALSENSE",
+    // The PlayStation pad's haptics.
+    "LARP_DS_HAPTICS",
+    // The PlayStation pad's light bar.
+    "LARP_DS_LIGHTBAR",
+    // The PlayStation pads read through SDL instead.
+    "LARP_DS_SDL",
+    // The PlayStation pad's touchpad.
+    "LARP_DS_TOUCHPAD",
+    // The PlayStation pad's adaptive triggers.
+    "LARP_DS_TRIGGERS",
+    // The triggers' rumble.
+    "LARP_DS_TRIGGER_RUMBLE",
+    // The triggers' strength.
+    "LARP_DS_TRIGGER_STRENGTH",
+    // The haptics' gain.
+    "LARP_HAPTICS_GAIN_DB",
+    // The haptics' log.
+    "LARP_HAPTICS_LOG",
+    // The pad effects' log.
+    "LARP_PAD_EFFECTS_LOG",
+    // How long the pad test (an ignored test) prints.
+    "LARP_PAD_SECONDS",
+    // Where SDL's library is.
+    "LARP_SDL_PATH",
+    // larpcity's input mapping, which no code of JLVI reads.
+    "LARP_CONTROLS",
+    // larpcity's controls file, which no code of JLVI reads.
+    "LARP_CONTROLS_INI",
+    // Sound (`larp_hle` `audio` and `apu`).
+    // Opus decoding and the reverb on threads of their own.
+    "LARP_AUDIO_ASYNC",
+    // The audio output's lead.
+    "LARP_AUDIO_BUFFER_MS",
+    // The audio threads' priority.
+    "LARP_AUDIO_PRIORITY",
+    // Which Opus decoder (both decode the same packets).
+    "LARP_OPUS",
+    // The XMA decoder's hold time.
+    "LARP_XMA_HOLD_MS",
+    // The XMA decoder's refill (on unless 0).
+    "LARP_XMA_REFILL",
+    // Storage (`larp_hle` `dstorage`): where and how the same bytes are read.
+    // The storage workers.
+    "LARP_DSTORAGE_WORKERS",
+    // The decoded results' cache size.
+    "LARP_DSTORAGE_CACHE_GB",
+    // A check of that cache's entries.
+    "LARP_DSTORAGE_CACHE_CHECK",
+    // Which zlib inflater (both give the same bytes).
+    "LARP_INFLATE",
+    // Which BCPack decoder (JLVI, larp-amd PR #855): the same bytes for every
+    // stream both take; the decoded results' store has one identity per
+    // decoder.
+    "LARP_FAST_BCPACK",
+    // Where derived data are kept: the blobs' folder that follows from it is
+    // itself in the identity ([`Parts::dir`]).
+    "LARP_CACHE_DIR",
+    // Presentation and the layer's own passes after the title's.
+    // Borderless or windowed (`host`, a window message).
+    "LARP_DISPLAY_MODE",
+    // The borderless window's composition.
+    "LARP_BORDERLESS_COMPOSED",
+    // The borderless window at the exact monitor size.
+    "LARP_BORDERLESS_EXACT",
+    // The borderless window stretched to the monitor.
+    "LARP_BORDERLESS_STRETCH",
+    // The swap chain's tearing flag.
+    "LARP_NO_TEARING",
+    // Frames generated, taken at the next present (`dlssfg::ask`).
+    "LARP_FRAME_GENERATION",
+    // Which generator, taken at the next present or for the swap chain.
+    "LARP_FRAME_GENERATOR",
+    // The driver's latency mode (`reflex::set`).
+    "LARP_REFLEX",
+    // FSR frame generation's pacer (`pacing`): its timer, its smoothing and
+    // its thread's priority.
+    "LARP_PACER_HIRES",
+    "LARP_PACER_SMOOTH",
+    "LARP_PACER_PRIORITY",
+    // The layer's sharpening strength after the upscaler.
+    "LARP_SHARPENING",
+    // The layer's sharpening filter.
+    "LARP_SHARPENER",
+    // The performance panel at the start (F9 flips it live).
+    "LARP_PERF_OVERLAY",
+    // The overlay's colours.
+    "LARP_OVERLAY_THEME",
+    // Streamed textures' levels below the title's choice (`cardmem`).
+    "LARP_TEXTURE_DETAIL",
+    // Watchdogs and reports.
+    // The watchdog on waits for the card (`host::cardwait`).
+    "LARP_CARD_WAIT",
+    // That watchdog's bound.
+    "LARP_CARD_WAIT_BOUND_S",
+    // Lists timed one by one, and how submissions settle.
+    "LARP_GPU_TIMING",
+    // The memory account's line in the log.
+    "LARP_MEM_LOG",
+    // Views of the driver's shader cache taken out of memory.
+    "LARP_DRIVER_CACHE_TRIM",
+    // vodka 0.6.0 (union with jalon 208's list; `LARP_MMCSS_RELAY`,
+    // `LARP_IN_WORLD_PIPELINE_WORKERS` and `LARP_SUBMIT_AHEAD` are above).
+    // `list::thin`: the translators' priority and their cores.
+    "LARP_THIN_PRIORITY",
+    "LARP_THIN_CORES",
+    // `placement`: vodka's name for `LARP_CORES_BG`, read where ours is unset.
+    "LARP_BG_ECORES",
+    // `make`: the pipeline banner's form.
+    "LARP_PIPELINE_BANNER",
+    // `host`: the long frames' line.
+    "LARP_HITCH_MS",
+    // `dlss`: Super Resolution warmed with Ray Reconstruction, and kept with it.
+    "LARP_RR_PREWARM_SR",
+    "LARP_DLSS_KEEP_SR",
+    // `heapfeed::direct` and `bufobj`: the title's writes straight to the card.
+    "LARP_HEAP_DIRECT",
+    "LARP_OBJECT_DIRECT",
+    // `barriers`: barriers merged.
+    "LARP_BARRIER_MERGE",
+    // `pipeline`: translated DXIL let go after the warm-up, read back from
+    // the shader cache when needed (the bytes are the same).
+    "LARP_SHED_DXIL",
+    // `mips`: streamed textures' heaps compacted.
+    "LARP_COMPACT_TEXTURES",
+    // `detile_gpu`: textures detiled by the card.
+    "LARP_GPU_DETILE",
+    // `poolheap`: the alias pool's tiled resources.
+    "LARP_ALIAS_TILED",
+    // `dlss`, `framewarp`: where Frame Warp's library is.
+    "LARP_LATEWARP_PATH",
+    // Memory of the layer's own (JLVI, ports of 12/12).
+    // Which routine copies title memory into ours (`safecopy`): the same
+    // bytes either way.
+    "LARP_SAFECOPY_SMALL",
+    // Where a texture is placed in the heaps (`texheap`): the heap offset
+    // and alignment of its piece, never a view or a pipeline.
+    "LARP_TIGHT_ALIGNMENT",
+    // The automatic stream target fitted to the output and ray tracing
+    // (`pager`, MiniXS v2.2.0-rc.2 PR #637): the title's streaming category
+    // budgets at the pager's init, never a description.
+    "LARP_AUTO_STREAM_FIT",
+    // vodka 0.6.1 (`perf_flags`, all on by default): the texture events'
+    // upload arenas shared and made ahead (`texevents`), one heap creation
+    // per kind and upload heaps made ahead and kept (`heaps`), new read-only
+    // textures made resident by the paging queue (`residency`), the mips'
+    // read buffers pooled (`mips`), the allocator's answers kept and its
+    // search narrowed (`texheap`, `d3d12ma/shim.cpp`, by description: never
+    // a view, a root signature or a pipeline).
+    "LARP_UPLOAD_ARENA_SHARED",
+    "LARP_UPLOAD_ARENA_AHEAD",
+    "LARP_HEAP_GROW_ONE",
+    "LARP_UPLOAD_HEAP_RETAIN",
+    "LARP_ASYNC_RESIDENT",
+    "LARP_MIPS_READ_POOL",
+    "LARP_TEXTURE_ALLOC_INFO_CACHE",
+    "LARP_TEXHEAP_FAST_SEARCH",
+    // vodka 0.6.2 and 0.6.3. Required by vodka's own test
+    // (`runtime_changes_reuse_entries_but_description_inputs_do_not`): the
+    // DLSS model preset (`dlss`, at the feature's creation), XeSS frame
+    // generation (`xefg`, at the present) and the true compute queue
+    // (`queues::async_compute`: which queue a list runs on and its barriers,
+    // never a pipeline).
+    "LARP_DLSS_PRESET",
+    "LARP_XESS_FG",
+    "LARP_ASYNC_COMPUTE",
+    // Followed to where they are read: the decompressed blocks' cache and
+    // its log (`larp_hle` `dstorage::inflate_cache`: the same bytes), small
+    // shadow buffers in shared slabs (`ownedslab`: where a buffer lies),
+    // the alias pool's placements let go (`poolheap`: views of a resource
+    // that ended), the cursor hidden while a pad is used (`larp_hle`
+    // `gameinput::mnk`).
+    "LARP_INFLATE_CACHE_MB",
+    "LARP_INFLATE_STATS",
+    "LARP_SHADOW_SLABS",
+    "LARP_ALIAS_LET_GO",
+    "LARP_HIDE_PAD_CURSOR",
+    // Game features from MiniXS v2.1.2 (JLVI, 12/12).
+    // `gameinput::layout`: which key a letter of `bindings.ini` names.
+    "LARP_KEYBOARD_LAYOUT",
+    // `gameinput::scopezoom`: the wheel as a scope's zoom (D-pad presses).
+    "LARP_SCROLL_SCOPE_ZOOM",
+    // `larp_hle::fov`: the hook of the viewport made from the camera's
+    // frame, and the four views' widths (larpcity #3929).
+    "LARP_FOV",
+    "LARP_FOV_THIRD_ON_FOOT",
+    "LARP_FOV_THIRD_VEHICLE",
+    "LARP_FOV_FIRST_ON_FOOT",
+    "LARP_FOV_FIRST_VEHICLE",
+    // `reflex`: the driver's sleep before a game tick.
+    "LARP_REFLEX_SLEEP",
+    // `gameinput::mnk`: MiniXS's name for `LARP_HIDE_PAD_CURSOR`, read where it is unset.
+    "LARP_GAMEPAD_HIDE_CURSOR",
+    // `screenshot`: where F12 writes its pictures.
+    "LARP_SCREENSHOT_DIR",
+    // `larp_hle::settings::sync`: F10's changes written for the launcher.
+    "LARP_LAUNCHER_SYNC",
+    "LARP_F10_SYNC_PATH",
+    // larpcity ports of 12/12 (JLVI 0.5), each followed to where it is read.
+    // `watch`: how long a block the title writes again rests unguarded (page
+    // protections and copies at a refresh; `adaptive` follows the presents).
+    "LARP_GUARD_HOT",
+    // `host::sendprep`: where a submission may be cut into groups (#3326).
+    "LARP_SENDPREP_STRICT",
+    // `larp_loader` `console_insn`: how the end of writable memory is asked
+    // of the system for an emulated `clzero` (#4991).
+    "LARP_RESIDENT_QUERY",
+    // `draw::stand`: whether a table's list is built whole when the list
+    // before has words or places of another size (fe21e45c); the same
+    // descriptors at a bind, never a root signature or a pipeline.
+    "LARP_TABLE_SIZE_CHECK",
+    // MiniXS v2.2.0-rc.1 #626 (PEVsufferer) and JLVI's reading of larpcity's
+    // changes (12/12): a list of their own (`RUNTIME_ONLY_MORE`) in the
+    // minixs220 branch, so that branches adding names merged without a
+    // conflict on a count; one list since JLVI 0.5 (a slice has no count).
+    // Where the upscalers' and frame generators' libraries are found
+    // (MiniXS v2.2.0-rc.1 #626, PEVsufferer): folders a library is looked
+    // for in, never what a title pipeline is made of (the launcher sets the
+    // first two in every profile).
+    // `dlss` (NGX's search folders), `streamline` (its second plugin
+    // folder), `framewarp` (where Reflex 2's library is looked for).
+    "LARP_DLSS_PATH",
+    // `ffx`: the FidelityFX runtime's folder.
+    "LARP_FSR_PATH",
+    // `xess`, `xefg`: XeSS's and XeSS frame generation's libraries.
+    "LARP_XESS_PATH",
+    // `streamline`, `dlss`, `framewarp`: Streamline's folder.
+    "LARP_STREAMLINE_DIR",
+    // `streamline::load_mfg_unlocker`: a library loaded by its path before
+    // the host device, for DLSS-G's generated-frame count.
+    "LARP_MFG_UNLOCKER",
+    // Frame captures (`capture`; MiniXS #626 leaves out `LARP_CAPTURE_`):
+    // which presented frames are read back and written as pictures, at what
+    // size, and whether the scene plane is read in place of the back buffer.
+    "LARP_CAPTURE_FRAMES",
+    "LARP_CAPTURE_FULLRES",
+    "LARP_CAPTURE_SCENE",
+    "LARP_CAPTURE_WORLD",
+    "LARP_CAPTURE_WORLD_EVERY",
+    // Found by the analysis of larpcity's changes (12/12), ahead of an A/B
+    // (`LARP_GUARD_HOT`, found the same way, is above).
+    // `host::sendprep`: whether a submission is split into groups sent as
+    // each is prepared, into how many, and from what weight.
+    "LARP_SEND_AS_PREPARED",
+    "LARP_SEND_AS_PREPARED_PARTS",
+    "LARP_SEND_AS_PREPARED_MIN_WEIGHT",
+    // Which thread writes the log's lines (`larp_core::logging`; also under
+    // the `LARP_LOG_` prefix, named here for the A/B).
+    "LARP_LOG_ASYNC",
+    // vodka's open pull requests ported off by default (JLVI, 12/12), each
+    // followed to where it is read.
+    // `host::relay_worker`: how the relay takes the landable front of the
+    // line and whether it reuses its buffers (PR #678).
+    "LARP_RELAY_REUSE",
+    // `host::texture_drain`: which threads make a drain's slots again (the
+    // same slots from the same records, PR #949).
+    "LARP_DRAIN_ASIDE",
+    // `pipeline::host::GraphicsState::write_blend`: how a key's text is
+    // made, never what it says (the same bytes, PR #725).
+    "LARP_BLEND_TEXT_REUSE",
+    // `pipeline::created::parse`: whether replay shares identical graphics
+    // streams and their decoded state (the same keys, PR #701).
+    "LARP_REPLAY_SHARED_STATES",
+    // `pipeline::created::containers`: how replay reads the stored shaders
+    // and resolves them (the same shaders, hashes and keys, PR #698).
+    "LARP_REPLAY_SHADERS_ONCE",
+    // larpcity ports of 12/12 (b), followed to where they are read:
+    // `texevents`: the upload bytes a released read gives back.
+    "LARP_UPLOAD_UNRESERVE",
+    // `host`: the sizes of the lists' scratch chunks.
+    "LARP_SCRATCH_MIDDLE",
+    // vodka's open PRs on the card's memory (JLVI, 12/12; `perf_flags`, each
+    // off unless 1), each followed to where it is read: what the card's
+    // memory keeps and where, never a translation, a root signature, a
+    // description or a static sampler.
+    // `rt` `ended`: the heap slots of an ended top level let go of it (#961).
+    "LARP_RT_SLOTS_LET_GO",
+    // `poolheap` `ResetViews`: a frame reset also clears the slots that keep
+    // host copies of a superseded placement (#961).
+    "LARP_ALIAS_RESET_PLACED",
+    // `resource` `release_placed_in`: the textures made for placed views let
+    // go of their host copies with their memory (#961).
+    "LARP_PLACED_TEXTURES_LET_GO",
+    // `texheap`, `d3d12ma/shim.cpp`, `mips`: the texture pools' block size,
+    // their empty blocks' release and the compaction's moves (#971).
+    "LARP_TEXHEAP_TIGHT",
+    // `heaps` `fixed_kind`, `rt`: geometry chunks and structure slabs in the
+    // fixed 4 MiB heaps (#971).
+    "LARP_FIXED_CHUNK_HEAPS",
+    // `mips` `submission`: the store's trim and the compaction on a thread
+    // of their own (#947).
+    "LARP_COMPACT_THREAD",
+    // `ui_half`: the interface targets' host copies at half size on a 1080p
+    // display (#944): the same formats and views, the draws' viewports and
+    // scissors (dynamic state) halved, never a pipeline's description.
+    "LARP_UI_HALF",
+    // `pieces`, `sparse`, `heaps`: the geometry's chunks' size, heaps and
+    // moves (#945): where the same bytes lie on the card.
+    "LARP_GEOMETRY_CHUNK_HEAPS",
+    // (JLVI 0.5.3, lot B) `perf_ports`: the CPU ports' two groups and their ports, each off
+    // unless asked: how the host does its work, never a translation, a root signature, a
+    // description or a static sampler (`perf_ports::SWITCHES`, checked below).
+    // The groups: the submission side (vodka) and the draws' side (MiniXS v2.2.0-rc.3).
+    "LARP_SEND_GATES",
+    "LARP_DRAW_MEMOS",
+    // `heaps` `take`, `request_growth`: who makes an upload heap and how long a miss
+    // waits for it (vodka 0.7.0, #677).
+    "LARP_UPLOAD_GROWTH_GATE",
+    // `host` `behind_copies`, `signal_copies`: how the CPU remembers a queue's wait for the
+    // copy queue; the same waits on the same queues (vodka PR #1119).
+    "LARP_COPY_ORDER_LOCKFREE",
+    // `draw` `readable`, `looked`: whether a list remembers what a view without a staged slot
+    // needs; the same views and uses (MiniXS v2.2.0-rc.3, #635).
+    "LARP_LOOKED_MEMO",
+    // `tablefill` `entries`: whether a table layout's entries are read again or taken from the
+    // thread's cache; the same entries (MiniXS v2.2.0-rc.3, 53be13e).
+    "LARP_TABLEFILL_CACHE",
+    // (JLVI diag-dred, 13/12) `rtdiag`: DRED, names, events and crumbs
+    // around the ray-tracing passes and the title's traces, and the report
+    // at a removal; never a translation, a root signature or a description.
+    "LARP_RT_DIAG",
+    // (JLVI defer-unmap, 13/12) `sparse`: when the chunks of ray tracing's reserved buffers are
+    // mapped to NULL (behind the host's fence and frames, or never while the buffer lives):
+    // queue operations on the same bytes, never a translation, a root signature or a description.
+    "LARP_RT_DEFER_UNMAP",
+    // `sparse` `tier`: the same buffers made whole in place of reserved ones; read nowhere else.
+    // Out of this list, a run with it read none of the warm manifest's entries, so an A/B against
+    // the reserved buffers also compared a cold start (JLVI defer-unmap, 13/12).
+    "LARP_RT_WHOLE",
+    // (JLVI 0.5.2, A7; after MiniXS v2.2.0-rc.3 f24d23b) `host` `dred_on`, `dred_hw_on`: DRED's
+    // breadcrumbs, page faults and names, and with `1` (not `hw`) the markers, no folded barriers
+    // (`fold_barriers`) and no parked lists (`can_park`): what the lists record and how they are
+    // sent, never a translation, a root signature, a description or a static sampler. Out of this
+    // list, a run with DRED read none of the warm manifest's entries (a cold start).
+    "LARP_D3D12_DRED",
+    // (JLVI 0.5.2, A7) `rt` `drop_unbuilt` on the `drop-unbuilt` branch (vodka 0.7.0): whether a
+    // dispatch that traces a top level not built yet is dropped; read nowhere on this branch, listed
+    // so that a profile that sets it keeps the warm manifest whichever executable reads it.
+    "LARP_DROP_UNBUILT_RT",
+    // Stability ports of JLVI 0.5.3 (jalon 234; `perf_flags`, each off unless 1), each followed
+    // to where it is read.
+    // `descriptor::host` `null_fill_plan` (vodka PR #1272): which slots of a new descriptor heap
+    // are made null at its making, a sampler heap's fallbacks past the title's slots kept: the
+    // heap's contents, never a root signature, a description or a static sampler.
+    "LARP_KEEP_SAMPLER_FALLBACKS",
+    // This module's `load`, `blobs::save_soon` and `make` (vodka PR #1314): which file of the
+    // manifest is read and written, when it is saved, a line of the log. Out of this list, a run
+    // with it would be of another identity, and would never take the legacy file of its own.
+    "LARP_WARM_MANIFEST_SCOPED",
+    // (JLVI, jalon 232: vodka 0ea51a8, larp #5609) `texevents` `view_age_mode`, read in
+    // `texevents` and `descriptor::host`: whether a streamed texture's view is made ahead in a
+    // scratch heap no list reads and its slot waits for the submissions older than the view;
+    // when a slot is written and with what, never a translation, a root signature, a
+    // description or a static sampler.
+    "LARP_VIEW_AGE",
+    // (JLVI 0.5.3, processor lot A, jalon 234; `perf_flags`, each off unless asked) Followed to
+    // where each is read: how recording, submission and the threads do the same work, never a
+    // translation, a root signature, a description, a static sampler or a blob's name.
+    // `perf_flags`: the layer's group, every item below of this crate at once.
+    "LARP_CPU_A_LAYER",
+    // `host` `zero_card_budget`, `make_card_budget`; `list` `resolve`: the list's List7 borrowed
+    // for methods of List1 and List2 (vodka PR #1329): the same calls on the same list.
+    "LARP_LIST7_BORROW",
+    // `pipeline::blobs` `read`: a valid disk entry's payload lent to the driver, not copied
+    // (vodka PR #1321): the same names, files, header, validation and bytes given.
+    "LARP_BLOB_BORROW",
+    // `draw` heap pass, `descriptor::host` `note_buffer`: which buffer slots the next pass looks
+    // at again (vodka PR #1249, larp-amd `LARP_PASS_ECHO`): the same slots made from the same
+    // records.
+    "LARP_PASS_NO_ECHO",
+    // `host` `late_most`: how many host lists may be in the air before the submitting thread
+    // waits for fewer (larp-amd 4.7): when the same lists go to the card.
+    "LARP_LATE_MOST",
+    // `larp_hle` `placement` `cpu_a_threads`: the title's threads' group, every item below at once.
+    "LARP_CPU_A_THREADS",
+    // `larp_hle` `placement` `raise`: the title's recording threads and the layer's frame threads
+    // raised to highest (larp-amd 4.7): at what priority threads run.
+    "LARP_RECORD_PRIORITY",
+    // `larp_hle` `joinwake`: hooks of the title's task-graph join that wake its sleeping job
+    // workers, and the mark of its counters (larp-amd 4.7): title code, no pipeline.
+    "LARP_JOIN_WAKE",
+    "LARP_JOIN_WAKE_MS",
+];
+/// Nor do those with these prefixes.
+const RUNTIME_ONLY_PREFIXES: [&str; 3] = ["LARP_PRELOAD_", "LARP_LOG_", "LARP_FRAME_WARP"];
+
+/// The screen effects' variables: in the identity by the value the
+/// translations take ([`Parts::effects`]), not by their text. The settings
+/// file's row asks for the same effect when the variable is unset
+/// (`larp_hle::settings`), and a value the variable does not take asks for
+/// nothing: the text alone told neither (JLVI, jalon 212).
+const BY_VALUE: [&str; 4] = ["LARP_DEPTH_OF_FIELD", "LARP_VIGNETTE", "LARP_DARK_EDGES", "LARP_HEAT_HAZE"];
+
+/// `LARP_WARM_MANIFEST`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Mode {
+    Off,
+    On,
+    Verify,
+}
+
+/// The words `LARP_WARM_MANIFEST` takes.
+const WORDS: [&str; 9] = ["0", "off", "false", "no", "1", "on", "true", "yes", "verify"];
+
+/// `LARP_WARM_MANIFEST`'s mode: on unless an off word or `verify`; a value
+/// that is none of [`WORDS`] warns and is on.
+fn parse_mode(value: Option<&OsStr>) -> Mode {
+    let Some(raw) = value else { return Mode::On };
+    let lossy = raw.to_string_lossy();
+    let said = lossy.trim();
+    if said.is_empty() {
+        return Mode::On;
+    }
+    match WORDS.iter().copied().find(|w| w.eq_ignore_ascii_case(said)) {
+        Some("0" | "off" | "false" | "no") => Mode::Off,
+        Some("verify") => Mode::Verify,
+        Some(_) => Mode::On,
+        None => {
+            tracing::warn!(
+                "LARP_WARM_MANIFEST: {raw:?} is none of {}; ignored",
+                WORDS.join(", ")
+            );
+            Mode::On
+        }
+    }
+}
+
+/// What `Pending::make` does with a pipeline.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Warm {
+    /// Describes and makes it as without a manifest (`blobs::unless_on_disk`).
+    Normal,
+    /// Passes it over: its blob is on disk under the name the manifest has.
+    Skip,
+    /// Describes it as without a manifest and checks the name against it.
+    Verify,
+}
+
+/// What `Pending::make` does with a pipeline made only for its blob
+/// (`warming`), given whether the manifest has a name for it (`listed`) and
+/// whether a blob of that name is on disk.
+pub(crate) fn warm_decision(mode: Mode, warming: bool, listed: bool, on_disk: bool) -> Warm {
+    if !warming || !listed || !on_disk {
+        return Warm::Normal;
+    }
+    match mode {
+        Mode::Off => Warm::Normal,
+        Mode::On => Warm::Skip,
+        Mode::Verify => Warm::Verify,
+    }
+}
+
+/// Pipelines passed over by the manifest, and entries `verify` found wrong.
+pub(crate) static SKIPPED: AtomicU64 = AtomicU64::new(0);
+pub(crate) static MISMATCHED: AtomicU64 = AtomicU64::new(0);
+
+type Entries = HashMap<[u8; 16], [u8; 16]>;
+
+struct Loaded {
+    mode: Mode,
+    path: PathBuf,
+    identity: [u8; IDENTITY],
+    state: Mutex<State>,
+}
+
+struct State {
+    entries: Entries,
+    /// Changed since the file was read or written.
+    dirty: bool,
+}
+
+static MANIFEST: OnceLock<Loaded> = OnceLock::new();
+/// One save at a time, in the order their contents were taken.
+static FLUSHING: Mutex<()> = Mutex::new(());
+
+fn state(loaded: &Loaded) -> std::sync::MutexGuard<'_, State> {
+    loaded.state.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Reads the manifest of this build, if it is on (`make::listed`, before
+/// the listed pipelines are queued; until then every pipeline is made as
+/// without one). Hashes the executable, on the calling thread.
+pub(crate) fn load() {
+    if MANIFEST.get().is_some() {
+        return;
+    }
+    // (JLVI 0.5.3, vodka PR #1314) read once and said here, at the start,
+    // whatever the mode.
+    let scoped = crate::perf_flags::warm_manifest_scoped();
+    let mode = parse_mode(std::env::var_os("LARP_WARM_MANIFEST").as_deref());
+    if mode == Mode::Off {
+        tracing::info!("pipeline warm manifest: off (LARP_WARM_MANIFEST)");
+        return;
+    }
+    let Some(dir) = super::blobs::entries_dir() else {
+        tracing::debug!("pipeline warm manifest: off, the pipelines' blobs are not kept on disk");
+        return;
+    };
+    let began = std::time::Instant::now();
+    let Some(identity) = identity_now(dir) else { return };
+    if scoped {
+        let (entries, source) = read_scoped(dir, &identity);
+        let count = entries.len();
+        // The legacy file's entries go to this identity's own file at the
+        // next save; the legacy file itself is left as it is.
+        let dirty = source == "legacy";
+        let path = manifest_path(dir, &identity);
+        let loaded = Loaded { mode, path, identity, state: Mutex::new(State { entries, dirty }) };
+        if MANIFEST.set(loaded).is_err() {
+            return;
+        }
+        let ms = began.elapsed().as_millis() as u64;
+        tracing::info!(
+            entries = count,
+            source,
+            ?mode,
+            ms,
+            "pipeline warm manifest: checked, one file per identity (LARP_WARM_MANIFEST_SCOPED)"
+        );
+        return;
+    }
+    let path = dir.join(LEGACY_FILE);
+    let (entries, found) = match std::fs::read(&path) {
+        Ok(bytes) => match decode(&bytes, &identity) {
+            Some(entries) => (entries, "this build's"),
+            None => (Entries::new(), "another build's, replaced at the next save"),
+        },
+        Err(e) if e.kind() == io::ErrorKind::NotFound => (Entries::new(), "none"),
+        Err(e) => {
+            tracing::warn!(error = %e, path = %path.display(), "pipeline warm manifest: not read, written anew");
+            (Entries::new(), "unreadable")
+        }
+    };
+    let count = entries.len();
+    let loaded = Loaded { mode, path, identity, state: Mutex::new(State { entries, dirty: false }) };
+    if MANIFEST.set(loaded).is_err() {
+        return;
+    }
+    let ms = began.elapsed().as_millis() as u64;
+    if count > 0 {
+        tracing::info!(
+            entries = count,
+            ?mode,
+            ms,
+            "pipeline warm manifest: loaded, pipelines with a blob on disk are passed over undescribed"
+        );
+    } else {
+        tracing::debug!(file = found, ?mode, ms, "pipeline warm manifest: no entries");
+    }
+}
+
+/// (JLVI 0.5.3, vodka PR #1314.) The file of `identity`'s own manifest in
+/// `dir`: `warm-manifest-v1-` and the identity's 32 bytes in lower-case hex.
+fn manifest_path(dir: &Path, identity: &[u8; IDENTITY]) -> PathBuf {
+    use std::fmt::Write as _;
+    let hex = identity.iter().fold(String::with_capacity(2 * IDENTITY), |mut text, b| {
+        let _ = write!(text, "{b:02x}");
+        text
+    });
+    dir.join(format!("warm-manifest-v1-{hex}.bin"))
+}
+
+/// (JLVI 0.5.3, vodka PR #1314.) The entries of the manifest at `path` where
+/// it is one of `identity`; `None` where there is no file; why it was not
+/// taken otherwise.
+fn read_manifest(path: &Path, identity: &[u8; IDENTITY]) -> Result<Option<Entries>, &'static str> {
+    match std::fs::read(path) {
+        Ok(bytes) if !bytes.starts_with(MAGIC) || bytes.len() < HEADER => Err("invalid header"),
+        Ok(bytes) => decode(&bytes, identity).map(Some).ok_or("different identity"),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(error) => {
+            tracing::warn!(%error, path = %path.display(), "pipeline warm manifest: could not read");
+            Err("unreadable")
+        }
+    }
+}
+
+/// (JLVI 0.5.3, vodka PR #1314.) The entries `LARP_WARM_MANIFEST_SCOPED` loads
+/// for `identity` from `dir`, and where they came from: this identity's own
+/// file (`scoped`); where it has none, the legacy file where it is of this
+/// identity (`legacy`); else none (`missing`, or why the file was not taken).
+/// Nothing is written.
+fn read_scoped(dir: &Path, identity: &[u8; IDENTITY]) -> (Entries, &'static str) {
+    match read_manifest(&manifest_path(dir, identity), identity) {
+        Ok(Some(entries)) => (entries, "scoped"),
+        Ok(None) => match read_manifest(&dir.join(LEGACY_FILE), identity) {
+            Ok(Some(entries)) => (entries, "legacy"),
+            Ok(None) => (Entries::new(), "missing"),
+            Err(why) => (Entries::new(), why),
+        },
+        Err(why) => (Entries::new(), why),
+    }
+}
+
+/// The mode of a loaded manifest; [`Mode::Off`] without one.
+pub(crate) fn mode() -> Mode {
+    MANIFEST.get().map_or(Mode::Off, |loaded| loaded.mode)
+}
+
+/// The blob's name the manifest has for the title pipeline with `key`.
+pub(crate) fn expected(key: &str) -> Option<String> {
+    let loaded = MANIFEST.get()?;
+    let key = hex16(key)?;
+    let name = *state(loaded).entries.get(&key)?;
+    Some(to_hex(&name))
+}
+
+/// The title pipeline with `key` was made, loaded or passed over under the
+/// blob's name `name` (`blobs::take_last_name`). A key or name that is not
+/// 32 lower-case hex digits is not kept. A name that holds this run's own
+/// static sampler places (`run_own`, `super::samplers::take_run_own`) is not
+/// kept either, and drops the key's entry: a later run never reads that blob,
+/// and would pass the pipeline over for an older one of another name.
+pub(crate) fn note(key: &str, name: Option<String>, run_own: bool) {
+    let Some(loaded) = MANIFEST.get() else { return };
+    let mut state = state(loaded);
+    if described_into(&mut state.entries, key, name.as_deref(), run_own) {
+        state.dirty = true;
+    }
+}
+
+/// [`note`] in `entries`; whether that changed them.
+fn described_into(entries: &mut Entries, key: &str, name: Option<&str>, run_own: bool) -> bool {
+    if run_own {
+        return hex16(key).is_some_and(|key| entries.remove(&key).is_some());
+    }
+    name.is_some_and(|name| note_into(entries, key, name))
+}
+
+/// Puts `key`'s `name` in `entries`; whether that changed them.
+fn note_into(entries: &mut Entries, key: &str, name: &str) -> bool {
+    let (Some(key), Some(name)) = (hex16(key), hex16(name)) else { return false };
+    entries.insert(key, name) != Some(name)
+}
+
+/// Drops the entry of the title pipeline with `key`.
+pub(crate) fn forget(key: &str) {
+    let (Some(loaded), Some(key)) = (MANIFEST.get(), hex16(key)) else { return };
+    let mut state = state(loaded);
+    if state.entries.remove(&key).is_some() {
+        state.dirty = true;
+    }
+}
+
+/// `verify`: whether the name the pipeline with `key` was described under
+/// (`actual`) is the one the manifest has; a mismatch is counted and said.
+pub(crate) fn verified(key: &str, expected: &str, actual: Option<&str>) -> bool {
+    if actual == Some(expected) {
+        return true;
+    }
+    let n = MISMATCHED.fetch_add(1, Ordering::Relaxed);
+    if n < 16 {
+        tracing::warn!(
+            pipeline = key,
+            expected,
+            actual = actual.unwrap_or("none"),
+            "pipeline warm manifest: an entry names another blob than the pipeline's (LARP_WARM_MANIFEST=verify), it is replaced"
+        );
+    }
+    false
+}
+
+/// (JLVI 0.5.3, vodka PR #1314.) Whether the manifest holds mappings not
+/// written yet, for the writer to save them in a run that makes no new blob
+/// (`super::blobs::save_soon`, with `LARP_WARM_MANIFEST_SCOPED`).
+pub(super) fn waiting() -> bool {
+    MANIFEST.get().is_some_and(|loaded| state(loaded).dirty)
+}
+
+/// Writes the manifest if it changed (`blobs::save_created`): the number of
+/// entries written, `None` without a manifest or a change. A failed write
+/// is tried again at the next save.
+pub(crate) fn flush() -> Option<io::Result<usize>> {
+    let loaded = MANIFEST.get()?;
+    let _one = FLUSHING.lock().unwrap_or_else(|e| e.into_inner());
+    let entries: Vec<([u8; 16], [u8; 16])> = {
+        let mut state = state(loaded);
+        if !state.dirty {
+            return None;
+        }
+        state.dirty = false;
+        state.entries.iter().map(|(k, v)| (*k, *v)).collect()
+    };
+    let count = entries.len();
+    let bytes = encode(&loaded.identity, entries);
+    match write_whole(&loaded.path, &bytes) {
+        Ok(()) => {
+            tracing::debug!(
+                entries = count,
+                skipped = SKIPPED.load(Ordering::Relaxed),
+                mismatched = MISMATCHED.load(Ordering::Relaxed),
+                "pipeline warm manifest: written"
+            );
+            Some(Ok(count))
+        }
+        Err(e) => {
+            state(loaded).dirty = true;
+            Some(Err(e))
+        }
+    }
+}
+
+/// The file's entries, if it is a manifest of `identity`.
+fn decode(bytes: &[u8], identity: &[u8; IDENTITY]) -> Option<Entries> {
+    if bytes.len() < HEADER || &bytes[..MAGIC.len()] != MAGIC || bytes[MAGIC.len()..HEADER] != identity[..] {
+        return None;
+    }
+    let mut entries = Entries::new();
+    // `chunks_exact` leaves a torn last record out.
+    for record in bytes[HEADER..].chunks_exact(RECORD) {
+        let (key, name) = record.split_at(16);
+        if let (Ok(key), Ok(name)) = (key.try_into(), name.try_into()) {
+            entries.insert(key, name);
+        }
+    }
+    Some(entries)
+}
+
+/// The file of `entries` (in sorted order, so that one content is one file).
+fn encode(identity: &[u8; IDENTITY], mut entries: Vec<([u8; 16], [u8; 16])>) -> Vec<u8> {
+    entries.sort_unstable();
+    let mut bytes = Vec::with_capacity(HEADER + entries.len() * RECORD);
+    bytes.extend_from_slice(MAGIC);
+    bytes.extend_from_slice(identity);
+    for (key, name) in entries {
+        bytes.extend_from_slice(&key);
+        bytes.extend_from_slice(&name);
+    }
+    bytes
+}
+
+/// Writes `bytes` to a temporary name beside `path`, renamed over it when
+/// whole: the file under `path` is always a whole one.
+fn write_whole(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let tmp = path.with_file_name(format!("warm-manifest-v1.{}.tmp", std::process::id()));
+    let written = File::create(&tmp)
+        .and_then(|mut file| {
+            file.write_all(bytes)?;
+            file.sync_data()
+        })
+        .and_then(|()| std::fs::rename(&tmp, path));
+    if written.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    written
+}
+
+/// 32 lower-case hex digits as 16 bytes; `None` for anything else.
+fn hex16(text: &str) -> Option<[u8; 16]> {
+    let digits = text.as_bytes();
+    if digits.len() != 32 {
+        return None;
+    }
+    let nibble = |c: u8| match c {
+        b'0'..=b'9' => Some(c - b'0'),
+        b'a'..=b'f' => Some(c - b'a' + 10),
+        _ => None,
+    };
+    let mut bytes = [0u8; 16];
+    for (byte, pair) in bytes.iter_mut().zip(digits.chunks_exact(2)) {
+        *byte = (nibble(pair[0])? << 4) | nibble(pair[1])?;
+    }
+    Some(bytes)
+}
+
+fn to_hex(bytes: &[u8; 16]) -> String {
+    use std::fmt::Write;
+    bytes.iter().fold(String::with_capacity(32), |mut text, b| {
+        let _ = write!(text, "{b:02x}");
+        text
+    })
+}
+
+/// What a blob's name follows from, beyond the title pipeline's key.
+#[derive(Clone)]
+struct Parts {
+    /// The blobs' folder (adapter, driver and PIX mode, or vkd3d-proton's host).
+    dir: Vec<u8>,
+    /// The executable's hash: the translator, the host's description of a
+    /// pipeline and every other compiled part.
+    exe: [u8; 32],
+    /// The translation's settings ([`translation_settings`]); its sources
+    /// are in [`Parts::exe`].
+    translation: [u8; 32],
+    /// The screen effects the translations leave out
+    /// (`crate::screen_effects::left_out`): a program they change is
+    /// translated otherwise, so its pipelines have other names. By their
+    /// value, whether the environment or the settings file asked for them
+    /// ([`BY_VALUE`]; JLVI, jalon 212).
+    effects: Strips,
+    diagnostics: bool,
+    /// The shader replacements (`crate::shader_replace::identity`).
+    replacements: [u8; 32],
+    /// What the static samplers' places in a name are this run
+    /// (`super::samplers::identity`): the list's, none, or this run's own.
+    samplers: &'static [u8],
+    /// The loaded D3D12 runtime's modules: path and bytes.
+    modules: [Vec<u8>; 2],
+    /// The `LARP_` and `VKD3D_` variables that may change a description.
+    env: Vec<(Vec<u8>, Vec<u8>)>,
+}
+
+impl Parts {
+    fn identity(&self) -> [u8; IDENTITY] {
+        let mut hash = blake3::Hasher::new();
+        let mut part = |bytes: &[u8]| {
+            hash.update(&(bytes.len() as u64).to_le_bytes());
+            hash.update(bytes);
+        };
+        part(VERSION);
+        part(&self.dir);
+        part(&self.exe);
+        part(&self.translation);
+        let Strips { vignette, gradient, dof, heat_haze } = self.effects;
+        part(&[dof, vignette, gradient, heat_haze].map(u8::from));
+        part(&[u8::from(self.diagnostics)]);
+        part(&self.replacements);
+        part(self.samplers);
+        for module in &self.modules {
+            part(module);
+        }
+        part(&(self.env.len() as u64).to_le_bytes());
+        for (key, value) in &self.env {
+            part(key);
+            part(value);
+        }
+        *hash.finalize().as_bytes()
+    }
+}
+
+/// This run's identity, `None` (no manifest) if the executable cannot be read.
+fn identity_now(dir: &Path) -> Option<[u8; IDENTITY]> {
+    let exe = match exe_hash() {
+        Ok(exe) => exe,
+        Err(e) => {
+            tracing::warn!(error = %e, "pipeline warm manifest: off, the executable cannot be read");
+            return None;
+        }
+    };
+    let _ = crate::host::host();
+    let parts = Parts {
+        dir: dir.as_os_str().as_encoded_bytes().to_vec(),
+        exe,
+        translation: translation_settings(),
+        // Asked when the settings were loaded, before the title made its
+        // first pipeline, which loads this manifest.
+        effects: crate::screen_effects::left_out(),
+        diagnostics: cfg!(feature = "diagnostics"),
+        replacements: crate::shader_replace::identity(),
+        // After the host is made: its device primes the samplers.
+        samplers: super::samplers::identity(),
+        modules: [module("d3d12.dll"), module("D3D12Core.dll")],
+        env: blob_env(std::env::vars_os()),
+    };
+    Some(parts.identity())
+}
+
+/// The identity of a manifest that differs from this run's in nothing but
+/// the run's settings: [`Parts`] with this run's settings in it and the rest
+/// left empty, so that nothing of the host is made for it. For
+/// `larp_hle::settings`' test of its settings file (JLVI, jalon 212).
+pub(crate) fn settings_identity() -> [u8; IDENTITY] {
+    Parts {
+        dir: Vec::new(),
+        exe: [0; 32],
+        translation: [0; 32],
+        effects: crate::screen_effects::left_out(),
+        diagnostics: false,
+        replacements: [0; 32],
+        samplers: b"",
+        modules: [Vec::new(), Vec::new()],
+        env: blob_env(std::env::vars_os()),
+    }
+    .identity()
+}
+
+/// The settings a translation runs with, matching `crate::shader_cache::build`.
+fn translation_settings() -> [u8; 32] {
+    translation_settings_for(larp_shader::emit::host_float_bits())
+}
+
+fn translation_settings_for(float_bits: u32) -> [u8; 32] {
+    let mut hash = blake3::Hasher::new();
+    hash.update(&larp_shader::emit::loop_limit().to_le_bytes());
+    crate::descriptor::host::probe_view_limit();
+    hash.update(&larp_shader::emit::view_heap_limit().to_le_bytes());
+    hash.update(&larp_shader::emit::view_title_limit().to_le_bytes());
+    hash.update(&[u8::from(larp_shader::emit::host_uses_wave32())]);
+    hash.update(&larp_shader::emit::host_max_wave().to_le_bytes());
+    hash.update(&float_bits.to_le_bytes());
+    hash.update(&[u8::from(larp_shader::emit::host_nvidia())]);
+    hash.update(&larp_shader::emit::shader_opt().to_le_bytes());
+    hash.update(&(larp_shader::SWITCHES.len() as u64).to_le_bytes());
+    for name in larp_shader::SWITCHES {
+        hash.update(&(name.len() as u64).to_le_bytes());
+        hash.update(name.as_bytes());
+        match std::env::var_os(name) {
+            Some(value) => {
+                let value = value.as_encoded_bytes();
+                hash.update(&[1]);
+                hash.update(&(value.len() as u64).to_le_bytes());
+                hash.update(value);
+            }
+            None => {
+                hash.update(&[0]);
+            }
+        }
+    }
+    *hash.finalize().as_bytes()
+}
+
+fn exe_hash() -> io::Result<[u8; 32]> {
+    let file = File::open(std::env::current_exe()?)?;
+    let mut hash = blake3::Hasher::new();
+    hash.update_reader(file)?;
+    Ok(*hash.finalize().as_bytes())
+}
+
+/// The loaded module `name`: its path and the bytes of its file, or that it
+/// is not loaded.
+fn module(name: &str) -> Vec<u8> {
+    use std::os::windows::ffi::OsStringExt;
+    use windows_sys::Win32::System::LibraryLoader::{GetModuleFileNameW, GetModuleHandleW};
+    const ROOM: usize = 32_768;
+    let mut out = name.as_bytes().to_vec();
+    let wide: Vec<u16> = name.encode_utf16().chain(Some(0)).collect();
+    // SAFETY: a terminated name; no reference is taken.
+    let handle = unsafe { GetModuleHandleW(wide.as_ptr()) };
+    if handle.is_null() {
+        out.extend_from_slice(b": not loaded");
+        return out;
+    }
+    let mut path = vec![0u16; ROOM];
+    // SAFETY: a module's handle and a buffer of the length given.
+    let length = unsafe { GetModuleFileNameW(handle, path.as_mut_ptr(), ROOM as u32) } as usize;
+    let Some(path) = path.get(..length).filter(|p| !p.is_empty() && p.len() < ROOM) else {
+        out.extend_from_slice(b": no path");
+        return out;
+    };
+    let path = PathBuf::from(OsString::from_wide(path));
+    out.extend_from_slice(b": ");
+    out.extend_from_slice(path.as_os_str().as_encoded_bytes());
+    match module_bytes(&path) {
+        Ok(identity) => {
+            out.push(1);
+            out.extend_from_slice(&identity);
+        }
+        Err(e) => {
+            out.push(0);
+            out.extend_from_slice(format!(" unreadable {:?}", e.kind()).as_bytes());
+        }
+    }
+    out
+}
+
+/// The bytes of the file at `path`, hashed: a replaced module changes this
+/// even when its size and modification time are put back.
+fn module_bytes(path: &Path) -> std::io::Result<[u8; 32]> {
+    let mut file = File::open(path)?;
+    let mut hash = blake3::Hasher::new();
+    hash.update_reader(&mut file)?;
+    Ok(*hash.finalize().as_bytes())
+}
+
+/// Whether the variable `key` may change what a pipeline is described as, and
+/// is in the identity by its text (not [`BY_VALUE`]).
+fn affects_blobs(key: &OsStr) -> bool {
+    let key = key.to_string_lossy().to_ascii_uppercase();
+    (key.starts_with("LARP_") || key.starts_with("VKD3D_"))
+        && !RUNTIME_ONLY.contains(&key.as_str())
+        && !RUNTIME_ONLY_PREFIXES.iter().any(|prefix| key.starts_with(prefix))
+        && !BY_VALUE.contains(&key.as_str())
+}
+
+/// Those of `vars` that [`affects_blobs`], sorted by name and value.
+fn blob_env(vars: impl Iterator<Item = (OsString, OsString)>) -> Vec<(Vec<u8>, Vec<u8>)> {
+    let mut env: Vec<_> = vars
+        .filter(|(key, _)| affects_blobs(key))
+        .map(|(key, value)| (key.as_encoded_bytes().to_vec(), value.as_encoded_bytes().to_vec()))
+        .collect();
+    env.sort();
+    env
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn parts() -> Parts {
+        Parts {
+            dir: b"F:/cache/pipelines/blobs".to_vec(),
+            exe: [1; 32],
+            translation: [2; 32],
+            effects: Strips::default(),
+            diagnostics: false,
+            replacements: [3; 32],
+            samplers: b"title places",
+            modules: [b"d3d12.dll: C:/w/d3d12.dll".to_vec(), b"D3D12Core.dll: not loaded".to_vec()],
+            env: vec![(b"LARP_X".to_vec(), b"1".to_vec())],
+        }
+    }
+
+    #[test]
+    fn a_host_float_mode_changes_the_translation_identity() {
+        assert_ne!(translation_settings_for(0), translation_settings_for(1));
+        assert_ne!(translation_settings_for(1), translation_settings_for(0b111));
+        assert_eq!(translation_settings_for(0b101), translation_settings_for(0b101));
+    }
+
+    #[test]
+    fn every_part_changes_the_identity() {
+        type Flip = fn(&mut Parts);
+        let flips: [(&str, Flip); 16] = [
+            ("dir", |p| p.dir.push(b'2')),
+            ("exe", |p| p.exe[31] ^= 1),
+            ("translation settings", |p| p.translation[0] ^= 1),
+            ("depth of field left out", |p| p.effects.dof = true),
+            ("vignette left out", |p| p.effects.vignette = true),
+            ("dark edges left out", |p| p.effects.gradient = true),
+            ("heat haze left out", |p| p.effects.heat_haze = true),
+            ("diagnostics", |p| p.diagnostics = true),
+            ("replacements", |p| p.replacements[5] ^= 1),
+            ("samplers refused", |p| p.samplers = b"this run's places"),
+            ("samplers unordered", |p| p.samplers = b"unordered"),
+            ("d3d12", |p| p.modules[0].push(b'!')),
+            ("d3d12core", |p| p.modules[1] = b"D3D12Core.dll: C:/w/D3D12Core.dll".to_vec()),
+            ("env value", |p| p.env[0].1 = b"2".to_vec()),
+            ("env added", |p| p.env.push((b"VKD3D_CONFIG".to_vec(), b"fault".to_vec()))),
+            ("env split", |p| p.env[0] = (b"LARP_X1".to_vec(), Vec::new())),
+        ];
+        let base = parts().identity();
+        assert_eq!(base, parts().identity(), "deterministic");
+        let mut seen = std::collections::HashSet::from([base]);
+        for (name, flip) in flips {
+            let mut p = parts();
+            flip(&mut p);
+            assert!(seen.insert(p.identity()), "{name} did not change the identity");
+        }
+    }
+
+    #[test]
+    fn the_environment_leaves_out_runtime_knobs() {
+        let vars = [
+            "LARP_UPLOAD_ARENA_SHARED", "LARP_UPLOAD_ARENA_AHEAD", "LARP_HEAP_GROW_ONE", "LARP_UPLOAD_HEAP_RETAIN",
+            "LARP_ASYNC_RESIDENT", "LARP_MIPS_READ_POOL", "LARP_TEXTURE_ALLOC_INFO_CACHE", "LARP_TEXHEAP_FAST_SEARCH",
+            "LARP_PRELOAD", "LARP_PRELOAD_FLUSH_S", "LARP_KEEP_GRAPHICS_PIPELINES", "LARP_KEEP_DRAWN_PIPELINES",
+            "LARP_KEEP_WORLD_LOAD", "LARP_QUAD_PREWARM", "LARP_QUAD_VARIANT_WAIT", "LARP_PIPELINE_BLOBS_MEMORY_MB",
+            "LARP_PIPELINE_WAIT_MS", "LARP_PIPELINE_HOLD_PRIORITY", "LARP_WORKER_STACK_MB", "LARP_LOG",
+            "LARP_LOG_FILE", "LARP_CARD_TIMES", "LARP_WARM_MANIFEST", "LARP_HIDE_PIPELINE_BANNER",
+            "LARP_GAME_LANGUAGE", "LARP_WEATHER_FIX", "LARP_VSYNC", "LARP_NO_TEARING", "larp_log", "PATH", "LARPX",
+            "LARP_SHADER_REPLACE", "VKD3D_CONFIG", "LARP_PRELOADX", "Larp_Pipeline_Blobs",
+        ];
+        let env = blob_env(vars.iter().rev().map(|k| (OsString::from(k), OsString::from("v"))));
+        let names: Vec<&[u8]> = env.iter().map(|(k, _)| k.as_slice()).collect();
+        assert_eq!(names, [&b"LARP_PRELOADX"[..], b"LARP_SHADER_REPLACE", b"Larp_Pipeline_Blobs", b"VKD3D_CONFIG"]);
+    }
+
+    #[test]
+    fn thread_placement_switches_keep_the_identity() {
+        // A run with `LARP_CORES_BG=0` beside one without reads the same
+        // manifest (MiniXS #608, from larpcity/larp #5011).
+        // (`LARP_BG_ECORES`: vodka 0.6.0's name for `LARP_CORES_BG`.)
+        for knob in ["LARP_CORES", "LARP_CORES_BG", "LARP_BG_ECORES"] {
+            assert!(!affects_blobs(OsStr::new(knob)), "{knob}");
+        }
+    }
+
+    #[test]
+    fn frame_pacer_switches_keep_the_identity() {
+        // An A/B of the pacer's switches reads the same manifest (`crate::pacing`).
+        for knob in ["LARP_PACER_HIRES", "LARP_PACER_SMOOTH", "LARP_PACER_PRIORITY"] {
+            assert!(!affects_blobs(OsStr::new(knob)), "{knob}");
+        }
+    }
+
+    /// (JLVI, the log on a thread of its own, after larp-amd #1020.) An A/B
+    /// of `LARP_LOG_ASYNC` reads the same manifest: it only changes which
+    /// thread writes the log's lines (`larp_core::logging`).
+    #[test]
+    fn log_async_switch_keeps_the_identity() {
+        assert!(RUNTIME_ONLY.contains(&"LARP_LOG_ASYNC"), "listed by name, not only through its prefix");
+        assert!(!affects_blobs(OsStr::new("LARP_LOG_ASYNC")));
+    }
+
+    /// (JLVI, ports of 12/12.) The copies of title memory (`safecopy`) and
+    /// the textures' placement (`texheap`): an A/B of either reads the same
+    /// manifest; no description follows from them.
+    #[test]
+    fn copy_and_placement_switches_keep_the_identity() {
+        for knob in ["LARP_SAFECOPY_SMALL", "LARP_TIGHT_ALIGNMENT"] {
+            assert!(!affects_blobs(OsStr::new(knob)), "{knob}");
+        }
+    }
+
+    /// (JLVI, MiniXS v2.2.0-rc.2 PR #637.) The automatic stream target's fit
+    /// (`pager`) moves the title's streaming category budgets at the pager's
+    /// init, never a description: an A/B of it reads the same manifest.
+    #[test]
+    fn the_auto_stream_fit_switch_keeps_the_identity() {
+        assert!(!affects_blobs(OsStr::new("LARP_AUTO_STREAM_FIT")));
+    }
+
+    /// (JLVI, larp-amd PR #855.) Which BCPack decoder unpacks the title's
+    /// textures: the same bytes either way, and no pipeline follows from
+    /// it; an A/B reads the same manifest.
+    #[test]
+    fn the_bcpack_decoder_switch_keeps_the_identity() {
+        assert!(!affects_blobs(OsStr::new("LARP_FAST_BCPACK")));
+    }
+
+    /// (JLVI, MiniXS v2.1.2 game features.) The keyboard layout, the scope
+    /// zoom, the field of view and its hook, Reflex's sleep, the pad's hidden
+    /// cursor, F12 screenshots and the launcher sync change the input, the
+    /// camera's viewport, a sleep, the cursor or files of the layer's: an
+    /// A/B of any reads the same manifest.
+    #[test]
+    fn minixs_game_features_keep_the_identity() {
+        for knob in [
+            "LARP_KEYBOARD_LAYOUT",
+            "LARP_SCROLL_SCOPE_ZOOM",
+            "LARP_FOV",
+            "LARP_FOV_THIRD_ON_FOOT",
+            "LARP_FOV_THIRD_VEHICLE",
+            "LARP_FOV_FIRST_ON_FOOT",
+            "LARP_FOV_FIRST_VEHICLE",
+            "LARP_REFLEX_SLEEP",
+            "LARP_GAMEPAD_HIDE_CURSOR",
+            "LARP_SCREENSHOT_DIR",
+            "LARP_LAUNCHER_SYNC",
+            "LARP_F10_SYNC_PATH",
+        ] {
+            assert!(!affects_blobs(OsStr::new(knob)), "{knob}");
+        }
+    }
+
+    /// (JLVI diag-dred.) The card-loss diagnostic reads the same manifest
+    /// as a run without it, at any level.
+    #[test]
+    fn rtdiag_switch_keeps_the_warm_manifest() {
+        assert!(RUNTIME_ONLY.contains(&"LARP_RT_DIAG"));
+        assert!(!affects_blobs(OsStr::new("LARP_RT_DIAG")));
+        let with = |value: Option<&str>| {
+            let mut p = parts();
+            let vars = [("LARP_SHADER_REPLACE", "1")].into_iter().chain(value.map(|v| ("LARP_RT_DIAG", v)));
+            p.env = blob_env(vars.map(|(k, v)| (OsString::from(k), OsString::from(v))));
+            p.identity()
+        };
+        assert_eq!(with(Some("1")), with(None));
+        assert_eq!(with(Some("2")), with(None));
+    }
+
+    /// (JLVI defer-unmap.) The deferred unmapping of ray tracing's chunks reads the same
+    /// manifest as a run without it, whatever its value.
+    #[test]
+    fn rt_defer_unmap_switch_keeps_the_warm_manifest() {
+        for knob in ["LARP_RT_DEFER_UNMAP", "LARP_RT_WHOLE"] {
+            assert!(RUNTIME_ONLY.contains(&knob), "{knob}");
+            assert!(!affects_blobs(OsStr::new(knob)), "{knob}");
+        }
+    }
+
+    /// (JLVI 0.5.2, A7.) The switches of the hunt for the card's losses, each listed by name:
+    /// a run with any of them, at any value, alone or all together, reads the same manifest as
+    /// a run without.
+    #[test]
+    fn card_loss_hunt_switches_keep_the_warm_manifest() {
+        let switches = [
+            ("LARP_D3D12_DRED", ["1", "hw"]),
+            ("LARP_RT_WHOLE", ["1", "0"]),
+            ("LARP_RT_DEFER_UNMAP", ["jamais", "1"]),
+            ("LARP_DROP_UNBUILT_RT", ["1", "0"]),
+            ("LARP_RT_DIAG", ["1", "2"]),
+            // (Jalon 232.) The views' age, held or counted.
+            ("LARP_VIEW_AGE", ["1", "0"]),
+        ];
+        let with = |extra: &[(&str, &str)]| {
+            let mut p = parts();
+            let vars = [("LARP_SHADER_REPLACE", "1")].into_iter().chain(extra.iter().copied());
+            p.env = blob_env(vars.map(|(k, v)| (OsString::from(k), OsString::from(v))));
+            p.identity()
+        };
+        let base = with(&[]);
+        let bytes = encode(&base, vec![(name(1), name(2))]);
+        for (key, values) in switches {
+            assert!(RUNTIME_ONLY.contains(&key), "{key} is not listed as runtime-only");
+            assert!(!affects_blobs(OsStr::new(key)), "{key}");
+            for value in values {
+                assert_eq!(with(&[(key, value)]), base, "{key}={value} changed the identity");
+            }
+        }
+        let all: Vec<(&str, &str)> = switches.iter().map(|&(k, v)| (k, v[0])).collect();
+        let identity = with(&all);
+        assert_eq!(identity, base, "the switches together changed the identity");
+        let entries = decode(&bytes, &identity).expect("the switches together invalidated the manifest");
+        assert_eq!(entries.get(&name(1)), Some(&name(2)));
+    }
+
+    /// (JLVI 0.5.3, processor lot A.) Its switches, groups and items, each listed by name: a run
+    /// with any of them, at any value, alone or all together, reads the same manifest as a run
+    /// without.
+    #[test]
+    fn cpu_lot_a_switches_keep_the_warm_manifest() {
+        let switches = [
+            ("LARP_CPU_A_LAYER", ["1", "0"]),
+            ("LARP_LIST7_BORROW", ["1", "0"]),
+            ("LARP_BLOB_BORROW", ["1", "0"]),
+            ("LARP_PASS_NO_ECHO", ["1", "0"]),
+            ("LARP_LATE_MOST", ["512", "1"]),
+            ("LARP_CPU_A_THREADS", ["1", "0"]),
+            ("LARP_RECORD_PRIORITY", ["1", "all"]),
+            ("LARP_JOIN_WAKE", ["1", "report"]),
+            ("LARP_JOIN_WAKE_MS", ["12", "30"]),
+        ];
+        let with = |extra: &[(&str, &str)]| {
+            let mut p = parts();
+            let vars = [("LARP_SHADER_REPLACE", "1")].into_iter().chain(extra.iter().copied());
+            p.env = blob_env(vars.map(|(k, v)| (OsString::from(k), OsString::from(v))));
+            p.identity()
+        };
+        let base = with(&[]);
+        let bytes = encode(&base, vec![(name(1), name(2))]);
+        for (key, values) in switches {
+            assert!(RUNTIME_ONLY.contains(&key), "{key} is not listed as runtime-only");
+            assert!(!affects_blobs(OsStr::new(key)), "{key}");
+            for value in values {
+                assert_eq!(with(&[(key, value)]), base, "{key}={value} changed the identity");
+            }
+        }
+        let all: Vec<(&str, &str)> = switches.iter().map(|&(k, v)| (k, v[0])).collect();
+        let identity = with(&all);
+        assert_eq!(identity, base, "the switches together changed the identity");
+        let entries = decode(&bytes, &identity).expect("the switches together invalidated the manifest");
+        assert_eq!(entries.get(&name(1)), Some(&name(2)));
+    }
+
+    /// (JLVI 0.5.) One list, each name once: the branches merged into it
+    /// (vodka 0.6.1 to 0.6.3, MiniXS's features and #626, larpcity's ports,
+    /// the log's thread) each added names, some the same.
+    #[test]
+    fn runtime_only_names_each_knob_once() {
+        let mut seen = std::collections::HashSet::new();
+        for knob in RUNTIME_ONLY {
+            assert!(seen.insert(*knob), "{knob} is listed twice");
+            assert!(knob.starts_with("LARP_"), "{knob}");
+            assert_eq!(*knob, knob.to_ascii_uppercase(), "{knob} is matched upper case");
+        }
+    }
+
+    /// (JLVI 0.5.3, lot B.) The CPU ports' switches (`crate::perf_ports`), each listed by
+    /// name: a run with any of them on or off, alone or all together, reads the same manifest
+    /// as a run without.
+    #[test]
+    fn cpu_lot_b_switches_keep_the_warm_manifest() {
+        let with = |extra: &[(&str, &str)]| {
+            let mut p = parts();
+            let vars = [("LARP_SHADER_REPLACE", "1")].into_iter().chain(extra.iter().copied());
+            p.env = blob_env(vars.map(|(k, v)| (OsString::from(k), OsString::from(v))));
+            p.identity()
+        };
+        let base = with(&[]);
+        let bytes = encode(&base, vec![(name(1), name(2))]);
+        for &key in crate::perf_ports::SWITCHES {
+            assert!(RUNTIME_ONLY.contains(&key), "{key} is not listed as runtime-only");
+            assert!(!affects_blobs(OsStr::new(key)), "{key}");
+            for value in ["1", "0"] {
+                assert_eq!(with(&[(key, value)]), base, "{key}={value} changed the identity");
+            }
+        }
+        let all: Vec<(&str, &str)> = crate::perf_ports::SWITCHES.iter().map(|&k| (k, "1")).collect();
+        let identity = with(&all);
+        assert_eq!(identity, base, "the switches together changed the identity");
+        let entries = decode(&bytes, &identity).expect("the switches together invalidated the manifest");
+        assert_eq!(entries.get(&name(1)), Some(&name(2)));
+    }
+
+    /// (JLVI 0.5, larpcity ports of 12/12.) Hot guarded blocks, the cuts of
+    /// a submission, the loader's memory queries and the size check of a
+    /// table's list: an A/B of any reads the same manifest.
+    #[test]
+    fn larpcity_switches_of_12_12_keep_the_identity() {
+        for knob in ["LARP_GUARD_HOT", "LARP_SENDPREP_STRICT", "LARP_RESIDENT_QUERY", "LARP_TABLE_SIZE_CHECK"] {
+            assert!(!affects_blobs(OsStr::new(knob)), "{knob}");
+        }
+    }
+
+    /// (JLVI, 12/12.) The switches of vodka's open pull requests ported off
+    /// by default: an A/B of any, alone or all together, reads the same
+    /// manifest.
+    #[test]
+    fn vodka_open_pull_request_switches_keep_the_warm_manifest() {
+        let switches = ["LARP_RELAY_REUSE", "LARP_DRAIN_ASIDE", "LARP_BLEND_TEXT_REUSE", "LARP_REPLAY_SHARED_STATES",
+            "LARP_REPLAY_SHADERS_ONCE"];
+        let with = |extra: &[&str]| {
+            let mut p = parts();
+            let vars = [("LARP_SHADER_REPLACE", "1")].into_iter().chain(extra.iter().map(|&k| (k, "1")));
+            p.env = blob_env(vars.map(|(k, v)| (OsString::from(k), OsString::from(v))));
+            p.identity()
+        };
+        let base = with(&[]);
+        let bytes = encode(&base, vec![(name(1), name(2))]);
+        for key in switches {
+            assert!(RUNTIME_ONLY.contains(&key), "{key} is not listed as runtime-only");
+            assert!(!affects_blobs(OsStr::new(key)), "{key}");
+            assert_eq!(with(&[key]), base, "{key}=1 changed the identity");
+        }
+        let all = with(&switches);
+        assert_eq!(all, base);
+        let entries = decode(&bytes, &all).expect("the switches together invalidated the manifest");
+        assert_eq!(entries.get(&name(1)), Some(&name(2)));
+    }
+
+    /// (JLVI 0.5.3, jalon 234.) The stability ports' switches, each listed by
+    /// name: an A/B of any, alone or all together, reads the same manifest as a
+    /// run without.
+    #[test]
+    fn stability_switches_of_0_5_3_keep_the_warm_manifest() {
+        let switches = ["LARP_KEEP_SAMPLER_FALLBACKS", "LARP_WARM_MANIFEST_SCOPED"];
+        let with = |extra: &[&str]| {
+            let mut p = parts();
+            let vars = [("LARP_SHADER_REPLACE", "1")].into_iter().chain(extra.iter().map(|&k| (k, "1")));
+            p.env = blob_env(vars.map(|(k, v)| (OsString::from(k), OsString::from(v))));
+            p.identity()
+        };
+        let base = with(&[]);
+        let bytes = encode(&base, vec![(name(1), name(2))]);
+        for key in switches {
+            assert!(RUNTIME_ONLY.contains(&key), "{key} is not listed as runtime-only");
+            assert!(!affects_blobs(OsStr::new(key)), "{key}");
+            assert_eq!(with(&[key]), base, "{key}=1 changed the identity");
+        }
+        let all = with(&switches);
+        assert_eq!(all, base);
+        let entries = decode(&bytes, &all).expect("the switches together invalidated the manifest");
+        assert_eq!(entries.get(&name(1)), Some(&name(2)));
+    }
+
+    /// (JLVI, vodka's open PRs on the card's memory, 12/12.) An A/B of any of
+    /// their switches reads the same manifest.
+    #[test]
+    fn vram_pr_switches_keep_the_identity() {
+        for knob in [
+            "LARP_RT_SLOTS_LET_GO",
+            "LARP_ALIAS_RESET_PLACED",
+            "LARP_PLACED_TEXTURES_LET_GO",
+            "LARP_TEXHEAP_TIGHT",
+            "LARP_FIXED_CHUNK_HEAPS",
+            "LARP_COMPACT_THREAD",
+            "LARP_UI_HALF",
+            "LARP_GEOMETRY_CHUNK_HEAPS",
+        ] {
+            assert!(!affects_blobs(OsStr::new(knob)), "{knob}");
+        }
+    }
+
+    #[test]
+    fn runtime_changes_reuse_entries_but_description_inputs_do_not() {
+        let base = parts();
+        let bytes = encode(&base.identity(), vec![(name(1), name(2))]);
+        let with = |key: &str| {
+            let mut changed = base.clone();
+            changed.env.extend(blob_env([(OsString::from(key), OsString::from("1"))].into_iter()));
+            decode(&bytes, &changed.identity())
+        };
+        for key in [
+            "LARP_NO_TEARING", "LARP_PERF_OVERLAY", "LARP_OVERLAY_THEME", "LARP_DLSS_PRESET",
+            "LARP_XESS_FG", "Larp_Input_Script", "LARP_PROMPTS", "LARP_MNK_BINDINGS", "LARP_DS_TRIGGERS",
+            "LARP_DS_TRIGGER_STRENGTH", "LARP_DS_TRIGGER_RUMBLE", "LARP_DS_HAPTICS", "LARP_DS_LIGHTBAR",
+            "LARP_DS_TOUCHPAD", "LARP_DS_SDL", "LARP_OWNED", "LARP_DSTORAGE_CACHE_GB", "LARP_SUBRENDER_WORKERS",
+            "LARP_ASYNC_COMPUTE",
+            // (JLVI 0.5.) vodka 0.6.2 kept `LARP_MFG_UNLOCKER` in the identity
+            // (in the list below); MiniXS v2.2.0-rc.1 #626 followed it to
+            // `streamline::load_mfg_unlocker` (a library loaded by its path
+            // before the host device) and made it runtime-only.
+            "LARP_MFG_UNLOCKER",
+        ] {
+            let entries = with(key).unwrap_or_else(|| panic!("{key} invalidated the manifest"));
+            assert_eq!(entries.get(&name(1)), Some(&name(2)));
+        }
+        for key in [
+            "LARP_INPUT_SCRIPT_2", "LARP_DS_UNKNOWN", "LARP_MIP_BIAS", "LARP_SHADER_REPLACE", "LARP_DLSS_INT8",
+            "LARP_RT", "VKD3D_CONFIG",
+        ] {
+            assert!(with(key).is_none(), "{key} must stay in the identity");
+        }
+    }
+
+    /// (JLVI, natif-compteur.) The `native:` line's switch: an A/B with the
+    /// line off reads the same manifest.
+    #[test]
+    fn native_stats_switch_keeps_the_identity() {
+        assert!(!affects_blobs(OsStr::new("LARP_NATIVE_STATS")));
+        assert!(RUNTIME_ONLY.contains(&"LARP_NATIVE_STATS"));
+    }
+
+    /// (JLVI, natif-*.) The switches of the native work change which title
+    /// code runs natively and what the log says, never a translation: an
+    /// A/B of any reads the same manifest. Each is listed by name.
+    #[test]
+    fn native_switches_keep_the_identity() {
+        for knob in [
+            "LARP_NATIVE_STATS",
+            "LARP_PATCH_NATIVE",
+            "LARP_NATIVE_EAGER",
+            "LARP_NATIVE_FUNCS",
+            "LARP_PATCH_AT_RUNTIME",
+        ] {
+            assert!(!affects_blobs(OsStr::new(knob)), "{knob}");
+            assert!(RUNTIME_ONLY.contains(&knob), "{knob} is listed by name");
+        }
+    }
+
+    /// The loop budget changes translations (`larp_shader::emit::loop_budget`), so a blob's
+    /// name: it is no runtime knob, though it is keyed apart from `larp_shader::SWITCHES`.
+    #[test]
+    fn the_loop_budget_names_a_description_input() {
+        let budget = larp_shader::emit::loop_budget::SWITCH;
+        assert!(affects_blobs(OsStr::new(budget)), "{budget} is left out of the identity");
+        assert!(!RUNTIME_ONLY.contains(&budget), "{budget} is listed as runtime-only");
+    }
+
+    #[test]
+    fn runtime_knobs_never_name_a_description_input() {
+        let inputs = larp_shader::SWITCHES.iter().copied().chain(["LARP_SHADER_REPLACE", "LARP_PIPELINE_BLOBS"]);
+        for input in inputs {
+            assert!(affects_blobs(OsStr::new(input)), "{input} is left out of the identity");
+            assert!(!RUNTIME_ONLY.contains(&input), "{input} is listed as runtime-only");
+        }
+        for knob in RUNTIME_ONLY {
+            assert!(!affects_blobs(OsStr::new(knob)), "{knob}");
+        }
+        for kept in KEPT {
+            assert!(
+                affects_blobs(OsStr::new(kept)),
+                "{kept} is left out of the identity"
+            );
+        }
+        // The screen effects are in by their value (`Parts::effects`), never
+        // runtime-only (JLVI, jalon 212).
+        for effect in BY_VALUE {
+            assert!(!affects_blobs(OsStr::new(effect)), "{effect} is in the identity by its text");
+            assert!(!RUNTIME_ONLY.contains(&effect), "{effect} is listed as runtime-only");
+        }
+    }
+
+    /// Variables a description is made from, or not shown to reach none:
+    /// never runtime-only (JLVI, jalon 208). The screen effects' are in by
+    /// their value ([`BY_VALUE`], jalon 212).
+    const KEPT: [&str; 17] = [
+        // Translation as on another host (`apps/larp` `translate`, `emit`).
+        "LARP_VIEW_LIMIT",
+        "LARP_HOST_FLOAT",
+        "LARP_HOST_NVIDIA",
+        "LARP_HOST_MAX_WAVE",
+        "LARP_WARP",
+        "LARP_D3D12_DEBUG",
+        // The samplers the title makes.
+        "LARP_MIP_BIAS",
+        // The float mode of title threads, which may translate.
+        "LARP_DENORMALS",
+        // The title, and the data folder (not traced through; the screen
+        // effects of its `settings.ini` are in by their value).
+        "LARP_GAME_DIR",
+        "LARP_DATA_DIR",
+        // Output size, upscaling, ray reconstruction and HDR: not traced.
+        "LARP_RESOLUTION",
+        "LARP_ULTRAWIDE",
+        "LARP_UPSCALER",
+        "LARP_UPSCALER_SCALE",
+        "LARP_RR",
+        "LARP_HDR",
+        "LARP_RT",
+    ];
+
+    /// A settings A/B flips the threads' placement and priorities, the
+    /// title's patches, the mods, the input, the presentation or the
+    /// workers: each such flip keeps the warm manifest, alone or all
+    /// together (JLVI, jalon 208). A description input still changes the
+    /// identity, and the manifest is not read.
+    #[test]
+    fn runtime_settings_keep_the_warm_manifest() {
+        // The run's variables, and the screen effects the settings asked for
+        // (`crate::screen_effects`: the variable's value, else the file's).
+        let with_effects = |extra: &[(&str, &str)], effects: Strips| {
+            let mut p = parts();
+            let vars = [("LARP_SHADER_REPLACE", "1")].iter().chain(extra);
+            p.env = blob_env(vars.map(|&(k, v)| (OsString::from(k), OsString::from(v))));
+            p.effects = effects;
+            p.identity()
+        };
+        let with = |extra: &[(&str, &str)]| with_effects(extra, Strips::default());
+        let base = with(&[]);
+        let bytes = encode(&base, vec![(name(1), name(2))]);
+        let runtime = [
+            ("LARP_PRIORITY_BOOST", "keep"),
+            ("LARP_RELAY_PRIORITY", "normal"),
+            ("LARP_PATCH_INSERTQ", "0"),
+            ("LARP_PATCH_WAITS", "0"),
+            ("LARP_CORES", "free"),
+            ("LARP_NO_MODS", "1"),
+            ("LARP_MODS", "1"),
+            ("LARP_SUBRENDER_WORKERS", "6"),
+            ("LARP_CARD_WAIT", "report"),
+            ("LARP_PROMPTS", "keys"),
+            ("LARP_CONTROLS_INI", "C:/runs/a/controls.ini"),
+            ("LARP_DISPLAY_MODE", "windowed"),
+            ("LARP_FRAME_GENERATION", "2x"),
+            ("LARP_PIPELINE_WORKERS", "4"),
+            ("LARP_AUTO_STREAM_FIT", "0"),
+        ];
+        for &(key, value) in &runtime {
+            let identity = with(&[(key, value)]);
+            assert_eq!(identity, base, "{key}={value} changed the identity");
+            let entries = decode(&bytes, &identity)
+                .unwrap_or_else(|| panic!("{key}={value} invalidated the manifest"));
+            assert_eq!(entries.get(&name(1)), Some(&name(2)));
+        }
+        assert_eq!(
+            with(&runtime),
+            base,
+            "all of them at once changed the identity"
+        );
+        for (key, value) in [
+            ("LARP_SHADER_OPT", "0"),
+            ("LARP_MIP_BIAS", "auto"),
+            ("LARP_DENORMALS", "keep"),
+            ("LARP_RESOLUTION", "3840x2160"),
+            ("LARP_DATA_DIR", "C:/runs/b/data"),
+        ] {
+            let identity = with(&[(key, value)]);
+            assert_ne!(identity, base, "{key}={value} left the identity as it was");
+            assert!(
+                decode(&bytes, &identity).is_none(),
+                "{key}={value} kept the manifest"
+            );
+        }
+        // A screen effect left out changes it by its value, whatever asked
+        // for it (JLVI, jalon 212): `LARP_DEPTH_OF_FIELD=0` and the settings
+        // file's `depth_of_field = off` ask for one translation.
+        let no_depth_of_field = Strips { dof: true, ..Strips::default() };
+        let by_variable = with_effects(&[("LARP_DEPTH_OF_FIELD", "0")], no_depth_of_field);
+        let by_file = with_effects(&[], no_depth_of_field);
+        assert_ne!(by_file, base, "depth_of_field = off left the identity as it was");
+        assert!(decode(&bytes, &by_file).is_none(), "depth_of_field = off kept the manifest");
+        assert_eq!(by_variable, by_file, "the variable and the settings file asked for one translation");
+        // A value the variable does not take asks for nothing.
+        assert_eq!(with(&[("LARP_DEPTH_OF_FIELD", "maybe")]), base, "a value not taken changed the identity");
+    }
+
+    /// (JLVI, after MiniXS v2.2.0-rc.1 #626 by PEVsufferer, and larpcity's
+    /// changes read on 12/12.) Another folder for a library of the upscalers
+    /// or frame generators, a capture, the guards' hot blocks or the split
+    /// of submissions: each keeps the warm manifest, alone or all together.
+    #[test]
+    fn library_folders_captures_guards_and_split_submissions_keep_the_warm_manifest() {
+        let with = |extra: &[(&str, &str)]| {
+            let mut p = parts();
+            let vars = [("LARP_SHADER_REPLACE", "1")].iter().chain(extra);
+            p.env = blob_env(vars.map(|&(k, v)| (OsString::from(k), OsString::from(v))));
+            p.identity()
+        };
+        let base = with(&[]);
+        let bytes = encode(&base, vec![(name(1), name(2))]);
+        let runtime = [
+            ("LARP_DLSS_PATH", "D:/JLVI/dlss/310.4"),
+            ("LARP_FSR_PATH", "D:/JLVI/fsr"),
+            ("LARP_XESS_PATH", "D:/JLVI/xess"),
+            ("LARP_STREAMLINE_DIR", "D:/JLVI/streamline"),
+            ("LARP_MFG_UNLOCKER", "D:/JLVI/mfg/unlocker.dll"),
+            ("LARP_CAPTURE_FRAMES", "100,200"),
+            ("LARP_CAPTURE_FULLRES", "1"),
+            ("LARP_CAPTURE_SCENE", "1"),
+            ("LARP_CAPTURE_WORLD", "1"),
+            ("LARP_CAPTURE_WORLD_EVERY", "4"),
+            ("LARP_GUARD_HOT", "20"),
+            ("LARP_SEND_AS_PREPARED", "0"),
+            ("LARP_SEND_AS_PREPARED_PARTS", "3"),
+            ("LARP_SEND_AS_PREPARED_MIN_WEIGHT", "96"),
+        ];
+        // Each is listed by name (not left to a prefix), in the one list.
+        for &(key, _) in &runtime {
+            assert!(RUNTIME_ONLY.contains(&key), "{key} is not listed as runtime-only");
+        }
+        for &(key, value) in &runtime {
+            let identity = with(&[(key, value)]);
+            assert_eq!(identity, base, "{key}={value} changed the identity");
+            let entries = decode(&bytes, &identity)
+                .unwrap_or_else(|| panic!("{key}={value} invalidated the manifest"));
+            assert_eq!(entries.get(&name(1)), Some(&name(2)));
+        }
+        assert_eq!(with(&runtime), base, "all of them at once changed the identity");
+    }
+
+    fn name(n: u8) -> [u8; 16] {
+        [n; 16]
+    }
+
+    #[test]
+    fn the_file_round_trips_and_reads_safely() {
+        let identity = [7u8; IDENTITY];
+        let entries = vec![(name(1), name(2)), (name(3), name(4)), (name(5), name(6))];
+        let bytes = encode(&identity, entries.clone());
+        assert_eq!(bytes.len(), HEADER + 3 * RECORD);
+        let expected: Entries = entries.iter().copied().collect();
+        assert_eq!(decode(&bytes, &identity), Some(expected.clone()));
+        assert_eq!(bytes, encode(&identity, entries.iter().rev().copied().collect()));
+
+        let mut torn = bytes.clone();
+        torn.extend_from_slice(&[9; RECORD - 1]);
+        assert_eq!(decode(&torn, &identity), Some(expected.clone()));
+
+        assert_eq!(decode(&bytes, &[8u8; IDENTITY]), None);
+        let mut magic = bytes.clone();
+        magic[0] ^= 1;
+        assert_eq!(decode(&magic, &identity), None);
+        assert_eq!(decode(&bytes[..HEADER - 1], &identity), None);
+        assert_eq!(decode(&bytes[..HEADER], &identity), Some(Entries::new()));
+
+        let mut twice = bytes.clone();
+        twice.extend_from_slice(&name(3));
+        twice.extend_from_slice(&name(9));
+        assert_eq!(decode(&twice, &identity).unwrap().get(&name(3)), Some(&name(9)));
+
+        let nonce = std::time::UNIX_EPOCH.elapsed().unwrap_or_default().as_nanos();
+        let dir = std::env::temp_dir().join(format!("larp-manifest-test-{}-{nonce}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join(LEGACY_FILE);
+        write_whole(&path, &bytes).unwrap();
+        write_whole(&path, &twice).unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), twice);
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1, "no temporary file left");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// (JLVI 0.5.3, vodka PR #1314.) The name of an identity's own file: the
+    /// legacy name with the identity's 32 bytes in lower-case hex.
+    #[test]
+    fn a_scoped_manifest_is_named_by_its_identity() {
+        let dir = Path::new("F:/cache/pipelines/blobs");
+        let mut identity = [0xABu8; IDENTITY];
+        identity[0] = 0x01;
+        let expected = format!("warm-manifest-v1-01{}.bin", "ab".repeat(IDENTITY - 1));
+        assert_eq!(manifest_path(dir, &identity), dir.join(expected));
+        assert_ne!(manifest_path(dir, &identity), dir.join(LEGACY_FILE));
+        assert_ne!(manifest_path(dir, &identity), manifest_path(dir, &[0xAB; IDENTITY]));
+    }
+
+    /// (JLVI 0.5.3, vodka PR #1314.) With `LARP_WARM_MANIFEST_SCOPED`: one file
+    /// per identity, each read by its own; the legacy file taken where this
+    /// identity has none and it is of this identity, and left as it was; this
+    /// identity's own file first; a file of another identity or no manifest at
+    /// all never taken.
+    #[test]
+    fn scoped_manifests_keep_one_file_per_identity_and_take_the_legacy_one() {
+        let nonce = std::time::UNIX_EPOCH.elapsed().unwrap_or_default().as_nanos();
+        let dir = std::env::temp_dir().join(format!("larp-manifest-scoped-{}-{nonce}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (mine, other, torn) = ([7u8; IDENTITY], [8u8; IDENTITY], [9u8; IDENTITY]);
+
+        assert_eq!(read_scoped(&dir, &mine), (Entries::new(), "missing"));
+
+        // The legacy file of this identity: taken, and left as it was.
+        let legacy = encode(&mine, vec![(name(1), name(2))]);
+        write_whole(&dir.join(LEGACY_FILE), &legacy).unwrap();
+        let (entries, source) = read_scoped(&dir, &mine);
+        assert_eq!((entries.get(&name(1)), source), (Some(&name(2)), "legacy"));
+        assert_eq!(std::fs::read(dir.join(LEGACY_FILE)).unwrap(), legacy, "the legacy file is not written");
+        // Not by another identity.
+        assert_eq!(read_scoped(&dir, &other), (Entries::new(), "different identity"));
+
+        // Each identity's own file beside it; this identity's own comes first.
+        write_whole(&manifest_path(&dir, &mine), &encode(&mine, vec![(name(1), name(3))])).unwrap();
+        write_whole(&manifest_path(&dir, &other), &encode(&other, vec![(name(6), name(7))])).unwrap();
+        let (entries, source) = read_scoped(&dir, &mine);
+        assert_eq!((entries.get(&name(1)), source), (Some(&name(3)), "scoped"));
+        let (entries, source) = read_scoped(&dir, &other);
+        assert_eq!((entries.get(&name(6)), source), (Some(&name(7)), "scoped"));
+        assert_eq!(read_manifest(&manifest_path(&dir, &other), &mine), Err("different identity"));
+        assert_eq!(read_manifest(&dir.join("absent.bin"), &mine), Ok(None));
+
+        // A file of its name that is no manifest: not taken, nor the legacy one.
+        std::fs::write(manifest_path(&dir, &torn), b"torn").unwrap();
+        assert_eq!(read_scoped(&dir, &torn), (Entries::new(), "invalid header"));
+
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 4, "the legacy file and three of identities");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn only_32_hex_digit_keys_and_names_are_kept() {
+        let key = "0123456789abcdef0123456789abcdef";
+        let name = "fedcba9876543210fedcba9876543210";
+        assert_eq!(hex16(key).map(|b| to_hex(&b)).as_deref(), Some(key));
+        let mut entries = Entries::new();
+        assert!(note_into(&mut entries, key, name));
+        assert!(!note_into(&mut entries, key, name), "the same entry is no change");
+        for bad in [
+            "",
+            "abc",
+            "0123456789abcdef0123456789abcde",
+            "0123456789abcdef0123456789abcdef0",
+            "0123456789ABCDEF0123456789abcdef",
+            "0123456789abcdef0123456789abcdeg",
+        ] {
+            assert_eq!(hex16(bad), None, "{bad:?}");
+            assert!(!note_into(&mut entries, bad, name));
+            assert!(!note_into(&mut entries, key, bad));
+        }
+        assert_eq!(entries.len(), 1);
+    }
+
+    #[test]
+    fn a_name_of_this_runs_own_is_never_kept_and_drops_the_entry() {
+        let key = "0123456789abcdef0123456789abcdef";
+        let name = "fedcba9876543210fedcba9876543210";
+        let later = "00112233445566778899aabbccddeeff";
+        let mut entries = Entries::new();
+        assert!(!described_into(&mut entries, key, Some(name), true));
+        assert!(described_into(&mut entries, key, Some(name), false));
+        assert!(!described_into(&mut entries, key, None, false));
+        assert!(described_into(&mut entries, key, Some(later), true));
+        assert!(entries.is_empty());
+    }
+
+    #[test]
+    fn the_decision_passes_over_only_a_listed_blob_only_pipeline_on_disk() {
+        for mode in [Mode::Off, Mode::On, Mode::Verify] {
+            for warming in [false, true] {
+                for listed in [false, true] {
+                    for on_disk in [false, true] {
+                        let expected = match (mode, warming && listed && on_disk) {
+                            (Mode::On, true) => Warm::Skip,
+                            (Mode::Verify, true) => Warm::Verify,
+                            _ => Warm::Normal,
+                        };
+                        assert_eq!(warm_decision(mode, warming, listed, on_disk), expected);
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_switch_reads_off_verify_and_on() {
+        let mode = |value: Option<&str>| parse_mode(value.map(OsStr::new));
+        for off in ["0", "off", "OFF", " false ", "no", "No", "0\r"] {
+            assert_eq!(mode(Some(off)), Mode::Off, "{off:?}");
+        }
+        assert_eq!(mode(Some("verify")), Mode::Verify);
+        assert_eq!(mode(Some(" Verify")), Mode::Verify);
+        for on in [None, Some("1"), Some(""), Some(" "), Some("on"), Some("TRUE"), Some("yes")] {
+            assert_eq!(mode(on), Mode::On, "{on:?}");
+        }
+        for bogus in ["2", "disabled", "verify-all", "\"0\""] {
+            assert_eq!(mode(Some(bogus)), Mode::On, "{bogus:?}");
+        }
+    }
+}

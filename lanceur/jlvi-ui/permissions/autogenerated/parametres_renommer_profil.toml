@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-parametres-renommer-profil"
+description = "Enables the parametres_renommer_profil command without any pre-configured scope."
+commands.allow = ["parametres_renommer_profil"]
+
+[[permission]]
+identifier = "deny-parametres-renommer-profil"
+description = "Denies the parametres_renommer_profil command without any pre-configured scope."
+commands.deny = ["parametres_renommer_profil"]

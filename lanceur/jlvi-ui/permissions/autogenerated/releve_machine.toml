@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-releve-machine"
+description = "Enables the releve_machine command without any pre-configured scope."
+commands.allow = ["releve_machine"]
+
+[[permission]]
+identifier = "deny-releve-machine"
+description = "Denies the releve_machine command without any pre-configured scope."
+commands.deny = ["releve_machine"]

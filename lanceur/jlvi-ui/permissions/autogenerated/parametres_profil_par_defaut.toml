@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-parametres-profil-par-defaut"
+description = "Enables the parametres_profil_par_defaut command without any pre-configured scope."
+commands.allow = ["parametres_profil_par_defaut"]
+
+[[permission]]
+identifier = "deny-parametres-profil-par-defaut"
+description = "Denies the parametres_profil_par_defaut command without any pre-configured scope."
+commands.deny = ["parametres_profil_par_defaut"]

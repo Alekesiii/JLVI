@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-journal-lanceur"
+description = "Enables the journal_lanceur command without any pre-configured scope."
+commands.allow = ["journal_lanceur"]
+
+[[permission]]
+identifier = "deny-journal-lanceur"
+description = "Denies the journal_lanceur command without any pre-configured scope."
+commands.deny = ["journal_lanceur"]

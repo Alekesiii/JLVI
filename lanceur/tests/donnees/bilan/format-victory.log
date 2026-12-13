@@ -1,0 +1,70 @@
+victory        VIctory layer (synthetic log, JLVI test T03)
+title          7952987A
+2026-12-01T21:30:05.500000Z  INFO victory_gpu::frame_times: frame times: 30 frames, median 33.3 ms, p95 34.0, p99 34.0, longest 34.0; 0 over 50 ms, 0 over 100 ms
+2026-12-01T21:30:06.500000Z  INFO victory_gpu::frame_times: frame times: 30 frames, median 33.3 ms, p95 34.0, p99 34.0, longest 34.0; 0 over 50 ms, 0 over 100 ms
+2026-12-01T21:30:07.500000Z  INFO victory_gpu::frame_times: frame times: 30 frames, median 33.3 ms, p95 34.0, p99 34.0, longest 34.0; 0 over 50 ms, 0 over 100 ms
+2026-12-01T21:30:08.500000Z  INFO victory_gpu::frame_times: frame times: 30 frames, median 33.3 ms, p95 34.0, p99 34.0, longest 34.0; 0 over 50 ms, 0 over 100 ms
+2026-12-01T21:30:09.500000Z  INFO victory_gpu::frame_times: frame times: 30 frames, median 33.3 ms, p95 34.0, p99 34.0, longest 34.0; 0 over 50 ms, 0 over 100 ms
+2026-12-01T21:30:09.600000Z  INFO victory_gpu::host: 30.0 fps, 33.3 ms/frame (3.9 ms preparing: copies 0.1 ms 0.2 MB), 12 draws/frame; dropped 0 without a host pipeline (0 being made)
+2026-12-01T21:30:10.500000Z  INFO victory_gpu::frame_times: frame times: 30 frames, median 33.3 ms, p95 34.0, p99 34.0, longest 34.0; 0 over 50 ms, 0 over 100 ms
+2026-12-01T21:30:11.500000Z  INFO victory_gpu::frame_times: frame times: 30 frames, median 33.3 ms, p95 34.0, p99 34.0, longest 34.0; 0 over 50 ms, 0 over 100 ms
+2026-12-01T21:30:12.500000Z  INFO victory_gpu::frame_times: frame times: 30 frames, median 33.3 ms, p95 34.0, p99 34.0, longest 34.0; 0 over 50 ms, 0 over 100 ms
+2026-12-01T21:30:13.500000Z  INFO victory_gpu::frame_times: frame times: 30 frames, median 33.3 ms, p95 34.0, p99 34.0, longest 34.0; 0 over 50 ms, 0 over 100 ms
+2026-12-01T21:30:14.500000Z  INFO victory_gpu::frame_times: frame times: 30 frames, median 33.3 ms, p95 34.0, p99 34.0, longest 34.0; 0 over 50 ms, 0 over 100 ms
+2026-12-01T21:30:14.600000Z  INFO victory_gpu::host: 30.0 fps, 33.3 ms/frame (3.9 ms preparing: copies 0.1 ms 0.2 MB), 12 draws/frame; dropped 0 without a host pipeline (0 being made)
+2026-12-01T21:30:15.600000Z  INFO victory_gpu::host: 27.0 fps, 37.0 ms/frame (3.9 ms preparing: copies 0.1 ms 0.2 MB), 3550 draws/frame; dropped 0 without a host pipeline (0 being made)
+2026-12-01T21:30:16.500000Z  INFO victory_gpu::frame_times: frame times: 28 frames, median 35.7 ms, p95 40.0, p99 45.0, longest 60.0; 1 over 50 ms, 0 over 100 ms
+2026-12-01T21:30:17.500000Z  INFO victory_gpu::frame_times: frame times: 28 frames, median 35.7 ms, p95 40.0, p99 45.0, longest 60.0; 1 over 50 ms, 0 over 100 ms
+2026-12-01T21:30:18.500000Z  INFO victory_gpu::frame_times: frame times: 28 frames, median 35.7 ms, p95 40.0, p99 45.0, longest 60.0; 1 over 50 ms, 0 over 100 ms
+2026-12-01T21:30:19.500000Z  INFO victory_gpu::frame_times: frame times: 28 frames, median 35.7 ms, p95 40.0, p99 45.0, longest 60.0; 1 over 50 ms, 0 over 100 ms
+2026-12-01T21:30:20.500000Z  INFO victory_gpu::frame_times: frame times: 28 frames, median 35.7 ms, p95 40.0, p99 45.0, longest 60.0; 1 over 50 ms, 0 over 100 ms
+2026-12-01T21:30:21.500000Z  INFO victory_gpu::frame_times: frame times: 28 frames, median 35.7 ms, p95 40.0, p99 45.0, longest 60.0; 1 over 50 ms, 0 over 100 ms
+2026-12-01T21:30:22.500000Z  INFO victory_gpu::frame_times: frame times: 28 frames, median 35.7 ms, p95 40.0, p99 45.0, longest 60.0; 1 over 50 ms, 0 over 100 ms
+2026-12-01T21:30:23.500000Z  INFO victory_gpu::frame_times: frame times: 28 frames, median 35.7 ms, p95 40.0, p99 45.0, longest 60.0; 1 over 50 ms, 0 over 100 ms
+2026-12-01T21:30:24.500000Z  INFO victory_gpu::frame_times: frame times: 28 frames, median 35.7 ms, p95 40.0, p99 45.0, longest 60.0; 1 over 50 ms, 0 over 100 ms
+2026-12-01T21:30:25.500000Z  INFO victory_gpu::frame_times: frame times: 28 frames, median 35.7 ms, p95 40.0, p99 45.0, longest 60.0; 1 over 50 ms, 0 over 100 ms
+2026-12-01T21:30:26.500000Z  INFO victory_gpu::frame_times: frame times: 28 frames, median 35.7 ms, p95 40.0, p99 45.0, longest 60.0; 1 over 50 ms, 0 over 100 ms
+2026-12-01T21:30:27.500000Z  INFO victory_gpu::frame_times: frame times: 28 frames, median 35.7 ms, p95 40.0, p99 45.0, longest 60.0; 1 over 50 ms, 0 over 100 ms
+2026-12-01T21:30:28.500000Z  INFO victory_gpu::frame_times: frame times: 28 frames, median 35.7 ms, p95 40.0, p99 45.0, longest 60.0; 1 over 50 ms, 0 over 100 ms
+2026-12-01T21:30:29.500000Z  INFO victory_gpu::frame_times: frame times: 28 frames, median 35.7 ms, p95 40.0, p99 45.0, longest 60.0; 1 over 50 ms, 0 over 100 ms
+2026-12-01T21:30:30.500000Z  INFO victory_gpu::frame_times: frame times: 28 frames, median 35.7 ms, p95 40.0, p99 45.0, longest 60.0; 1 over 50 ms, 0 over 100 ms
+2026-12-01T21:30:31.500000Z  INFO victory_gpu::frame_times: frame times: 28 frames, median 35.7 ms, p95 40.0, p99 45.0, longest 60.0; 1 over 50 ms, 0 over 100 ms
+2026-12-01T21:30:32.500000Z  INFO victory_gpu::frame_times: frame times: 28 frames, median 35.7 ms, p95 40.0, p99 45.0, longest 60.0; 1 over 50 ms, 0 over 100 ms
+2026-12-01T21:30:33.500000Z  INFO victory_gpu::frame_times: frame times: 28 frames, median 35.7 ms, p95 40.0, p99 45.0, longest 60.0; 1 over 50 ms, 0 over 100 ms
+2026-12-01T21:30:34.500000Z  INFO victory_gpu::frame_times: frame times: 28 frames, median 35.7 ms, p95 40.0, p99 45.0, longest 60.0; 1 over 50 ms, 0 over 100 ms
+2026-12-01T21:30:35.500000Z  INFO victory_gpu::frame_times: frame times: 28 frames, median 35.7 ms, p95 40.0, p99 45.0, longest 60.0; 1 over 50 ms, 0 over 100 ms
+2026-12-01T21:30:36.500000Z  INFO victory_gpu::frame_times: frame times: 28 frames, median 35.7 ms, p95 40.0, p99 45.0, longest 60.0; 1 over 50 ms, 0 over 100 ms
+2026-12-01T21:30:37.500000Z  INFO victory_gpu::frame_times: frame times: 28 frames, median 35.7 ms, p95 40.0, p99 45.0, longest 60.0; 1 over 50 ms, 0 over 100 ms
+2026-12-01T21:30:38.500000Z  INFO victory_gpu::frame_times: frame times: 28 frames, median 35.7 ms, p95 40.0, p99 45.0, longest 60.0; 1 over 50 ms, 0 over 100 ms
+2026-12-01T21:30:39.500000Z  INFO victory_gpu::frame_times: frame times: 28 frames, median 35.7 ms, p95 40.0, p99 45.0, longest 60.0; 1 over 50 ms, 0 over 100 ms
+2026-12-01T21:30:40.500000Z  INFO victory_gpu::frame_times: frame times: 28 frames, median 35.7 ms, p95 40.0, p99 45.0, longest 60.0; 1 over 50 ms, 0 over 100 ms
+2026-12-01T21:30:41.500000Z  INFO victory_gpu::frame_times: frame times: 28 frames, median 35.7 ms, p95 40.0, p99 45.0, longest 60.0; 1 over 50 ms, 0 over 100 ms
+2026-12-01T21:30:42.500000Z  INFO victory_gpu::frame_times: frame times: 28 frames, median 35.7 ms, p95 40.0, p99 45.0, longest 60.0; 1 over 50 ms, 0 over 100 ms
+2026-12-01T21:30:43.500000Z  INFO victory_gpu::frame_times: frame times: 28 frames, median 35.7 ms, p95 40.0, p99 45.0, longest 60.0; 1 over 50 ms, 0 over 100 ms
+2026-12-01T21:30:44.500000Z  INFO victory_gpu::frame_times: frame times: 28 frames, median 35.7 ms, p95 40.0, p99 45.0, longest 60.0; 1 over 50 ms, 0 over 100 ms
+2026-12-01T21:30:45.500000Z  INFO victory_gpu::frame_times: frame times: 30 frames, median 33.3 ms, p95 34.0, p99 34.0, longest 34.0; 0 over 50 ms, 0 over 100 ms
+2026-12-01T21:30:46.500000Z  INFO victory_gpu::frame_times: frame times: 30 frames, median 33.3 ms, p95 34.0, p99 34.0, longest 34.0; 0 over 50 ms, 0 over 100 ms
+2026-12-01T21:30:47.500000Z  INFO victory_gpu::frame_times: frame times: 30 frames, median 33.3 ms, p95 35.0, p99 35.0, longest 35.0; 0 over 50 ms, 0 over 100 ms
+2026-12-01T21:30:48.500000Z  INFO victory_gpu::frame_times: frame times: 29 frames, median 34.5 ms, p95 38.0, p99 38.0, longest 38.0; 0 over 50 ms, 0 over 100 ms
+2026-12-01T21:30:49.500000Z  INFO victory_gpu::frame_times: frame times: 30 frames, median 33.3 ms, p95 34.0, p99 34.0, longest 34.0; 0 over 50 ms, 0 over 100 ms
+2026-12-01T21:30:50.500000Z  INFO victory_gpu::frame_times: frame times: 24 frames, median 41.7 ms, p95 40.0, p99 45.0, longest 70.0; 1 over 50 ms, 0 over 100 ms
+2026-12-01T21:30:50.600000Z  INFO victory_gpu::host: 27.0 fps, 37.0 ms/frame (3.9 ms preparing: copies 0.1 ms 0.2 MB), 3400 draws/frame; dropped 0 without a host pipeline (0 being made)
+2026-12-01T21:30:51.500000Z  INFO victory_gpu::frame_times: frame times: 22 frames, median 45.5 ms, p95 40.0, p99 45.0, longest 95.0; 1 over 50 ms, 0 over 100 ms
+2026-12-01T21:30:52.500000Z  INFO victory_gpu::frame_times: frame times: 18 frames, median 55.6 ms, p95 40.0, p99 45.0, longest 150.0; 1 over 50 ms, 1 over 100 ms
+2026-12-01T21:30:53.500000Z  INFO victory_gpu::frame_times: frame times: 25 frames, median 40.0 ms, p95 40.0, p99 45.0, longest 60.0; 1 over 50 ms, 0 over 100 ms
+2026-12-01T21:30:54.500000Z  INFO victory_gpu::frame_times: frame times: 30 frames, median 33.3 ms, p95 34.0, p99 34.0, longest 34.0; 0 over 50 ms, 0 over 100 ms
+2026-12-01T21:30:55.500000Z  INFO victory_gpu::frame_times: frame times: 30 frames, median 33.3 ms, p95 35.0, p99 35.0, longest 35.0; 0 over 50 ms, 0 over 100 ms
+2026-12-01T21:30:55.600000Z  INFO victory_gpu::host: 27.0 fps, 37.0 ms/frame (3.9 ms preparing: copies 0.1 ms 0.2 MB), 3600 draws/frame; dropped 0 without a host pipeline (0 being made)
+2026-12-01T21:30:56.500000Z  INFO victory_gpu::frame_times: frame times: 30 frames, median 33.3 ms, p95 34.0, p99 34.0, longest 34.0; 0 over 50 ms, 0 over 100 ms
+2026-12-01T21:30:57.500000Z  INFO victory_gpu::frame_times: frame times: 30 frames, median 33.3 ms, p95 34.0, p99 34.0, longest 34.0; 0 over 50 ms, 0 over 100 ms
+2026-12-01T21:30:58.500000Z  INFO victory_gpu::frame_times: frame times: 29 frames, median 34.5 ms, p95 40.0, p99 40.0, longest 40.0; 0 over 50 ms, 0 over 100 ms
+2026-12-01T21:30:59.500000Z  INFO victory_gpu::frame_times: frame times: 30 frames, median 33.3 ms, p95 34.0, p99 34.0, longest 34.0; 0 over 50 ms, 0 over 100 ms
+2026-12-01T21:31:00.500000Z  INFO victory_gpu::frame_times: frame times: 31 frames, median 32.3 ms, p95 33.0, p99 33.0, longest 33.0; 0 over 50 ms, 0 over 100 ms
+2026-12-01T21:31:00.600000Z  INFO victory_gpu::host: 27.0 fps, 37.0 ms/frame (3.9 ms preparing: copies 0.1 ms 0.2 MB), 3300 draws/frame; dropped 0 without a host pipeline (0 being made)
+2026-12-01T21:31:01.500000Z  INFO victory_gpu::frame_times: frame times: 30 frames, median 33.3 ms, p95 34.0, p99 34.0, longest 34.0; 0 over 50 ms, 0 over 100 ms
+2026-12-01T21:31:02.500000Z  INFO victory_gpu::frame_times: frame times: 24 frames, median 41.7 ms, p95 40.0, p99 45.0, longest 66.0; 1 over 50 ms, 0 over 100 ms
+2026-12-01T21:31:03.500000Z  INFO victory_gpu::frame_times: frame times: 30 frames, median 33.3 ms, p95 34.0, p99 34.0, longest 34.0; 0 over 50 ms, 0 over 100 ms
+2026-12-01T21:31:04.500000Z  INFO victory_gpu::frame_times: frame times: 30 frames, median 33.3 ms, p95 35.0, p99 35.0, longest 35.0; 0 over 50 ms, 0 over 100 ms
+2026-12-01T21:31:05.500000Z  INFO victory_gpu::frame_times: frame times: 30 frames, median 33.3 ms, p95 34.0, p99 34.0, longest 34.0; 0 over 50 ms, 0 over 100 ms
+2026-12-01T21:31:05.600000Z  INFO victory_gpu::host: 27.0 fps, 37.0 ms/frame (3.9 ms preparing: copies 0.1 ms 0.2 MB), 3500 draws/frame; dropped 0 without a host pipeline (0 being made)
+2026-12-01T21:31:07.500000Z  INFO victory_hle::lifecycle: title: ending

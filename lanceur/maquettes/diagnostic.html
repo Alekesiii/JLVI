@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>JLVI – Diagnostic (maquette)</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header class="maquette" aria-label="Commandes de la maquette">
+  <a href="index.html">Sommaire des maquettes</a>
+  <span>Écran 6 sur 7&nbsp;: Diagnostic. Valeurs d’exemple&#8239;; le vrai lanceur les lit sur la machine.</span>
+</header>
+
+<div class="fenetre">
+  <div class="barre-titre">
+    <div class="nom">JLVI<span>lanceur</span></div>
+    <div class="commandes-fenetre" aria-hidden="true"><span>&#x2013;</span><span>&#x25A1;</span><span>&#x2715;</span></div>
+  </div>
+  <nav class="onglets" aria-label="Écrans du lanceur">
+    <a href="jouer.html">Jouer</a>
+    <a href="profils.html">Profils</a>
+    <a href="shaders.html">Shaders</a>
+    <a href="bilans.html">Bilans</a>
+    <a href="journal.html">Journal</a>
+    <a href="diagnostic.html" aria-current="page">Diagnostic</a>
+    <a href="a-propos.html">À propos</a>
+  </nav>
+
+  <main class="contenu">
+    <h1 class="cache-visuel">Diagnostic</h1>
+
+    <div class="bloc-tete">
+      <div>
+        <h2>Diagnostic — rien n’est modifié sur ton PC</h2>
+        <p class="sous texte-court">JLVI lit ces valeurs et n’en change aucune. Quand une action peut aider, il donne la marche à suivre&nbsp;: tu la fais toi-même, si tu le veux.</p>
+      </div>
+      <button type="button" class="btn">Relire les valeurs</button>
+    </div>
+
+    <div class="defile section">
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">Élément</th>
+            <th scope="col">Valeur lue</th>
+            <th scope="col">Lu dans</th>
+            <th scope="col">Remarque</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td class="nowrap">Carte graphique</td>
+            <td>NVIDIA GeForce RTX 4060 Laptop GPU · 8&nbsp;Go · pilote 596.36</td>
+            <td class="discret">DXGI</td>
+            <td></td>
+          </tr>
+          <tr>
+            <td class="nowrap">Processeur</td>
+            <td>Intel Core i5-12450H · 8 cœurs, 12 fils</td>
+            <td class="discret">Windows</td>
+            <td>Le jeu est limité par le processeur sur ce PC&nbsp;: JLVI reste presque inactif pendant la partie.</td>
+          </tr>
+          <tr>
+            <td class="nowrap">Mémoire</td>
+            <td>16&nbsp;Go, 9,8&nbsp;Go libres</td>
+            <td class="discret">Windows</td>
+            <td></td>
+          </tr>
+          <tr>
+            <td class="nowrap">Disques</td>
+            <td>C: 118&nbsp;Go libres (jeu) · D: 41,2&nbsp;Go libres (données et cache JLVI)</td>
+            <td class="discret">Windows</td>
+            <td>Avertissement sous 5&nbsp;Go libres sur le disque du cache.</td>
+          </tr>
+          <tr>
+            <td class="nowrap">Fichier d’échange</td>
+            <td>géré par Windows</td>
+            <td class="discret">registre, en lecture</td>
+            <td></td>
+          </tr>
+          <tr>
+            <td class="nowrap">Planification GPU matérielle</td>
+            <td>activée</td>
+            <td class="discret">registre, en lecture</td>
+            <td></td>
+          </tr>
+          <tr>
+            <td class="nowrap">GPU préféré de larp.exe</td>
+            <td>non défini&nbsp;: Windows choisit</td>
+            <td class="discret">registre, en lecture</td>
+            <td>Pour le régler toi-même&nbsp;: Paramètres, Système, Écran, Graphiques.</td>
+          </tr>
+          <tr>
+            <td class="nowrap">Tas de shaders NVIDIA</td>
+            <td><span class="etiq avert"><span class="ic">&#x26A0;&#xFE0E;</span>non réglé</span></td>
+            <td class="discret"><code>larp.exe nv-profile</code> sans <code>--mb</code>, en lecture</td>
+            <td>Marche à suivre ci-dessous.</td>
+          </tr>
+          <tr>
+            <td class="nowrap">Alimentation</td>
+            <td><span class="etiq avert"><span class="ic">&#x26A0;&#xFE0E;</span>batterie, 78&#8239;%</span></td>
+            <td class="discret">Windows</td>
+            <td>Branche le secteur&nbsp;: sur batterie, le processeur est bridé.</td>
+          </tr>
+          <tr>
+            <td class="nowrap">Windows</td>
+            <td>Windows 11 Famille 23H2 (10.0.22631)</td>
+            <td class="discret">Windows</td>
+            <td></td>
+          </tr>
+          <tr>
+            <td class="nowrap">Surimpressions</td>
+            <td>aucune</td>
+            <td class="discret">liste des processus</td>
+            <td></td>
+          </tr>
+          <tr>
+            <td class="nowrap">Remappeurs de manette</td>
+            <td>aucun</td>
+            <td class="discret">liste des processus</td>
+            <td></td>
+          </tr>
+          <tr>
+            <td class="nowrap">Écran</td>
+            <td>2560x1440 · mise à l’échelle 150&#8239;%</td>
+            <td class="discret">Windows</td>
+            <td></td>
+          </tr>
+          <tr>
+            <td class="nowrap">JLVI</td>
+            <td><span class="etiq ok"><span class="ic">&#x2714;&#xFE0E;</span>pas en administrateur</span></td>
+            <td class="discret">jeton du processus</td>
+            <td>JLVI refuse de tourner en administrateur.</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="grille-2 section">
+      <div class="carte">
+        <h3>Tas de shaders NVIDIA&nbsp;: marche à suivre</h3>
+        <p>Un tas trop petit peut faire «&nbsp;décrocher&nbsp;» la carte en jeu (code 0x887A0005). Pour l’agrandir, ouvre toi-même une console en administrateur, va dans le dossier du paquet, puis lance&nbsp;:</p>
+        <code class="commande">bin\larp.exe nv-profile --mb 2048</code>
+        <p class="sous">Valeur actuelle&nbsp;: non réglé. Note-la pour pouvoir revenir en arrière. JLVI ne lance jamais cette commande lui-même, ni au démarrage, ni au clic sur Jouer.</p>
+        <div class="actions">
+          <button type="button" class="btn">Copier la commande</button>
+        </div>
+      </div>
+
+      <div class="carte">
+        <h3>Conseils selon le matériel</h3>
+        <p>Pour une carte de 8&nbsp;Go&nbsp;: console series-s, budget de flux 3&#8239;977&nbsp;Mo, DLSS Performance ou Équilibré.</p>
+        <p class="sous">C’est ce que font les préréglages Léger et Net. Ces conseils sont affichés, jamais appliqués tout seuls.</p>
+      </div>
+    </div>
+  </main>
+
+  <footer class="pied-fenetre">
+    <span>Racine&nbsp;: <span class="chemin">D:\JLVI</span></span>
+    <span class="ok">aucun accès réseau</span>
+    <span class="ok">pas en administrateur</span>
+    <span>JLVI 0.1.0 · GPL-3.0</span>
+  </footer>
+</div>
+
+</body>
+</html>

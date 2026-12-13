@@ -1,0 +1,2 @@
+# Le .gitignore racine ignore *.log : les journaux de test de ce dossier doivent, eux, être suivis.
+!*.log

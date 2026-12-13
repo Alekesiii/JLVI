@@ -1,0 +1,12 @@
+nvidia         shader heap: 1024 MiB, from the driver profile
+build          Xbox Series master (synthetic log, JLVI test T03)
+title          7952987A, storage C:\JLVI\donnees\G7\7952987A/storage (2048 MB)
+console        Xbox Series S
+settings       C:\JLVI\donnees\G7\7952987A\settings.ini: 4 of 103 options set: upscaler=dlss, upscaler_mode=performance, frame_generation=2x, frame_generator=dlss; fixed by the environment: frame_rate=30 (LARP_FRAME_RATE)
+2026-12-01T21:10:02.118000Z  INFO larp::mods: winmm.dll path=C:\Windows\SYSTEM32\WINMM.dll kind="Windows' own" when="already loaded at startup"
+2026-12-01T21:10:02.240000Z  INFO larp_gpu::tdr: GPU timeout detection (TdrLevel, TdrDelay, TdrDdiDelay) level=default delay=2 ddi_delay=5
+2026-12-01T21:10:03.004000Z  INFO larp_gpu::frame: frame interval: asked by the title interval=33.333ms
+2026-12-01T21:10:03.105000Z  WARN larp_hle::modules::kernel: host DLL: outside the host policy, refused dll="rpcrt4.dll"
+thread 'main' panicked at crates/larp-gpu/src/host.rs:1654:9:
+device removed: DXGI_ERROR_DEVICE_REMOVED (0x887A0005)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace

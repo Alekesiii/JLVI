@@ -1,0 +1,37 @@
+{
+  "format": 1,
+  "nom": "H6",
+  "libelle": "H6 + keep (larp main du 11/12 + correctif Intel + #4630 ; gains processeur de la branche principale)",
+  "origine": "jouer-g7-keep.ps1 -Paquet H6, réglages par défaut (sans -Rendu), lu le 11/12/2026",
+  "paquet": {
+    "dossier": "D:\\JLVI\\paquets\\v1.3.1main-i2289-4630\\Larp",
+    "exe": "bin\\larp.exe",
+    "famille": "larp",
+    "sha256_debut": "45fd14abb162a73f",
+    "sha256": "45fd14abb162a73fda0368b18202382da7f122be6db8a35f7b8cea9a7011f668",
+    "options_connues": ["LARP_PRIORITY_BOOST", "LARP_UPSCALER_SCALE"],
+    "dll_attendues": ["msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll"]
+  },
+  "donnees": "D:\\JLVI\\paquets\\play-h6-data",
+  "source_des_sauvegardes": "D:\\JLVI\\paquets\\v1.2.3\\Larp\\data",
+  "cache": "{paquet}\\cache",
+  "dossier_de_travail": "{paquet}",
+  "prereglage": "leger",
+  "pipelines_minimum": 50000,
+  "prefixe_journal": "jouer-h6-keep",
+  "variables": {
+    "LARP_CACHE_DIR": "{cache}",
+    "LARP_DATA_DIR": "{donnees}",
+    "LARP_FRAME_RATE": "30",
+    "LARP_DLSS_PATH": "{paquet}\\bin\\dlss",
+    "LARP_FSR_PATH": "{paquet}\\bin\\fsr",
+    "LARP_DS_TRIGGERS": "1",
+    "LARP_PROMPTS": "auto",
+    "LARP_TRAINER": "1",
+    "LARP_PRIORITY_BOOST": "keep"
+  },
+  "arguments": ["run", "{jeu}\\game_scarlett_master.exe", "--execute", "--console", "series-s", "--stream-budget", "3977", "--", "-skipToIIS"],
+  "notes": [
+    "Fidèle au script : le cache est celui du paquet (jonction vers C:\\Caches\\v131main-cache) et le dossier de travail est le paquet (voir S6 et S7)."
+  ]
+}

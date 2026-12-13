@@ -1,0 +1,52 @@
+# titre : Carte graphique perdue (0x887A0005) en pleine partie
+# code attendu : 0x887A0005
+# durée : 50,2 s
+# d'après : vodka-w1.err.log pour le démarrage ; crates/larp-gpu/src/host.rs (fail) et host/cardwait.rs pour les messages
+# attendu :
+#   - démarrage et entrée dans le monde à 21,9 s ;
+#   - à 48,2 s, un avertissement « stall: no frame begun for 1 s » ;
+#   - à 50,2 s, deux lignes ERROR horodatées : le contexte de la perte, puis « host GPU device removed while waiting for the frame's fence; device removed: L’instance de périphérique GPU a été suspendue. (…) (0x887A0005) » (texte système en français, en UTF-8) ;
+#   - le processus se termine avec le code 0x887A0005 (2289696773 en décimal) ;
+#   - le lanceur affiche le diagnostic français de la carte « décrochée » : souvent le tas de shaders NVIDIA trop petit, avec la marche à suivre (larp.exe nv-profile --mb 2048 à lancer soi-même dans une console administrateur), et ne modifie rien lui-même ;
+#   - partie trop courte pour un bilan (moins de 40 s dans le monde).
+
+# Démarrage de la couche (base vodka), journal horodaté sur la sortie d'erreur.
+0	erreur	{h}  INFO vodka: vodka build build="VODKA-BUILD-ID:faux00000000-20261211000000;"
+2	erreur	{h}  INFO vodka::mods: mods: off (LARP_NO_MODS=1)
+1067	erreur	{h}  INFO larp_gpu::shader_replace: shader replacements: folder read folder=X:\faux-paquet\Larp\bin\shader-replace usable=94 with_structure_views=64 with_interface=5 refused=0
+1344	erreur	{h}  INFO larp_loader::console_insn: clzero: patched zeroing loops into native thunks patched=6 stats=false
+1431	erreur	{h}  WARN larp_hle::settings: settings: X:\faux-jlvi\donnees\FAUX\7952987A\settings.ini line 15: unknown key `language`, ignored
+1753	erreur	{h}  INFO vodka::subrender: recording threads: 8 (index bytes [21, 22, 23] for the added ones), 100 setters reach each; async compute off
+2458	erreur	{h}  INFO larp_gpu::host: host device: wave lanes min=32 max=32
+2526	erreur	{h}  INFO larp_gpu::host: host device: D3D12 device made
+6196	erreur	{h}  WARN larp_hle::modules::kernel: host DLL: outside the host policy, refused dll="rpcrt4.dll"
+6225	erreur	{h}  WARN larp_hle::modules::gameinput: host pads: from XInput, which sees no DualShock 4 or DualSense: SDL3.dll not loaded from X:\faux-paquet\Larp\bin\SDL3.dll (Le module spécifié est introuvable. (os error 126))
+6329	erreur	{h}  INFO larp_gpu::device: device: D3D12.X device made version=0x20004
+6334	erreur	{h}  INFO larp_gpu::frame: frame interval: asked by the title interval=33.333ms asked_us=33333
+6378	erreur	{h}  INFO larp_gpu::pipeline::make: host pipeline workers: started workers=9 while_held=12 logical=12 ram_gib=Some(47)
+6402	erreur	{h}  INFO larp_gpu::pipeline::make: pipelines: those of the title's creations in earlier runs are queued listed=87581 queued=87581 quad_mask_variants=174 their_target_sets=0 without_a_stored_shader=0 ms=1928
+6904	erreur	{h}  INFO larp_gpu::host: swap chain: presenting to a window width=1920 height=1080 format=28 tearing=true vsync=false sync_interval=0
+6946	erreur	{h}  INFO larp_gpu::pipeline::make: title's watchdog: fed while pipelines are being made
+# Menus puis monde.
+11930	erreur	{h}  INFO larp_gpu::host: times between presents over 150 frames: shortest 32.4 ms, median 33.3, 95th percentile 33.8, 99th 34.0, longest 1687.9; change from one to the next: median 0.3 ms, 95th percentile 1.0, largest 1655.0
+11931	erreur	{h}  INFO larp_gpu::host: 30.0 fps, 33.3 ms/frame (0.3 ms preparing: copies 0.0 ms 0.0 MB; 0.0 ms on the GPU; 0.0 ms copying back 0.0 MB), 1 draws/frame; dropped per frame: 0 without a host pipeline (0 being made), 0 indirect executions
+16930	erreur	{h}  INFO larp_gpu::host: times between presents over 150 frames: shortest 32.4 ms, median 33.3, 95th percentile 33.8, 99th 34.0, longest 34.4; change from one to the next: median 0.3 ms, 95th percentile 1.0, largest 1.5
+16931	erreur	{h}  INFO larp_gpu::host: 30.0 fps, 33.3 ms/frame (0.3 ms preparing: copies 0.0 ms 0.0 MB; 0.0 ms on the GPU; 0.0 ms copying back 0.0 MB), 11 draws/frame; dropped per frame: 0 without a host pipeline (0 being made), 0 indirect executions
+# Entrée dans le monde à 21,9 s.
+21930	erreur	{h}  INFO larp_gpu::host: times between presents over 132 frames: shortest 28.4 ms, median 36.4, 95th percentile 49.1, 99th 65.5, longest 83.7; change from one to the next: median 2.9 ms, 95th percentile 14.6, largest 55.3
+21931	erreur	{h}  INFO larp_gpu::host: 26.4 fps, 37.9 ms/frame (4.6 ms preparing: copies 0.1 ms 0.2 MB; 0.0 ms on the GPU; 0.1 ms copying back 0.0 MB), 3105 draws/frame; dropped per frame: 0 without a host pipeline (0 being made), 0 indirect executions
+26930	erreur	{h}  INFO larp_gpu::host: times between presents over 144 frames: shortest 25.9 ms, median 33.2, 95th percentile 44.8, 99th 59.8, longest 76.4; change from one to the next: median 2.7 ms, 95th percentile 13.3, largest 50.5
+26931	erreur	{h}  INFO larp_gpu::host: 28.9 fps, 34.6 ms/frame (4.6 ms preparing: copies 0.1 ms 0.2 MB; 0.0 ms on the GPU; 0.1 ms copying back 0.0 MB), 2840 draws/frame; dropped per frame: 0 without a host pipeline (0 being made), 0 indirect executions
+31930	erreur	{h}  INFO larp_gpu::host: times between presents over 150 frames: shortest 32.4 ms, median 33.3, 95th percentile 33.8, 99th 34.0, longest 34.4; change from one to the next: median 0.3 ms, 95th percentile 1.0, largest 1.5
+31931	erreur	{h}  INFO larp_gpu::host: 30.0 fps, 33.3 ms/frame (4.6 ms preparing: copies 0.1 ms 0.2 MB; 0.0 ms on the GPU; 0.1 ms copying back 0.0 MB), 2512 draws/frame; dropped per frame: 0 without a host pipeline (0 being made), 0 indirect executions
+36930	erreur	{h}  INFO larp_gpu::host: times between presents over 148 frames: shortest 32.4 ms, median 33.3, 95th percentile 33.8, 99th 34.0, longest 34.4; change from one to the next: median 0.3 ms, 95th percentile 1.0, largest 1.5
+36931	erreur	{h}  INFO larp_gpu::host: 29.7 fps, 33.7 ms/frame (4.6 ms preparing: copies 0.1 ms 0.2 MB; 0.0 ms on the GPU; 0.1 ms copying back 0.0 MB), 2633 draws/frame; dropped per frame: 0 without a host pipeline (0 being made), 0 indirect executions
+41930	erreur	{h}  INFO larp_gpu::host: times between presents over 150 frames: shortest 32.4 ms, median 33.3, 95th percentile 33.8, 99th 34.0, longest 34.4; change from one to the next: median 0.3 ms, 95th percentile 1.0, largest 1.5
+41931	erreur	{h}  INFO larp_gpu::host: 30.0 fps, 33.3 ms/frame (4.6 ms preparing: copies 0.1 ms 0.2 MB; 0.0 ms on the GPU; 0.1 ms copying back 0.0 MB), 2398 draws/frame; dropped per frame: 0 without a host pipeline (0 being made), 0 indirect executions
+46930	erreur	{h}  INFO larp_gpu::host: times between presents over 138 frames: shortest 27.2 ms, median 34.9, 95th percentile 47.1, 99th 62.8, longest 80.3; change from one to the next: median 2.8 ms, 95th percentile 14.0, largest 53.1
+46931	erreur	{h}  INFO larp_gpu::host: 27.5 fps, 36.4 ms/frame (4.6 ms preparing: copies 0.1 ms 0.2 MB; 0.0 ms on the GPU; 0.1 ms copying back 0.0 MB), 2977 draws/frame; dropped per frame: 0 without a host pipeline (0 being made), 0 indirect executions
+48230	erreur	{h}  WARN larp_gpu::stall: stall: no frame begun for 1 s (frame 1388); the submitting thread is waiting for the card for 1004.7 ms
+# Perte de la carte : la couche écrit la raison puis s'arrête.
+50207	erreur	{h} ERROR larp_gpu::host: device removal: submissions started 1453, finished 1451; the flights still in the line: 2
+50208	erreur	{h} ERROR larp_gpu::host: host GPU device removed while waiting for the frame's fence; device removed: L’instance de périphérique GPU a été suspendue. Utilisez GetDeviceRemovedReason pour déterminer l’action appropriée. (0x887A0005); no debug layer messages (LARP_D3D12_DEBUG=1, where the D3D12 has the layer; vkd3d-proton has none, and reports a fault in its own log with VKD3D_CONFIG=fault and VKD3D_DEBUG=err)
+exit	0x887A0005

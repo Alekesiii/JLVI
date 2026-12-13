@@ -1,0 +1,11 @@
+{
+  "journal": "menus-seulement.log",
+  "description": "Partie fermée dans les menus : lignes de rythme et d'images/s, mais jamais 500 objets par image (le plus haut : 499, juste sous le seuil d'entrée dans le monde). Résultat attendu : pas d'entrée dans le monde, rien à mesurer.",
+  "code_sortie": 0,
+  "sortie": [
+    "Bilan de la partie (menus-seulement.log) : pas d'entree dans le monde (jeu ferme dans les menus), rien a mesurer."
+  ],
+  "resultat": {
+    "world_entered_utc": null
+  }
+}

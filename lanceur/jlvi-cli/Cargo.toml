@@ -1,0 +1,27 @@
+[package]
+name = "jlvi-cli"
+description = "jlvi-launcher.exe : ligne de commande du lanceur JLVI, en français"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# Les commandes vivent dans la bibliothèque, pour que les tests de bout en bout les appellent avec un relevé de l'état
+# du PC remplacé (tests\partie.rs) ; l'exe ne fait que passer la console en UTF-8 et appeler `executer`.
+[lib]
+name = "jlvi_cli"
+path = "src/lib.rs"
+
+[[bin]]
+name = "jlvi-launcher"
+path = "src/main.rs"
+
+[dependencies]
+jlvi-core.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys.workspace = true
+
+[lints]
+workspace = true

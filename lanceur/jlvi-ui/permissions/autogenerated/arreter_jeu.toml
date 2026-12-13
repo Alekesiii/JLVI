@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-arreter-jeu"
+description = "Enables the arreter_jeu command without any pre-configured scope."
+commands.allow = ["arreter_jeu"]
+
+[[permission]]
+identifier = "deny-arreter-jeu"
+description = "Denies the arreter_jeu command without any pre-configured scope."
+commands.deny = ["arreter_jeu"]

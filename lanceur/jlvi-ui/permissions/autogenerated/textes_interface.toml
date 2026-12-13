@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-textes-interface"
+description = "Enables the textes_interface command without any pre-configured scope."
+commands.allow = ["textes_interface"]
+
+[[permission]]
+identifier = "deny-textes-interface"
+description = "Denies the textes_interface command without any pre-configured scope."
+commands.deny = ["textes_interface"]

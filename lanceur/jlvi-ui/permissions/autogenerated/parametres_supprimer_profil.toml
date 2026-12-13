@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-parametres-supprimer-profil"
+description = "Enables the parametres_supprimer_profil command without any pre-configured scope."
+commands.allow = ["parametres_supprimer_profil"]
+
+[[permission]]
+identifier = "deny-parametres-supprimer-profil"
+description = "Denies the parametres_supprimer_profil command without any pre-configured scope."
+commands.deny = ["parametres_supprimer_profil"]

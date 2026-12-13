@@ -1,0 +1,16 @@
+{
+  "name": "jlvi-ui-pages",
+  "version": "0.1.0",
+  "description": "Pages du lanceur JLVI (TypeScript sans framework), embarquées par jlvi-ui depuis dist/",
+  "private": true,
+  "license": "GPL-3.0-or-later",
+  "type": "module",
+  "scripts": {
+    "build": "node outils/preparer-dist.mjs && tsc -p tsconfig.json",
+    "verifier": "tsc -p tsconfig.json --noEmit",
+    "demo": "node outils/demo.mjs"
+  },
+  "devDependencies": {
+    "typescript": "6.0.3"
+  }
+}

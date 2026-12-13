@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-historique-parties"
+description = "Enables the historique_parties command without any pre-configured scope."
+commands.allow = ["historique_parties"]
+
+[[permission]]
+identifier = "deny-historique-parties"
+description = "Denies the historique_parties command without any pre-configured scope."
+commands.deny = ["historique_parties"]

@@ -1,0 +1,11 @@
+{
+  "journal": "demarrage-interrompu.log",
+  "description": "Démarrage interrompu : en-tête et quelques lignes de chargement, puis une panique ; aucune ligne d'images/s ni de rythme. Résultat attendu : pas d'entrée dans le monde.",
+  "code_sortie": 0,
+  "sortie": [
+    "Bilan de la partie (demarrage-interrompu.log) : pas d'entree dans le monde (jeu ferme dans les menus), rien a mesurer."
+  ],
+  "resultat": {
+    "world_entered_utc": null
+  }
+}

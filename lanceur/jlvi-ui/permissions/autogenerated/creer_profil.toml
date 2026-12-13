@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-creer-profil"
+description = "Enables the creer_profil command without any pre-configured scope."
+commands.allow = ["creer_profil"]
+
+[[permission]]
+identifier = "deny-creer-profil"
+description = "Denies the creer_profil command without any pre-configured scope."
+commands.deny = ["creer_profil"]

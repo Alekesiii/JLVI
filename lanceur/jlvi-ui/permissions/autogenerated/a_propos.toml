@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-a-propos"
+description = "Enables the a_propos command without any pre-configured scope."
+commands.allow = ["a_propos"]
+
+[[permission]]
+identifier = "deny-a-propos"
+description = "Denies the a_propos command without any pre-configured scope."
+commands.deny = ["a_propos"]

@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>JLVI – Shaders (maquette)</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header class="maquette" aria-label="Commandes de la maquette">
+  <a href="index.html">Sommaire des maquettes</a>
+  <span>Écran 3 sur 7&nbsp;: Shaders. Maquette statique, données d’exemple.</span>
+  <div class="maquette-etats" role="tablist" aria-label="États de l’écran">
+    <span>États&nbsp;:</span>
+    <button type="button" role="tab" data-etat="etat">État des caches</button>
+    <button type="button" role="tab" data-etat="preparation">Préparation en cours</button>
+    <button type="button" role="tab" data-etat="suppression">Suppression d’un cache</button>
+  </div>
+</header>
+
+<div class="fenetre">
+  <div class="barre-titre">
+    <div class="nom">JLVI<span>lanceur</span></div>
+    <div class="commandes-fenetre" aria-hidden="true"><span>&#x2013;</span><span>&#x25A1;</span><span>&#x2715;</span></div>
+  </div>
+  <nav class="onglets" aria-label="Écrans du lanceur">
+    <a href="jouer.html">Jouer</a>
+    <a href="profils.html">Profils</a>
+    <a href="shaders.html" aria-current="page">Shaders</a>
+    <a href="bilans.html">Bilans</a>
+    <a href="journal.html">Journal</a>
+    <a href="diagnostic.html">Diagnostic</a>
+    <a href="a-propos.html">À propos</a>
+  </nav>
+
+  <main class="contenu">
+    <h1 class="cache-visuel">Shaders</h1>
+
+    <!-- ===================== État des caches ===================== -->
+    <section data-panneau="etat" aria-label="État des caches">
+      <p class="etiquette-etat">État&nbsp;: vue d’ensemble des caches de shaders, un par profil</p>
+
+      <section class="section" aria-labelledby="titre-etat">
+        <h2 id="titre-etat">Pipelines prêts, par profil</h2>
+        <div class="defile">
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">Profil</th>
+                <th scope="col" class="n">Pipelines prêts</th>
+                <th scope="col" class="n">Dernier relevé du jeu</th>
+                <th scope="col" class="n">Seuil</th>
+                <th scope="col">Dossier le plus récent</th>
+                <th scope="col" class="n">Taille</th>
+                <th scope="col">État</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>G7 keep</td><td class="n">83&#8239;521</td><td class="n">83&#8239;044</td><td class="n">50&#8239;000</td>
+                <td><span class="chemin">blobs-windows-v1-9c41…-596.36-plain</span></td><td class="n">2,1&nbsp;Go</td>
+                <td><span class="etiq ok"><span class="ic">&#x2714;&#xFE0E;</span>prêts</span></td>
+              </tr>
+              <tr>
+                <td>H6 keep</td><td class="n">12&#8239;408</td><td class="n">83&#8239;044</td><td class="n">50&#8239;000</td>
+                <td><span class="chemin">blobs-windows-v1-27d8…-596.36-plain</span></td><td class="n">0,4&nbsp;Go</td>
+                <td><span class="etiq refus"><span class="ic">&#x2716;&#xFE0E;</span>non prêts</span></td>
+              </tr>
+              <tr>
+                <td>H4 keep</td><td class="n">81&#8239;977</td><td class="n">82&#8239;610</td><td class="n">50&#8239;000</td>
+                <td><span class="chemin">blobs-windows-v1-27d8…-596.36-plain</span></td><td class="n">2,3&nbsp;Go</td>
+                <td><span class="etiq ok"><span class="ic">&#x2714;&#xFE0E;</span>prêts</span></td>
+              </tr>
+              <tr>
+                <td>VODKA</td><td class="n">0</td><td class="n">—</td><td class="n">50&#8239;000</td>
+                <td><span class="discret">aucun</span></td><td class="n">0&nbsp;Go</td>
+                <td><span class="etiq refus"><span class="ic">&#x2716;&#xFE0E;</span>cache vide</span></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="sous texte-court">Le compte porte sur le dossier <span class="chemin">cache\pipelines\blobs-*</span> le plus récent du profil, et s’arrête au seuil (environ 100&nbsp;ms). Sous le seuil, Jouer est refusé.</p>
+      </section>
+
+      <div class="grille-2 section">
+        <div class="encadre avert">
+          <span class="titre-encadre"><span class="ic">&#x26A0;&#xFE0E;</span> H6 keep&nbsp;: nouveau pilote détecté</span>
+          <p>Un nouveau dossier <span class="chemin">…-596.36-plain</span> est apparu après la mise à jour du pilote NVIDIA. Les pipelines de l’ancien dossier <span class="chemin">…-591.74-plain</span> ne servent plus avec ce pilote&nbsp;: il faut les recréer.</p>
+          <p class="sous">L’ancien dossier reste en place. JLVI ne supprime jamais un cache tout seul.</p>
+        </div>
+
+        <div class="carte">
+          <h3>Préparer les shaders de H6 keep</h3>
+          <p>Méthode du paquet&nbsp;: <code>prepare-shaders --pipelines</code>, qui donne son avancement ligne par ligne.</p>
+          <div class="encadre avert" style="margin-top: 0.75rem">
+            <span class="titre-encadre"><span class="ic">&#x26A0;&#xFE0E;</span> Avant de commencer</span>
+            <p>15 à 45&nbsp;min, CPU à fond. Branche le secteur. Pas pendant une série du banc.</p>
+          </div>
+          <div class="actions">
+            <button type="button" class="btn">Préparer les shaders</button>
+            <button type="button" class="btn">Copier un cache existant…</button>
+          </div>
+        </div>
+      </div>
+
+      <section class="section" aria-labelledby="titre-copie-cache">
+        <h2 id="titre-copie-cache">Copier un cache existant</h2>
+        <div class="texte-court">
+          <p>Pour éviter 15 à 45&nbsp;min de préparation, tu peux copier un cache déjà rempli dans celui du profil. JLVI copie, puis vérifie le nombre de fichiers. Il ne pointe jamais vers le dossier d’origine, et ne le déplace jamais.</p>
+          <dl class="fiche serree" style="margin-top: 0.9rem">
+            <dt>Depuis</dt>
+            <dd><span class="chemin">D:\JLVI\paquets\v1.3.1main-i2289-4630\Larp\cache</span> <span class="discret">(lu seulement)</span></dd>
+            <dt>Vers</dt>
+            <dd><span class="chemin">D:\JLVI\cache\H6-4b1e07d93a6c58f2</span></dd>
+            <dt>Place</dt>
+            <dd>2,2&nbsp;Go à copier · 41,2&nbsp;Go libres sur D:</dd>
+          </dl>
+        </div>
+      </section>
+    </section>
+
+    <!-- ===================== Préparation en cours ===================== -->
+    <section data-panneau="preparation" aria-label="Préparation en cours">
+      <p class="etiquette-etat">État&nbsp;: préparation des shaders de H6 keep, étape 2 sur 3</p>
+      <div class="en-cours">
+        <div class="en-cours-tete">
+          <h2>Préparation des shaders — H6 keep</h2>
+          <button type="button" class="btn btn-danger">Arrêter</button>
+        </div>
+        <p>Étape 2 sur 3&nbsp;: création des pipelines</p>
+        <div class="ligne" style="margin-top: 0.75rem">
+          <div class="progression" style="flex: 1 1 20rem" role="progressbar" aria-valuemin="0" aria-valuemax="83044" aria-valuenow="38412" aria-label="Pipelines créés"><span style="width: 46%"></span></div>
+          <span class="n">46&#8239;%</span>
+          <span class="n">38&#8239;412 sur 83&#8239;044</span>
+        </div>
+        <p class="sous">écoulé 11&nbsp;min 20&nbsp;s · reste environ 13&nbsp;min</p>
+        <p class="sous"><span class="ic" style="color: var(--avert)">&#x26A0;&#xFE0E;</span> CPU à fond pendant la préparation&nbsp;: ne lance pas de série du banc.</p>
+      </div>
+
+      <div class="grille-2 section">
+        <section aria-labelledby="titre-etapes">
+          <h2 id="titre-etapes" style="margin-bottom: 0.9rem">Étapes</h2>
+          <ol class="etapes">
+            <li class="faite"><div><h3>Lecture des programmes</h3><p class="sous">83&#8239;044 programmes listés · 2&nbsp;min 05&nbsp;s</p></div></li>
+            <li class="encours"><div><h3>Création des pipelines</h3><p class="sous">38&#8239;412 sur 83&#8239;044 · en cours depuis 9&nbsp;min 15&nbsp;s</p></div></li>
+            <li><div><h3>Vérification du compte</h3><p class="sous">Recompte du dossier blobs et comparaison au seuil de 50&#8239;000.</p></div></li>
+          </ol>
+        </section>
+
+        <section aria-labelledby="titre-lecture">
+          <h2 id="titre-lecture" style="margin-bottom: 0.9rem">Ce que JLVI lit</h2>
+          <p>L’avancement vient des lignes de sortie du paquet, rien n’est caché. Dernières lignes lues&nbsp;:</p>
+          <div class="console" style="margin-top: 0.6rem">
+            <ol>
+              <li><span class="num">4&#8239;812</span><span class="txt"><samp>PROGRESS 38398/83044</samp></span></li>
+              <li><span class="num">4&#8239;813</span><span class="txt"><samp>PROGRESS 38412/83044</samp></span></li>
+              <li class="explication"><span class="num"></span><span class="txt">→ 38&#8239;412 pipelines créés sur 83&#8239;044, soit 46&#8239;%.</span></li>
+            </ol>
+          </div>
+          <p class="sous">Sortie complète dans <span class="chemin">D:\JLVI\journaux\H6-preparation-20261211-223015.log</span>. Arrêter garde les pipelines déjà créés&nbsp;: rien n’est supprimé.</p>
+        </section>
+      </div>
+    </section>
+
+    <!-- ===================== Suppression d'un cache ===================== -->
+    <section data-panneau="suppression" aria-label="Suppression d’un cache">
+      <p class="etiquette-etat">État&nbsp;: confirmation avant de supprimer le cache entier d’un profil</p>
+      <div class="texte-court">
+        <h2>Supprimer le cache d’un profil</h2>
+        <p class="sous">C’est la seule façon de supprimer un cache dans JLVI&nbsp;: à la main, pour un profil entier, après confirmation. Jamais automatiquement, et jamais selon la date des fichiers.</p>
+      </div>
+
+      <div class="section">
+        <p class="apercu-legende">Aperçu de la confirmation</p>
+        <div class="boite" role="group" aria-labelledby="titre-supprimer">
+          <h3 id="titre-supprimer">Supprimer tout le cache de H4 keep&#8239;?</h3>
+          <dl class="fiche serree">
+            <dt>Dossier</dt>
+            <dd><span class="chemin">D:\JLVI\cache\H4-6f20d1b8a94c3e57</span></dd>
+            <dt>Taille</dt>
+            <dd>2,3&nbsp;Go · 81&#8239;977 pipelines</dd>
+          </dl>
+          <p style="margin-top: 0.75rem">Les pipelines devront être recréés avant de rejouer avec ce profil&nbsp;: 15 à 45&nbsp;min, CPU à fond.</p>
+          <div class="actions">
+            <button type="button" class="btn">Annuler</button>
+            <button type="button" class="btn btn-plein-danger">Supprimer le cache de H4 keep</button>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="pied-fenetre">
+    <span>Racine&nbsp;: <span class="chemin">D:\JLVI</span></span>
+    <span class="ok">aucun accès réseau</span>
+    <span class="ok">pas en administrateur</span>
+    <span>JLVI 0.1.0 · GPL-3.0</span>
+  </footer>
+</div>
+
+<script>
+/* Bascule entre les états de la maquette. Sans JavaScript, tous les états restent visibles. */
+(function () {
+  document.documentElement.className += ' js';
+  var boutons = document.querySelectorAll('[data-etat]');
+  var panneaux = document.querySelectorAll('[data-panneau]');
+  if (!boutons.length) { return; }
+  function montrer(nom) {
+    for (var i = 0; i < panneaux.length; i++) {
+      panneaux[i].hidden = panneaux[i].getAttribute('data-panneau') !== nom;
+    }
+    for (var j = 0; j < boutons.length; j++) {
+      boutons[j].setAttribute('aria-selected', boutons[j].getAttribute('data-etat') === nom ? 'true' : 'false');
+    }
+  }
+  for (var k = 0; k < boutons.length; k++) {
+    boutons[k].addEventListener('click', function () {
+      var nom = this.getAttribute('data-etat');
+      montrer(nom);
+      try { history.replaceState(null, '', '#' + nom); } catch (e) { /* sans effet en local */ }
+    });
+  }
+  var demande = location.hash.slice(1);
+  var trouve = false;
+  for (var m = 0; m < panneaux.length; m++) {
+    if (panneaux[m].getAttribute('data-panneau') === demande) { trouve = true; }
+  }
+  montrer(trouve ? demande : boutons[0].getAttribute('data-etat'));
+})();
+</script>
+</body>
+</html>

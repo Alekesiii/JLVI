@@ -1,0 +1,444 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>JLVI – Jouer (maquette)</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header class="maquette" aria-label="Commandes de la maquette">
+  <a href="index.html">Sommaire des maquettes</a>
+  <span>Écran 1 sur 7&nbsp;: Jouer. Maquette statique, données d’exemple, rien n’est relié.</span>
+  <div class="maquette-etats" role="tablist" aria-label="États de l’écran">
+    <span>États&nbsp;:</span>
+    <button type="button" role="tab" data-etat="pret">Prêt à jouer</button>
+    <button type="button" role="tab" data-etat="refus">Refus</button>
+    <button type="button" role="tab" data-etat="en-cours">Partie en cours</button>
+    <button type="button" role="tab" data-etat="essai">Essai à blanc</button>
+    <button type="button" role="tab" data-etat="admin">Administrateur</button>
+  </div>
+</header>
+
+<div class="fenetre">
+  <div class="barre-titre">
+    <div class="nom">JLVI<span>lanceur</span></div>
+    <div class="commandes-fenetre" aria-hidden="true"><span>&#x2013;</span><span>&#x25A1;</span><span>&#x2715;</span></div>
+  </div>
+  <nav class="onglets" aria-label="Écrans du lanceur">
+    <a href="jouer.html" aria-current="page">Jouer</a>
+    <a href="profils.html">Profils</a>
+    <a href="shaders.html">Shaders</a>
+    <a href="bilans.html">Bilans</a>
+    <a href="journal.html">Journal</a>
+    <a href="diagnostic.html">Diagnostic</a>
+    <a href="a-propos.html">À propos</a>
+  </nav>
+
+  <main class="contenu">
+    <h1 class="cache-visuel">Jouer</h1>
+
+    <!-- ===================== État : prêt à jouer ===================== -->
+    <section data-panneau="pret" aria-label="Prêt à jouer">
+      <p class="etiquette-etat">État&nbsp;: prêt à jouer (profil G7 keep, tout est conforme sauf la batterie)</p>
+      <div class="jouer">
+        <dl class="fiche">
+          <dt><label for="profil-pret">Profil</label></dt>
+          <dd>
+            <select id="profil-pret">
+              <option selected>G7 keep — larp v1.2.6-rc.2 + 3 correctifs</option>
+              <option>H6 keep — larp main du 11/12 + 2 correctifs</option>
+              <option>H4 keep — larp v1.3.1-rc.4 + nos correctifs</option>
+              <option>VODKA — couche de base vodka v0.5.5</option>
+            </select>
+          </dd>
+
+          <dt>Paquet</dt>
+          <dd>
+            <span class="chemin">D:\JLVI\paquets\v1.2.6rc2-i2289-lodkey-3844-4630\Larp</span>
+            <div class="ligne sous">
+              <span>larp.exe · SHA-256 <span class="empreinte">9914372c572606bd…</span>, vérifiée à l’instant</span>
+              <span class="etiq ok"><span class="ic">&#x2714;&#xFE0E;</span>conforme</span>
+            </div>
+          </dd>
+
+          <dt>Sauvegardes</dt>
+          <dd>
+            <div class="ligne">
+              <span><span class="chemin">D:\JLVI\donnees\G7</span> — copie du 10/12/2026</span>
+              <span class="etiq ok"><span class="ic">&#x2714;&#xFE0E;</span>une copie</span>
+            </div>
+            <p class="sous">Vraies sauvegardes protégées, jamais données au jeu&nbsp;: <span class="chemin">D:\JLVI\paquets\v1.2.3\Larp\data</span></p>
+          </dd>
+
+          <dt>Image</dt>
+          <dd>
+            <fieldset class="choix">
+              <legend class="cache-visuel">Préréglage d’image</legend>
+              <label class="option"><input type="radio" name="image-pret"> Léger</label>
+              <label class="option"><input type="radio" name="image-pret" checked> Net</label>
+              <label class="option"><input type="radio" name="image-pret"> Qualité</label>
+              <label class="option"><input type="radio" name="image-pret"> Sans génération</label>
+              <button type="button" class="btn">Détails…</button>
+            </fieldset>
+            <p class="sous">Series S · 30&nbsp;i/s · DLSS Équilibré (0,58) · génération d’images 2x. Appliqué à la copie seulement.</p>
+          </dd>
+
+          <dt>Shaders</dt>
+          <dd>
+            <div class="ligne">
+              <span class="etiq ok"><span class="ic">&#x2714;&#xFE0E;</span>prêts</span>
+              <span>83&#8239;521 pipelines (seuil 50&#8239;000)</span>
+            </div>
+            <p class="sous">Dernier relevé du jeu&nbsp;: 83&#8239;044 pipelines listés.</p>
+          </dd>
+        </dl>
+
+        <div class="sas">
+          <h2>Vérifications <span class="compte">10 conformes, 1 avertissement, aucun refus</span></h2>
+          <ul class="verifs">
+            <li class="ok"><span class="ic">&#x2714;&#xFE0E;</span><span>pas en administrateur</span><span class="regle">S2</span></li>
+            <li class="ok"><span class="ic">&#x2714;&#xFE0E;</span><span>aucun jeu ouvert</span><span class="regle">S9</span></li>
+            <li class="ok"><span class="ic">&#x2714;&#xFE0E;</span><span>aucune série du banc</span><span class="regle">S9</span></li>
+            <li class="ok"><span class="ic">&#x2714;&#xFE0E;</span><span>empreinte de larp.exe conforme</span><span class="regle">S10</span></li>
+            <li class="ok"><span class="ic">&#x2714;&#xFE0E;</span><span>données&nbsp;: une copie, chemin final vérifié</span><span class="regle">S1</span></li>
+            <li class="ok"><span class="ic">&#x2714;&#xFE0E;</span><span>dossiers propres à JLVI</span><span class="regle">S6</span></li>
+            <li class="ok"><span class="ic">&#x2714;&#xFE0E;</span><span>aucune DLL inconnue, mods coupés</span><span class="regle">S5</span></li>
+            <li class="ok"><span class="ic">&#x2714;&#xFE0E;</span><span>dossier du jeu intact</span><span class="regle">S7</span></li>
+            <li class="ok"><span class="ic">&#x2714;&#xFE0E;</span><span>41,2&nbsp;Go libres sur D: (cache)</span><span class="regle">S9</span></li>
+            <li class="ok"><span class="ic">&#x2714;&#xFE0E;</span><span>shaders prêts</span><span class="regle"></span></li>
+            <li class="avert"><span class="ic">&#x26A0;&#xFE0E;</span><span>Sur batterie&nbsp;: branche le secteur pour de meilleures images/s.</span><span class="regle"></span></li>
+          </ul>
+          <div class="sas-action">
+            <p class="verdict"><strong>Tu peux jouer.</strong> L’avertissement n’empêche pas de lancer la partie.</p>
+            <button type="button" class="btn-jouer"><span class="ic">&#x25B6;&#xFE0E;</span> Jouer</button>
+            <button type="button" class="btn">Essai à blanc</button>
+            <p class="sous">Pendant la partie, JLVI se réduit et reste presque inactif. Le fermer ne ferme jamais le jeu.</p>
+          </div>
+        </div>
+      </div>
+
+      <section class="bloc" aria-labelledby="titre-derniere">
+        <div class="bloc-tete">
+          <h2 id="titre-derniere">Dernière partie — 10/12/2026 12:51 · G7 keep · 2&nbsp;min 33&nbsp;s mesurées</h2>
+          <a class="btn" href="bilans.html">Tous les bilans</a>
+        </div>
+        <div class="resume-partie">
+          <p class="chiffre-cle"><span class="valeur">24,46</span><span class="libelle">vraies images/s</span></p>
+          <dl class="mesures">
+            <div><dt>Blocs de 5&nbsp;s</dt><dd>médiane 25,1&#8239;; le plus lent 12,7</dd></div>
+            <div><dt>Tenue des 30&nbsp;i/s</dt><dd>13&#8239;% des blocs<div class="jauge" aria-hidden="true"><span style="width: 13%"></span></div></dd></div>
+            <div><dt>Pire image</dt><dd>2&#8239;671&nbsp;ms</dd></div>
+            <div><dt>Fenêtre de jeu</dt><dd>1792x971 <small><span class="ic" style="color: var(--avert)">&#x26A0;&#xFE0E;</span> plus petite que la sortie 1920x1080</small></dd></div>
+          </dl>
+        </div>
+      </section>
+    </section>
+
+    <!-- ===================== État : refus ===================== -->
+    <section data-panneau="refus" aria-label="Refus">
+      <p class="etiquette-etat">État&nbsp;: refus (profil H6 keep, shaders non prêts)</p>
+      <div class="jouer">
+        <dl class="fiche">
+          <dt><label for="profil-refus">Profil</label></dt>
+          <dd>
+            <select id="profil-refus">
+              <option>G7 keep — larp v1.2.6-rc.2 + 3 correctifs</option>
+              <option selected>H6 keep — larp main du 11/12 + 2 correctifs</option>
+              <option>H4 keep — larp v1.3.1-rc.4 + nos correctifs</option>
+              <option>VODKA — couche de base vodka v0.5.5</option>
+            </select>
+          </dd>
+
+          <dt>Paquet</dt>
+          <dd>
+            <span class="chemin">D:\JLVI\paquets\v1.3.1main-i2289-4630\Larp</span>
+            <div class="ligne sous">
+              <span>larp.exe · SHA-256 <span class="empreinte">4b1e07d93a6c58f2…</span>, vérifiée à l’instant</span>
+              <span class="etiq ok"><span class="ic">&#x2714;&#xFE0E;</span>conforme</span>
+            </div>
+          </dd>
+
+          <dt>Sauvegardes</dt>
+          <dd>
+            <div class="ligne">
+              <span><span class="chemin">D:\JLVI\donnees\H6</span> — copie du 11/12/2026 (famille v1.3)</span>
+              <span class="etiq ok"><span class="ic">&#x2714;&#xFE0E;</span>une copie</span>
+            </div>
+            <p class="sous">Vraies sauvegardes protégées, jamais données au jeu&nbsp;: <span class="chemin">D:\JLVI\paquets\v1.2.3\Larp\data</span></p>
+          </dd>
+
+          <dt>Image</dt>
+          <dd>
+            <fieldset class="choix">
+              <legend class="cache-visuel">Préréglage d’image</legend>
+              <label class="option"><input type="radio" name="image-refus"> Léger</label>
+              <label class="option"><input type="radio" name="image-refus" checked> Net</label>
+              <label class="option"><input type="radio" name="image-refus"> Qualité</label>
+              <label class="option"><input type="radio" name="image-refus"> Sans génération</label>
+              <button type="button" class="btn">Détails…</button>
+            </fieldset>
+            <p class="sous">Series S · 30&nbsp;i/s · DLSS Équilibré (0,58) · génération d’images 2x. Appliqué à la copie seulement.</p>
+          </dd>
+
+          <dt>Shaders</dt>
+          <dd>
+            <div class="ligne">
+              <span class="etiq refus"><span class="ic">&#x2716;&#xFE0E;</span>non prêts</span>
+              <span>12&#8239;408 pipelines sur 50&#8239;000</span>
+            </div>
+            <p class="sous">Nouveau pilote détecté&nbsp;: voir l’écran <a href="shaders.html">Shaders</a>.</p>
+          </dd>
+        </dl>
+
+        <div class="sas">
+          <h2>Vérifications <span class="compte">1 refus, 1 avertissement, 9 conformes</span></h2>
+          <ul class="verifs">
+            <li class="refus">
+              <span class="ic">&#x2716;&#xFE0E;</span>
+              <div>
+                <strong>Shaders non prêts&nbsp;: 12&#8239;408 pipelines sur 50&#8239;000 (nouveau pilote détecté).</strong>
+                <p>La partie commencerait par 15 à 45&nbsp;min de compilation et son bilan serait faux.</p>
+                <div class="actions">
+                  <a class="btn" href="shaders.html#preparation">Préparer les shaders</a>
+                  <button type="button" class="btn btn-danger">Jouer quand même…</button>
+                </div>
+              </div>
+              <span class="regle"></span>
+            </li>
+            <li class="avert"><span class="ic">&#x26A0;&#xFE0E;</span><span>Sur batterie&nbsp;: branche le secteur pour de meilleures images/s.</span><span class="regle"></span></li>
+            <li class="ok"><span class="ic">&#x2714;&#xFE0E;</span><span>pas en administrateur</span><span class="regle">S2</span></li>
+            <li class="ok"><span class="ic">&#x2714;&#xFE0E;</span><span>aucun jeu ouvert</span><span class="regle">S9</span></li>
+            <li class="ok"><span class="ic">&#x2714;&#xFE0E;</span><span>aucune série du banc</span><span class="regle">S9</span></li>
+            <li class="ok"><span class="ic">&#x2714;&#xFE0E;</span><span>empreinte de larp.exe conforme</span><span class="regle">S10</span></li>
+            <li class="ok"><span class="ic">&#x2714;&#xFE0E;</span><span>données&nbsp;: une copie, chemin final vérifié</span><span class="regle">S1</span></li>
+            <li class="ok"><span class="ic">&#x2714;&#xFE0E;</span><span>dossiers propres à JLVI</span><span class="regle">S6</span></li>
+            <li class="ok"><span class="ic">&#x2714;&#xFE0E;</span><span>aucune DLL inconnue, mods coupés</span><span class="regle">S5</span></li>
+            <li class="ok"><span class="ic">&#x2714;&#xFE0E;</span><span>dossier du jeu intact</span><span class="regle">S7</span></li>
+            <li class="ok"><span class="ic">&#x2714;&#xFE0E;</span><span>41,2&nbsp;Go libres sur D: (cache)</span><span class="regle">S9</span></li>
+          </ul>
+          <div class="sas-action">
+            <p class="verdict"><strong>Jouer est bloqué par 1 refus.</strong> Prépare les shaders, ou choisis «&nbsp;Jouer quand même…&nbsp;».</p>
+            <button type="button" class="btn-jouer" disabled><span class="ic">&#x25B6;&#xFE0E;</span> Jouer</button>
+            <button type="button" class="btn">Essai à blanc</button>
+          </div>
+        </div>
+      </div>
+
+      <section class="bloc" aria-labelledby="titre-confirmer">
+        <p class="apercu-legende">Aperçu de la confirmation qui s’ouvre au clic sur «&nbsp;Jouer quand même…&nbsp;»</p>
+        <div class="boite" role="group" aria-labelledby="titre-confirmer">
+          <h3 id="titre-confirmer">Jouer sans shaders prêts&#8239;?</h3>
+          <p>La partie commencera par 15 à 45&nbsp;min de compilation, CPU à fond.</p>
+          <p>Son bilan sera marqué «&nbsp;shaders non prêts&nbsp;» dans parties.csv et ne sera pas comparé aux autres parties.</p>
+          <div class="actions">
+            <button type="button" class="btn">Annuler</button>
+            <button type="button" class="btn btn-danger">Jouer quand même</button>
+          </div>
+        </div>
+      </section>
+
+      <section class="bloc" aria-labelledby="titre-autres-refus">
+        <div class="bloc-tete">
+          <h2 id="titre-autres-refus">Autres refus possibles</h2>
+          <span class="compte">même présentation&nbsp;: la raison, puis ce que tu peux faire</span>
+        </div>
+        <div class="grille-2">
+          <div class="encadre refus">
+            <span class="titre-encadre"><span class="ic">&#x2716;&#xFE0E;</span> Dossier de données refusé (S1)</span>
+            <p><span class="chemin">D:\JLVI\donnees\essai</span> mène, par une jonction, à <span class="chemin">D:\JLVI\paquets\v1.2.3\Larp\data</span>, qui contient tes vraies sauvegardes.</p>
+            <p class="sous">Choisis un dossier sous <span class="chemin">D:\JLVI\donnees</span>, ou crée la copie depuis l’écran Profils.</p>
+          </div>
+          <div class="encadre refus">
+            <span class="titre-encadre"><span class="ic">&#x2716;&#xFE0E;</span> DLL inconnue à côté de l’exe (S5)</span>
+            <p><span class="chemin">version.dll</span> se trouve à côté de vodka.exe (profil VODKA). Elle n’y était pas quand le paquet a été enregistré.</p>
+            <p class="sous">Retire-la toi-même, ou réenregistre le paquet si tu sais d’où elle vient.</p>
+          </div>
+          <div class="encadre refus">
+            <span class="titre-encadre"><span class="ic">&#x2716;&#xFE0E;</span> Empreinte différente (S10)</span>
+            <p>larp.exe a changé depuis son enregistrement&nbsp;: attendu <span class="empreinte">9914372c572606bd…</span>, trouvé <span class="empreinte">0c3d5a1e88f02b47…</span>.</p>
+            <p class="sous">Si tu as reconstruit ce paquet toi-même, réenregistre-le dans l’écran Profils.</p>
+          </div>
+          <div class="encadre refus">
+            <span class="titre-encadre"><span class="ic">&#x2716;&#xFE0E;</span> Une série du banc tourne (S9)</span>
+            <p>Le drapeau <span class="chemin">‹dossier du jeu›\opti\bench\results\series-running.flag</span> est présent.</p>
+            <p class="sous">Attends la fin de la série&nbsp;: une partie fausserait la mesure.</p>
+          </div>
+          <div class="encadre refus">
+            <span class="titre-encadre"><span class="ic">&#x2716;&#xFE0E;</span> Un jeu tourne déjà (S9)</span>
+            <p>larp.exe est ouvert (processus 14236). Deux parties ne doivent pas partager une copie ni un cache.</p>
+            <p class="sous">Ferme la partie en cours avant d’en lancer une autre.</p>
+          </div>
+          <div class="encadre refus">
+            <span class="titre-encadre"><span class="ic">&#x2716;&#xFE0E;</span> Dossier du jeu modifié pendant la partie (S7)</span>
+            <p>Nouveau fichier&nbsp;: <span class="chemin">‹dossier du jeu›\imgui.ini</span>. Rien n’a été supprimé.</p>
+            <p class="sous">Regarde ce fichier toi-même avant de rejouer. Tes propres sous-dossiers de travail y sont ignorés.</p>
+          </div>
+        </div>
+      </section>
+    </section>
+
+    <!-- ===================== État : partie en cours ===================== -->
+    <section data-panneau="en-cours" aria-label="Partie en cours">
+      <p class="etiquette-etat">État&nbsp;: partie en cours (fenêtre réduite par défaut)</p>
+      <div class="en-cours">
+        <div class="en-cours-tete">
+          <h2><span class="point-actif" aria-hidden="true">&#x25CF;&#xFE0E;</span> Partie en cours — G7 keep — depuis 12&nbsp;min 05&nbsp;s</h2>
+          <button type="button" class="btn btn-danger">Arrêter le jeu…</button>
+        </div>
+        <dl class="fiche serree">
+          <dt>Journal</dt>
+          <dd><span class="chemin">D:\JLVI\journaux\G7-20261211-210405.log</span> (3,1&nbsp;Mo)</dd>
+          <dt>Dernier bloc de 5&nbsp;s</dt>
+          <dd>29,7&nbsp;i/s · 2&#8239;380 objets par image</dd>
+          <dt>Lecture</dt>
+          <dd>Le journal est relu toutes les 5&nbsp;s au plus, sans animation, pour laisser le processeur au jeu.</dd>
+        </dl>
+        <p class="sous">Fermer JLVI ne ferme pas le jeu&nbsp;: le bilan sera fait à la prochaine ouverture.</p>
+      </div>
+
+      <div class="jouer" style="margin-top: 1.5rem">
+        <dl class="fiche">
+          <dt>Profil</dt>
+          <dd>G7 keep — larp v1.2.6-rc.2 + 3 correctifs</dd>
+          <dt>Sauvegardes</dt>
+          <dd><span class="chemin">D:\JLVI\donnees\G7</span> — instantané pris avant la partie&nbsp;: <span class="chemin">copies-de-securite\G7-20261211-210404</span></dd>
+          <dt>Image</dt>
+          <dd>Net · Series S · 30&nbsp;i/s · DLSS Équilibré (0,58)</dd>
+        </dl>
+        <div class="sas">
+          <h2>Jouer</h2>
+          <p class="verdict">Une partie est déjà ouverte. Une seule partie à la fois.</p>
+          <div class="sas-action">
+            <button type="button" class="btn-jouer" disabled><span class="ic">&#x25B6;&#xFE0E;</span> Jouer</button>
+            <a class="btn" href="journal.html">Voir le journal en direct</a>
+          </div>
+        </div>
+      </div>
+
+      <section class="bloc" aria-labelledby="titre-arreter">
+        <p class="apercu-legende">Aperçu de la confirmation qui s’ouvre au clic sur «&nbsp;Arrêter le jeu…&nbsp;»</p>
+        <div class="boite" role="group" aria-labelledby="titre-arreter">
+          <h3 id="titre-arreter">Arrêter le jeu de force&#8239;?</h3>
+          <p>Toute progression non sauvegardée sera perdue. Préfère quitter depuis le menu du jeu si c’est possible.</p>
+          <p class="sous">Le bilan sera fait sur la partie déjà jouée.</p>
+          <div class="actions">
+            <button type="button" class="btn">Annuler</button>
+            <button type="button" class="btn btn-plein-danger">Arrêter le jeu</button>
+          </div>
+        </div>
+      </section>
+    </section>
+
+    <!-- ===================== État : essai à blanc ===================== -->
+    <section data-panneau="essai" aria-label="Essai à blanc">
+      <p class="etiquette-etat">État&nbsp;: résultat d’un essai à blanc (profil G7 keep, préréglage Net)</p>
+      <div class="encadre info">
+        <span class="titre-encadre">Essai à blanc&nbsp;: rien n’a été lancé.</span>
+        <p>Voici exactement ce que JLVI lancerait. Toutes les vérifications ont été faites&nbsp;: 10 conformes, 1 avertissement (batterie).</p>
+      </div>
+
+      <section class="section" aria-labelledby="titre-commande">
+        <h2 id="titre-commande">Commande</h2>
+        <dl class="fiche">
+          <dt>Programme</dt>
+          <dd><span class="chemin">D:\JLVI\paquets\v1.2.6rc2-i2289-lodkey-3844-4630\Larp\bin\larp.exe</span></dd>
+          <dt>Arguments</dt>
+          <dd><code>run "‹dossier du jeu›\game_scarlett_master.exe" --execute --console series-s --stream-budget 3977 -- -skipToIIS</code></dd>
+          <dt>Dossier de travail</dt>
+          <dd><span class="chemin">D:\JLVI\travail\G7</span></dd>
+          <dt>Journal prévu</dt>
+          <dd><span class="chemin">D:\JLVI\journaux\G7-20261211-210405.log</span> — sortie et erreurs dans le même fichier</dd>
+          <dt>Réglages de la copie</dt>
+          <dd>settings.ini déjà conforme au préréglage Net&nbsp;: aucune clé à réécrire.</dd>
+        </dl>
+      </section>
+
+      <section class="section" aria-labelledby="titre-variables">
+        <h2 id="titre-variables">Variables d’environnement <span class="compte">12 posées, 3 héritées effacées</span></h2>
+        <div class="defile">
+          <table>
+            <thead>
+              <tr><th scope="col">Variable</th><th scope="col">Valeur</th><th scope="col">Origine</th></tr>
+            </thead>
+            <tbody>
+              <tr><td><code>LARP_DATA_DIR</code></td><td><span class="chemin">D:\JLVI\donnees\G7</span></td><td>JLVI&nbsp;: copie du profil, chemin final vérifié</td></tr>
+              <tr><td><code>LARP_CACHE_DIR</code></td><td><span class="chemin">D:\JLVI\cache\G7-9914372c572606bd</span></td><td>JLVI&nbsp;: cache du profil</td></tr>
+              <tr><td><code>LARP_MNK_BINDINGS</code></td><td><span class="chemin">D:\JLVI\donnees\G7\bindings.ini</span></td><td>JLVI&nbsp;: touches du profil</td></tr>
+              <tr><td><code>LARP_NO_MODS</code></td><td><code>1</code></td><td>JLVI&nbsp;: toujours</td></tr>
+              <tr><td><code>LARP_FRAME_RATE</code></td><td><code>30</code></td><td>préréglage Net</td></tr>
+              <tr><td><code>LARP_UPSCALER_SCALE</code></td><td><code>0.58</code></td><td>préréglage Net (option connue du paquet)</td></tr>
+              <tr><td><code>LARP_PRIORITY_BOOST</code></td><td><code>keep</code></td><td>profil G7 keep (option connue du paquet)</td></tr>
+              <tr><td><code>LARP_DLSS_PATH</code></td><td><span class="chemin">D:\JLVI\paquets\v1.2.6rc2-i2289-lodkey-3844-4630\Larp\bin\dlss</span></td><td>défaut de la famille larp</td></tr>
+              <tr><td><code>LARP_FSR_PATH</code></td><td><span class="chemin">D:\JLVI\paquets\v1.2.6rc2-i2289-lodkey-3844-4630\Larp\bin\fsr</span></td><td>défaut de la famille larp</td></tr>
+              <tr><td><code>LARP_DS_TRIGGERS</code></td><td><code>1</code></td><td>défaut de la famille larp</td></tr>
+              <tr><td><code>LARP_PROMPTS</code></td><td><code>auto</code></td><td>défaut de la famille larp</td></tr>
+              <tr><td><code>LARP_TRAINER</code></td><td><code>1</code></td><td>défaut de la famille larp</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="sous">Héritées de Windows et effacées avant le lancement&nbsp;: <code>LARP_MODS_DIR</code>, <code>LARP_MFG_UNLOCKER</code>, <code>LARP_LOG</code>. Aucune <code>VICTORY_*</code> ni <code>MINIVI_*</code>. Les valeurs sont passées telles quelles, jamais exécutées.</p>
+      </section>
+
+      <div class="actions" style="margin-top: 1.5rem">
+        <button type="button" class="btn">Copier ce résumé</button>
+        <button type="button" class="btn">Revenir à l’écran Jouer</button>
+      </div>
+    </section>
+
+    <!-- ===================== État : lancé en administrateur ===================== -->
+    <section data-panneau="admin" aria-label="Lancé en administrateur">
+      <p class="etiquette-etat">État&nbsp;: JLVI ouvert avec «&nbsp;Exécuter en tant qu’administrateur&nbsp;»</p>
+      <div class="refus-plein" role="alert">
+        <h2><span class="ic">&#x2716;&#xFE0E;</span> JLVI refuse de tourner en administrateur&nbsp;: ferme-le et relance-le normalement.</h2>
+        <p>Rien n’a été fait&nbsp;: aucune vérification, aucune copie, aucun lancement.</p>
+        <p>En administrateur, un programme peut modifier le système. JLVI ne le fait jamais, et ce refus le garantit, y compris pour la couche qu’il lance.</p>
+        <p class="sous">Pour relancer&nbsp;: ferme cette fenêtre, puis ouvre JLVI par un double-clic normal, sans «&nbsp;Exécuter en tant qu’administrateur&nbsp;».</p>
+        <div class="actions">
+          <button type="button" class="btn">Fermer JLVI</button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="pied-fenetre">
+    <span>Racine&nbsp;: <span class="chemin">D:\JLVI</span></span>
+    <span class="ok">aucun accès réseau</span>
+    <span class="ok">pas en administrateur</span>
+    <span>JLVI 0.1.0 · GPL-3.0</span>
+  </footer>
+</div>
+
+<script>
+/* Bascule entre les états de la maquette. Sans JavaScript, tous les états restent visibles. */
+(function () {
+  document.documentElement.className += ' js';
+  var boutons = document.querySelectorAll('[data-etat]');
+  var panneaux = document.querySelectorAll('[data-panneau]');
+  if (!boutons.length) { return; }
+  function montrer(nom) {
+    for (var i = 0; i < panneaux.length; i++) {
+      panneaux[i].hidden = panneaux[i].getAttribute('data-panneau') !== nom;
+    }
+    for (var j = 0; j < boutons.length; j++) {
+      boutons[j].setAttribute('aria-selected', boutons[j].getAttribute('data-etat') === nom ? 'true' : 'false');
+    }
+  }
+  for (var k = 0; k < boutons.length; k++) {
+    boutons[k].addEventListener('click', function () {
+      var nom = this.getAttribute('data-etat');
+      montrer(nom);
+      try { history.replaceState(null, '', '#' + nom); } catch (e) { /* sans effet en local */ }
+    });
+  }
+  var demande = location.hash.slice(1);
+  var trouve = false;
+  for (var m = 0; m < panneaux.length; m++) {
+    if (panneaux[m].getAttribute('data-panneau') === demande) { trouve = true; }
+  }
+  montrer(trouve ? demande : boutons[0].getAttribute('data-etat'));
+})();
+</script>
+</body>
+</html>

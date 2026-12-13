@@ -1,0 +1,67 @@
+# titre : Démarrage normal jusqu'au monde
+# code attendu : 0
+# durée : 75,9 s
+# d'après : s44-a1.err.log (famille larp, lignes recopiées, chemins anonymisés)
+# attendu :
+#   - la ligne listed=87581 queued=87581 arrive à 10,8 s (dernier relevé du jeu : 87581) ;
+#   - la première ligne d'images/s compte encore 37322 pipelines en préparation, les suivantes 0 ;
+#   - menus de 14,2 s à 50,2 s (1 à 32 objets par image, moins de 300) ;
+#   - entrée dans le monde à 55,3 s : première ligne à 500 objets ou plus (3263 draws/frame) ;
+#   - ligne « minute 1: in the world 18.0 fps » à 69,7 s ;
+#   - fin normale, code 0 : aucun diagnostic d'erreur ; partie trop courte pour un bilan (moins de 40 s dans le monde).
+
+# Démarrage de la couche (famille larp), journal horodaté sur la sortie d'erreur.
+0	erreur	{h}  INFO larp::mods: winmm.dll path=C:\Windows\SYSTEM32\WINMM.dll kind="Windows' own" when="already loaded at startup" host=real name
+115	erreur	{h}  INFO larp_gpu::pipeline::make: pipelines: graphics pipeline residency keep_graphics_pipelines=false
+116	erreur	{h}  INFO larp_gpu::shader_replace: shader replacements: the folder taken folder=X:\faux-paquet\Larp\bin\shader-replace
+1226	erreur	{h}  INFO larp_gpu::shader_replace: shader replacements: folder read folder=X:\faux-paquet\Larp\bin\shader-replace usable=86 with_structure_views=64 with_interface=5 refused=0
+1245	erreur	{h}  INFO larp_hle::modules::dstorage::store: dstorage store: read dir=X:\faux-jlvi\cache\FAUX-0000000000000000\dstorage entries=6289 mb=687
+1531	erreur	{h}  INFO larp_hle::modules::xmem: title memory: what the title is told it uses (LARP_TITLE_MEMORY=title|process) title=false
+1621	erreur	{h}  INFO larp_hle::modules::placement: priority boost (LARP_PRIORITY_BOOST=keep): keeping Windows wake boost enabled; process wake boost is on now
+1924	erreur	{h}  INFO larp_gpu::host: LarpCity (github.com/larpcity/larp): larp build dev build="dev"
+3632	erreur	{h}  INFO larp_gpu::host: host device: selected high-performance adapter adapter=NVIDIA GeForce RTX 4060 Laptop GPU vendor=0x10de vram_mb=7956
+3633	erreur	{h}  INFO larp_gpu::tdr: GPU timeout detection (TdrLevel, TdrDelay, TdrDdiDelay) level=default delay=10 ddi_delay=20
+3711	erreur	{h}  INFO larp_gpu::host: host device: D3D12 device made
+8683	erreur	{h}  WARN larp_hle::modules::kernel: host DLL: outside the host policy, refused dll="rpcrt4.dll"
+8697	erreur	{h}  WARN larp_hle::modules::gameinput: host pads: from XInput, which sees no DualShock 4 or DualSense: SDL3.dll not loaded from X:\faux-paquet\Larp\bin\SDL3.dll (Le module spécifié est introuvable. (os error 126))
+8802	erreur	{h}  INFO larp_gpu::device: device: D3D12.X device made version=0x20004
+8872	erreur	{h}  INFO larp_gpu::frame: frame interval: asked by the title interval=33.333ms
+8910	erreur	{h}  INFO larp_gpu::pipeline::make: host pipeline workers: started workers=9 while_held=12 logical=12 ram_gib=Some(47)
+8940	erreur	{h}  INFO larp_gpu::pipeline::manifest: pipeline warm manifest: loaded, pipelines with a blob on disk are passed over undescribed entries=87755 mode=On ms=29
+9142	erreur	{h}  INFO larp_gpu::host: swap chain 1920x1080 on a 2560x1440 monitor
+9178	erreur	{h}  INFO larp_gpu::host: swap chain: presenting to a window width=1920 height=1080 format=28 tearing=true
+9517	erreur	{h}  INFO larp_gpu::pipeline::make: title's watchdog: fed while pipelines are being made
+10840	erreur	{h}  INFO larp_gpu::pipeline::make: pipelines: those of the title's creations in earlier runs are queued listed=87581 queued=87581 quad_mask_variants=174 without_a_stored_shader=0 ms=1928
+# Menus : lignes de rythme toutes les 5 s environ, peu d'objets par image.
+14228	erreur	{h}  INFO larp_gpu::host: times between presents over 164 frames: shortest 32.4 ms, median 33.3, 95th percentile 33.8, 99th 34.0, longest 364.4; change from one to the next: median 0.3 ms, 95th percentile 1.0, largest 331.5
+14229	erreur	{h}  INFO larp_gpu::host: 32.7 fps, 30.6 ms/frame (0.3 ms preparing: copies 0.0 ms 0.0 MB; 0.0 ms on the GPU; 0.0 ms copying back 0.0 MB), 1 draws/frame; dropped per frame: 0 without a host pipeline (37322 being made), 0 indirect executions; the card about 2% busy
+19328	erreur	{h}  INFO larp_gpu::host: times between presents over 198 frames: shortest 32.4 ms, median 33.3, 95th percentile 33.8, 99th 34.0, longest 34.4; change from one to the next: median 0.3 ms, 95th percentile 1.0, largest 1.5
+19329	erreur	{h}  INFO larp_gpu::host: 39.6 fps, 25.3 ms/frame (0.3 ms preparing: copies 0.0 ms 0.0 MB; 0.0 ms on the GPU; 0.0 ms copying back 0.0 MB), 1 draws/frame; dropped per frame: 0 without a host pipeline (0 being made), 0 indirect executions; the card about 3% busy
+24397	erreur	{h}  INFO larp_gpu::host: times between presents over 126 frames: shortest 29.7 ms, median 38.1, 95th percentile 51.4, 99th 68.6, longest 499.6; change from one to the next: median 3.0 ms, 95th percentile 15.2, largest 469.9
+24398	erreur	{h}  INFO larp_gpu::host: 25.2 fps, 39.7 ms/frame (0.3 ms preparing: copies 0.0 ms 0.0 MB; 0.0 ms on the GPU; 0.0 ms copying back 0.0 MB), 3 draws/frame; dropped per frame: 0 without a host pipeline (0 being made), 0 indirect executions; the card about 3% busy
+29464	erreur	{h}  INFO larp_gpu::host: times between presents over 128 frames: shortest 29.3 ms, median 37.6, 95th percentile 50.8, 99th 67.7, longest 573.4; change from one to the next: median 3.0 ms, 95th percentile 15.0, largest 544.1
+29465	erreur	{h}  INFO larp_gpu::host: 25.5 fps, 39.2 ms/frame (2.1 ms preparing: copies 0.0 ms 0.0 MB; 0.0 ms on the GPU; 0.0 ms copying back 0.0 MB), 5 draws/frame; dropped per frame: 0 without a host pipeline (0 being made), 0 indirect executions; the card about 3% busy
+34497	erreur	{h}  INFO larp_gpu::host: times between presents over 150 frames: shortest 32.4 ms, median 33.3, 95th percentile 33.8, 99th 34.0, longest 34.4; change from one to the next: median 0.3 ms, 95th percentile 1.0, largest 1.5
+34498	erreur	{h}  INFO larp_gpu::host: 30.0 fps, 33.3 ms/frame (0.3 ms preparing: copies 0.0 ms 0.0 MB; 0.0 ms on the GPU; 0.0 ms copying back 0.0 MB), 8 draws/frame; dropped per frame: 0 without a host pipeline (0 being made), 0 indirect executions; the card about 4% busy
+39564	erreur	{h}  INFO larp_gpu::host: times between presents over 151 frames: shortest 32.4 ms, median 33.3, 95th percentile 33.8, 99th 34.0, longest 74.5; change from one to the next: median 0.3 ms, 95th percentile 1.0, largest 41.6
+39565	erreur	{h}  INFO larp_gpu::host: 30.2 fps, 33.1 ms/frame (1.9 ms preparing: copies 0.0 ms 0.0 MB; 0.0 ms on the GPU; 0.0 ms copying back 0.0 MB), 10 draws/frame; dropped per frame: 0 without a host pipeline (0 being made), 0 indirect executions; the card about 7% busy
+44631	erreur	{h}  INFO larp_gpu::host: times between presents over 150 frames: shortest 32.4 ms, median 33.3, 95th percentile 33.8, 99th 34.0, longest 48.8; change from one to the next: median 0.3 ms, 95th percentile 1.0, largest 15.9
+44632	erreur	{h}  INFO larp_gpu::host: 30.0 fps, 33.3 ms/frame (3.1 ms preparing: copies 0.0 ms 0.0 MB; 0.0 ms on the GPU; 0.0 ms copying back 0.0 MB), 9 draws/frame; dropped per frame: 0 without a host pipeline (0 being made), 0 indirect executions; the card about 9% busy
+48770	erreur	{h}  INFO larp_gpu::dlss: DLSS: feature made render=960x544 output=1920x1080 perf_quality=0 preset="M" flags=0x4b
+49437	erreur	{h}  WARN larp_gpu::stall: stall: no frame begun for 1 s (frame 1195); the submitting thread is between submissions (of 0 lists) for 986.4 ms
+50216	erreur	{h}  INFO larp_gpu::host: times between presents over 103 frames: shortest 36.3 ms, median 46.6, 95th percentile 62.9, 99th 83.9, longest 1785.9; change from one to the next: median 3.7 ms, 95th percentile 18.6, largest 1749.6
+50217	erreur	{h}  INFO larp_gpu::host: 20.6 fps, 48.5 ms/frame (2.3 ms preparing: copies 0.0 ms 0.0 MB; 0.0 ms on the GPU; 0.0 ms copying back 0.0 MB), 32 draws/frame; dropped per frame: 0 without a host pipeline (0 being made), 0 indirect executions; the card about 7% busy
+# Entrée dans le monde : première ligne à 500 objets ou plus.
+55330	erreur	{h}  INFO larp_gpu::host: times between presents over 89 frames: shortest 42.0 ms, median 53.9, 95th percentile 72.8, 99th 97.0, longest 176.4; change from one to the next: median 4.3 ms, 95th percentile 21.6, largest 134.4
+55331	erreur	{h}  INFO larp_gpu::host: 17.8 fps, 56.2 ms/frame (10.9 ms preparing: copies 0.1 ms 0.2 MB; 0.0 ms on the GPU; 0.1 ms copying back 0.0 MB), 3263 draws/frame; dropped per frame: 0 without a host pipeline (0 being made), 0 indirect executions; the card about 76% busy
+60455	erreur	{h}  INFO larp_gpu::host: times between presents over 98 frames: shortest 38.0 ms, median 48.7, 95th percentile 65.7, 99th 87.7, longest 138.8; change from one to the next: median 3.9 ms, 95th percentile 19.5, largest 100.8
+60456	erreur	{h}  INFO larp_gpu::host: 19.7 fps, 50.8 ms/frame (7.6 ms preparing: copies 0.1 ms 0.2 MB; 0.0 ms on the GPU; 0.1 ms copying back 0.0 MB), 2727 draws/frame; dropped per frame: 0 without a host pipeline (0 being made), 0 indirect executions; the card about 81% busy
+65556	erreur	{h}  INFO larp_gpu::host: times between presents over 84 frames: shortest 44.3 ms, median 56.8, 95th percentile 76.7, 99th 102.2, longest 248.8; change from one to the next: median 4.5 ms, 95th percentile 22.7, largest 204.5
+65557	erreur	{h}  INFO larp_gpu::host: 16.9 fps, 59.2 ms/frame (10.2 ms preparing: copies 0.1 ms 0.2 MB; 0.0 ms on the GPU; 0.1 ms copying back 0.0 MB), 2745 draws/frame; dropped per frame: 0 without a host pipeline (0 being made), 0 indirect executions; the card about 71% busy
+69661	erreur	{h}  INFO larp_gpu::sessionwatch: session watch (LARP_SESSION_WATCH=0 for none): minute 1: in the world 18.0 fps with 0.1 ms a frame waiting for the GPU; MB and counts now, with the change since the last line: the card's own in use 6049, its budget 7164, the PC's shared with the card in use 1156, the process's commit 17877, the system's commit 48536
+70664	erreur	{h}  INFO larp_gpu::host: times between presents over 92 frames: shortest 40.7 ms, median 52.2, 95th percentile 70.5, 99th 94.0, longest 115.0; change from one to the next: median 4.2 ms, 95th percentile 20.9, largest 74.3
+70665	erreur	{h}  INFO larp_gpu::host: 18.4 fps, 54.3 ms/frame (6.9 ms preparing: copies 0.1 ms 0.2 MB; 0.0 ms on the GPU; 0.1 ms copying back 0.0 MB), 3566 draws/frame; dropped per frame: 0 without a host pipeline (0 being made), 0 indirect executions; the card about 70% busy
+75945	erreur	{h}  INFO larp_gpu::host: times between presents over 104 frames: shortest 36.0 ms, median 46.2, 95th percentile 62.4, 99th 83.2, longest 201.6; change from one to the next: median 3.7 ms, 95th percentile 18.5, largest 165.6
+75946	erreur	{h}  INFO larp_gpu::host: 20.8 fps, 48.1 ms/frame (5.5 ms preparing: copies 0.1 ms 0.2 MB; 0.0 ms on the GPU; 0.1 ms copying back 0.0 MB), 3014 draws/frame; dropped per frame: 0 without a host pipeline (0 being made), 0 indirect executions; the card about 78% busy
+# L'utilisateur quitte le jeu : fin normale.
+exit	0

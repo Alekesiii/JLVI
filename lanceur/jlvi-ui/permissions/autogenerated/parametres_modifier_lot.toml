@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-parametres-modifier-lot"
+description = "Enables the parametres_modifier_lot command without any pre-configured scope."
+commands.allow = ["parametres_modifier_lot"]
+
+[[permission]]
+identifier = "deny-parametres-modifier-lot"
+description = "Denies the parametres_modifier_lot command without any pre-configured scope."
+commands.deny = ["parametres_modifier_lot"]

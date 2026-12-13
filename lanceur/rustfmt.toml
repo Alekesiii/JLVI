@@ -1,0 +1,2 @@
+# Formatage commun aux modules de jlvi-core, jlvi-cli et jlvi-faux-larp : lignes de 120 caracteres au plus.
+max_width = 120

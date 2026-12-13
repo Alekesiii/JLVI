@@ -1,0 +1,32 @@
+{
+  "journal": "format-victory.log",
+  "description": "Format de VIctory, que la fonction pacing lit aussi : lignes « frame times: N frames » toutes les secondes (blocs de 1 s), lignes d'images/s de victory_gpu::host toutes les 5 s, aucune ligne de fenêtre (« fenêtre non notée »), aucune bascule, pas de rendu DLSS.",
+  "code_sortie": 0,
+  "sortie": [
+    "Bilan de la partie (format-victory.log), mesure comme au banc :",
+    "  temps mesure dans le monde : 0 min 20 s (a partir de 30 s apres l'entree dans le monde)",
+    "  vraies images par seconde : 28.1 (blocs de 5 s : mediane 30.0, le plus lent 18.0)",
+    "  tenue des 30 fps : 65 % des blocs (13 sur 20), plus longue chute 4 s",
+    "  saccades : 1 bloc de 5 s sur 20 avec une image de 100 ms ou plus ; pire image 150 ms",
+    "  objets dessines par image : 3450 en moyenne",
+    "  affichage : fenetre non notee ; aucune bascule Alt+Entree"
+  ],
+  "resultat": {
+    "world_entered_utc": "2026-12-01T21:30:15",
+    "measured_s": 20,
+    "real_fps": 28.1,
+    "block_median": 30.0,
+    "block_slowest": 18.0,
+    "hold30_pct": 65,
+    "held": 13,
+    "blocks": 20,
+    "longest_drop_s": 4,
+    "blocks_with_100ms": 1,
+    "worst_frame_ms": 150,
+    "draws_mean": 3450,
+    "menu_blocks": 0,
+    "window": null,
+    "alt_enter": 0,
+    "render": null
+  }
+}

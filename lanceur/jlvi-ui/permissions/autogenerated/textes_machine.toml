@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-textes-machine"
+description = "Enables the textes_machine command without any pre-configured scope."
+commands.allow = ["textes_machine"]
+
+[[permission]]
+identifier = "deny-textes-machine"
+description = "Denies the textes_machine command without any pre-configured scope."
+commands.deny = ["textes_machine"]

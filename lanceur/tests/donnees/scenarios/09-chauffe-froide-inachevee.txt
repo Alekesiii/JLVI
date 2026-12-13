@@ -1,0 +1,30 @@
+# titre : Démarrage froid, partie fermée avant que les pipelines à refaire soient tous faits
+# code attendu : 0
+# durée : 59,6 s
+# d'après : tests\donnees\chauffe\froid.log (jalon 201, lignes de la couche au format exact, sans codes de couleur), délais resserrés
+# attendu :
+#   - annonce listed=83521 à 4,0 s, puis un compte « (N being made) » toutes les 5 s environ, de 82868 (7,9 s) à 6338 (59,6 s) ;
+#   - console de jouer : « Préparation des shaders : 83 521 restants sur 83 521… » à l'annonce, puis une ligne par compte lu 5 s ou plus après la précédente (le compte de 7,9 s est tu), jamais « Shaders prêts » ;
+#   - verdict froid : au premier compte 30 s ou plus après l'annonce (34,1 s), 81467 en création sur 83521, plus de la moitié ;
+#   - la file n'est pas finie à la fermeture (6338 en création) : chauffe non mémorisée ;
+#   - pas d'entrée dans le monde (1 objet par image) : rien à mesurer ; fin normale, code 0.
+
+# Démarrage de la couche : le cache de shaders du pilote est froid.
+0	erreur	{h}  INFO larp_gpu::pipeline::make: title's watchdog: fed while pipelines are being made
+3632	erreur	{h}  INFO larp_gpu::host: host device: selected high-performance adapter adapter=NVIDIA GeForce RTX 4060 Laptop GPU vendor=0x10de vram_mb=7956
+4000	erreur	{h}  INFO larp_gpu::pipeline::make: pipelines: those of the title's creations in earlier runs are queued listed=83521 queued=83521 quad_mask_variants=272 without_a_stored_shader=0 ms=1895
+4300	erreur	{h}  INFO larp_gpu::pipeline::make: pipelines: draws and dispatches wait for every pipeline being made, however long (where the title's watchdog is fed) on=true
+# Un compte toutes les 5 s environ : la file se refait lentement.
+7900	erreur	{h}  INFO larp_gpu::host: 30.6 fps, 32.7 ms/frame (0.3 ms preparing: copies 0.0 ms 0.0 MB; 0.0 ms on the GPU; 0.0 ms copying back 0.0 MB), 1 draws/frame; dropped per frame: 0 without a host pipeline (82868 being made), 0 indirect executions; the card about 4% busy
+13000	erreur	{h}  INFO larp_gpu::host: 38.8 fps, 25.8 ms/frame (0.3 ms preparing: copies 0.0 ms 0.0 MB; 0.0 ms on the GPU; 0.0 ms copying back 0.0 MB), 1 draws/frame; dropped per frame: 0 without a host pipeline (82576 being made), 0 indirect executions; the card about 4% busy
+18700	erreur	{h}  INFO larp_gpu::host: 33.4 fps, 30.0 ms/frame (0.3 ms preparing: copies 0.0 ms 0.0 MB; 0.0 ms on the GPU; 0.0 ms copying back 0.0 MB), 1 draws/frame; dropped per frame: 0 without a host pipeline (82160 being made), 0 indirect executions; the card about 4% busy
+23800	erreur	{h}  INFO larp_gpu::host: 31.9 fps, 31.3 ms/frame (0.3 ms preparing: copies 0.0 ms 0.0 MB; 0.0 ms on the GPU; 0.0 ms copying back 0.0 MB), 1 draws/frame; dropped per frame: 0 without a host pipeline (81894 being made), 0 indirect executions; the card about 4% busy
+29000	erreur	{h}  INFO larp_gpu::host: 27.1 fps, 36.9 ms/frame (0.3 ms preparing: copies 0.0 ms 0.0 MB; 0.0 ms on the GPU; 0.0 ms copying back 0.0 MB), 1 draws/frame; dropped per frame: 0 without a host pipeline (81707 being made), 0 indirect executions; the card about 4% busy
+34100	erreur	{h}  INFO larp_gpu::host: 35.6 fps, 28.1 ms/frame (0.3 ms preparing: copies 0.0 ms 0.0 MB; 0.0 ms on the GPU; 0.0 ms copying back 0.0 MB), 1 draws/frame; dropped per frame: 0 without a host pipeline (81467 being made), 0 indirect executions; the card about 4% busy
+39200	erreur	{h}  INFO larp_gpu::host: 35.2 fps, 28.4 ms/frame (0.3 ms preparing: copies 0.0 ms 0.0 MB; 0.0 ms on the GPU; 0.0 ms copying back 0.0 MB), 1 draws/frame; dropped per frame: 0 without a host pipeline (79560 being made), 0 indirect executions; the card about 4% busy
+44300	erreur	{h}  INFO larp_gpu::host: 34.5 fps, 29.0 ms/frame (0.3 ms preparing: copies 0.0 ms 0.0 MB; 0.0 ms on the GPU; 0.0 ms copying back 0.0 MB), 1 draws/frame; dropped per frame: 0 without a host pipeline (26425 being made), 0 indirect executions; the card about 4% busy
+49400	erreur	{h}  INFO larp_gpu::host: 37.1 fps, 27.0 ms/frame (0.3 ms preparing: copies 0.0 ms 0.0 MB; 0.0 ms on the GPU; 0.0 ms copying back 0.0 MB), 1 draws/frame; dropped per frame: 0 without a host pipeline (21543 being made), 0 indirect executions; the card about 4% busy
+54500	erreur	{h}  INFO larp_gpu::host: 35.9 fps, 27.9 ms/frame (0.3 ms preparing: copies 0.0 ms 0.0 MB; 0.0 ms on the GPU; 0.0 ms copying back 0.0 MB), 1 draws/frame; dropped per frame: 0 without a host pipeline (13510 being made), 0 indirect executions; the card about 4% busy
+59600	erreur	{h}  INFO larp_gpu::host: 32.5 fps, 30.8 ms/frame (0.3 ms preparing: copies 0.0 ms 0.0 MB; 0.0 ms on the GPU; 0.0 ms copying back 0.0 MB), 1 draws/frame; dropped per frame: 0 without a host pipeline (6338 being made), 0 indirect executions; the card about 4% busy
+# L'utilisateur quitte le jeu avant la fin de la file : fin normale.
+exit	0

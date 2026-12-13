@@ -1,0 +1,35 @@
+{
+  "journal": "pause.log",
+  "description": "Pause en pleine partie : 3 blocs de menu (10 à 12 objets), puis un bloc de sortie de menu à 261 objets (encore écarté, sous 300), puis un bloc à 320 objets (compté comme jeu). Les 4 blocs écartés sont comptés à part, et la chute avant la pause ne se prolonge pas après elle. Affichage comme la partie réelle : génération d'images 1792x971, 2 bascules, DLSS 960x544.",
+  "code_sortie": 0,
+  "sortie": [
+    "Bilan de la partie (pause.log), mesure comme au banc :",
+    "  temps mesure dans le monde : 0 min 41 s (a partir de 30 s apres l'entree dans le monde)",
+    "  vraies images par seconde : 26.57 (blocs de 5 s : mediane 26.3, le plus lent 22.5)",
+    "  tenue des 30 fps : 38 % des blocs (3 sur 8), plus longue chute 10 s",
+    "  saccades : 2 blocs de 5 s sur 8 avec une image de 100 ms ou plus ; pire image 180 ms",
+    "  objets dessines par image : 2546 en moyenne",
+    "  affichage : fenetre de jeu 1792x971 ; 2 bascules Alt+Entree, fini en Fenetre ; rendu DLSS 960x544",
+    "  4 blocs de menu ou de pause ecartes (moins de 300 objets par image)"
+  ],
+  "resultat": {
+    "world_entered_utc": "2026-12-01T20:10:25",
+    "measured_s": 41,
+    "real_fps": 26.57,
+    "block_median": 26.3,
+    "block_slowest": 22.5,
+    "hold30_pct": 38,
+    "held": 3,
+    "blocks": 8,
+    "longest_drop_s": 10,
+    "blocks_with_100ms": 2,
+    "worst_frame_ms": 180,
+    "draws_mean": 2546,
+    "menu_blocks": 4,
+    "window": "1792x971",
+    "alt_enter": 2,
+    "render": "960x544",
+    "window_from": "frame generation",
+    "display_last": "Fenetre"
+  }
+}

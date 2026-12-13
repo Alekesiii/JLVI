@@ -1,0 +1,62 @@
+# titre : Plantage par accès mémoire (0xC0000005) en pleine partie
+# code attendu : 0xC0000005
+# durée : 63,4 s
+# d'après : vodka-w1.err.log pour le démarrage ; crates/larp-loader/src/crash.rs pour le rapport de plantage
+# attendu :
+#   - démarrage et entrée dans le monde à 21,9 s comme une partie normale ;
+#   - à 63,4 s, le rapport de plantage de la couche arrive sur la sortie d'erreur, sans horodatage : « larp: unhandled exception 0xc0000005 at larp.exe+0x1f3a2c0 (read 0x18: nothing mapped there) », les registres, puis la pile (#0 à #4) ;
+#   - le processus se termine aussitôt avec le code 0xC0000005 (3221225477 en décimal) ;
+#   - le lanceur note le code, surligne la ligne « unhandled exception » dans le journal et affiche le diagnostic français de l'accès mémoire (port de diagnose_exit de vodka, cas général : ni larp-image-, ni pilote, ni compilateur AMD dans les lignes) ;
+#   - le bilan porte sur la partie jusqu'au plantage ; vérifié avec play-summary.py : 10 s mesurées, 29,9 vraies images/s (2 blocs, 100 % à 29,5 ou plus), pire image 34 ms, 2479 objets par image.
+
+# Démarrage de la couche (base vodka), journal horodaté sur la sortie d'erreur.
+0	erreur	{h}  INFO vodka: vodka build build="VODKA-BUILD-ID:faux00000000-20261211000000;"
+2	erreur	{h}  INFO vodka::mods: mods: off (LARP_NO_MODS=1)
+1067	erreur	{h}  INFO larp_gpu::shader_replace: shader replacements: folder read folder=X:\faux-paquet\Larp\bin\shader-replace usable=94 with_structure_views=64 with_interface=5 refused=0
+1344	erreur	{h}  INFO larp_loader::console_insn: clzero: patched zeroing loops into native thunks patched=6 stats=false
+1431	erreur	{h}  WARN larp_hle::settings: settings: X:\faux-jlvi\donnees\FAUX\7952987A\settings.ini line 15: unknown key `language`, ignored
+1753	erreur	{h}  INFO vodka::subrender: recording threads: 8 (index bytes [21, 22, 23] for the added ones), 100 setters reach each; async compute off
+2458	erreur	{h}  INFO larp_gpu::host: host device: wave lanes min=32 max=32
+2526	erreur	{h}  INFO larp_gpu::host: host device: D3D12 device made
+6196	erreur	{h}  WARN larp_hle::modules::kernel: host DLL: outside the host policy, refused dll="rpcrt4.dll"
+6225	erreur	{h}  WARN larp_hle::modules::gameinput: host pads: from XInput, which sees no DualShock 4 or DualSense: SDL3.dll not loaded from X:\faux-paquet\Larp\bin\SDL3.dll (Le module spécifié est introuvable. (os error 126))
+6329	erreur	{h}  INFO larp_gpu::device: device: D3D12.X device made version=0x20004
+6334	erreur	{h}  INFO larp_gpu::frame: frame interval: asked by the title interval=33.333ms asked_us=33333
+6378	erreur	{h}  INFO larp_gpu::pipeline::make: host pipeline workers: started workers=9 while_held=12 logical=12 ram_gib=Some(47)
+6402	erreur	{h}  INFO larp_gpu::pipeline::make: pipelines: those of the title's creations in earlier runs are queued listed=87581 queued=87581 quad_mask_variants=174 their_target_sets=0 without_a_stored_shader=0 ms=1928
+6904	erreur	{h}  INFO larp_gpu::host: swap chain: presenting to a window width=1920 height=1080 format=28 tearing=true vsync=false sync_interval=0
+6946	erreur	{h}  INFO larp_gpu::pipeline::make: title's watchdog: fed while pipelines are being made
+# Menus puis monde.
+11930	erreur	{h}  INFO larp_gpu::host: times between presents over 150 frames: shortest 32.4 ms, median 33.3, 95th percentile 33.8, 99th 34.0, longest 1687.9; change from one to the next: median 0.3 ms, 95th percentile 1.0, largest 1655.0
+11931	erreur	{h}  INFO larp_gpu::host: 30.0 fps, 33.3 ms/frame (0.3 ms preparing: copies 0.0 ms 0.0 MB; 0.0 ms on the GPU; 0.0 ms copying back 0.0 MB), 1 draws/frame; dropped per frame: 0 without a host pipeline (0 being made), 0 indirect executions
+16930	erreur	{h}  INFO larp_gpu::host: times between presents over 150 frames: shortest 32.4 ms, median 33.3, 95th percentile 33.8, 99th 34.0, longest 34.4; change from one to the next: median 0.3 ms, 95th percentile 1.0, largest 1.5
+16931	erreur	{h}  INFO larp_gpu::host: 30.0 fps, 33.3 ms/frame (0.3 ms preparing: copies 0.0 ms 0.0 MB; 0.0 ms on the GPU; 0.0 ms copying back 0.0 MB), 11 draws/frame; dropped per frame: 0 without a host pipeline (0 being made), 0 indirect executions
+# Entrée dans le monde à 21,9 s.
+21930	erreur	{h}  INFO larp_gpu::host: times between presents over 132 frames: shortest 28.4 ms, median 36.4, 95th percentile 49.1, 99th 65.5, longest 83.7; change from one to the next: median 2.9 ms, 95th percentile 14.6, largest 55.3
+21931	erreur	{h}  INFO larp_gpu::host: 26.4 fps, 37.9 ms/frame (4.6 ms preparing: copies 0.1 ms 0.2 MB; 0.0 ms on the GPU; 0.1 ms copying back 0.0 MB), 3105 draws/frame; dropped per frame: 0 without a host pipeline (0 being made), 0 indirect executions
+26930	erreur	{h}  INFO larp_gpu::host: times between presents over 144 frames: shortest 25.9 ms, median 33.2, 95th percentile 44.8, 99th 59.8, longest 76.4; change from one to the next: median 2.7 ms, 95th percentile 13.3, largest 50.5
+26931	erreur	{h}  INFO larp_gpu::host: 28.9 fps, 34.6 ms/frame (4.6 ms preparing: copies 0.1 ms 0.2 MB; 0.0 ms on the GPU; 0.1 ms copying back 0.0 MB), 2840 draws/frame; dropped per frame: 0 without a host pipeline (0 being made), 0 indirect executions
+31930	erreur	{h}  INFO larp_gpu::host: times between presents over 150 frames: shortest 32.4 ms, median 33.3, 95th percentile 33.8, 99th 34.0, longest 34.4; change from one to the next: median 0.3 ms, 95th percentile 1.0, largest 1.5
+31931	erreur	{h}  INFO larp_gpu::host: 30.0 fps, 33.3 ms/frame (4.6 ms preparing: copies 0.1 ms 0.2 MB; 0.0 ms on the GPU; 0.1 ms copying back 0.0 MB), 2512 draws/frame; dropped per frame: 0 without a host pipeline (0 being made), 0 indirect executions
+36930	erreur	{h}  INFO larp_gpu::host: times between presents over 148 frames: shortest 32.4 ms, median 33.3, 95th percentile 33.8, 99th 34.0, longest 34.4; change from one to the next: median 0.3 ms, 95th percentile 1.0, largest 1.5
+36931	erreur	{h}  INFO larp_gpu::host: 29.7 fps, 33.7 ms/frame (4.6 ms preparing: copies 0.1 ms 0.2 MB; 0.0 ms on the GPU; 0.1 ms copying back 0.0 MB), 2633 draws/frame; dropped per frame: 0 without a host pipeline (0 being made), 0 indirect executions
+41930	erreur	{h}  INFO larp_gpu::host: times between presents over 150 frames: shortest 32.4 ms, median 33.3, 95th percentile 33.8, 99th 34.0, longest 34.4; change from one to the next: median 0.3 ms, 95th percentile 1.0, largest 1.5
+41931	erreur	{h}  INFO larp_gpu::host: 30.0 fps, 33.3 ms/frame (4.6 ms preparing: copies 0.1 ms 0.2 MB; 0.0 ms on the GPU; 0.1 ms copying back 0.0 MB), 2398 draws/frame; dropped per frame: 0 without a host pipeline (0 being made), 0 indirect executions
+46930	erreur	{h}  INFO larp_gpu::host: times between presents over 138 frames: shortest 27.2 ms, median 34.9, 95th percentile 47.1, 99th 62.8, longest 80.3; change from one to the next: median 2.8 ms, 95th percentile 14.0, largest 53.1
+46931	erreur	{h}  INFO larp_gpu::host: 27.5 fps, 36.4 ms/frame (4.6 ms preparing: copies 0.1 ms 0.2 MB; 0.0 ms on the GPU; 0.1 ms copying back 0.0 MB), 2977 draws/frame; dropped per frame: 0 without a host pipeline (0 being made), 0 indirect executions
+51930	erreur	{h}  INFO larp_gpu::host: times between presents over 150 frames: shortest 32.4 ms, median 33.3, 95th percentile 33.8, 99th 34.0, longest 34.4; change from one to the next: median 0.3 ms, 95th percentile 1.0, largest 1.5
+51931	erreur	{h}  INFO larp_gpu::host: 30.0 fps, 33.3 ms/frame (4.6 ms preparing: copies 0.1 ms 0.2 MB; 0.0 ms on the GPU; 0.1 ms copying back 0.0 MB), 2455 draws/frame; dropped per frame: 0 without a host pipeline (0 being made), 0 indirect executions
+56930	erreur	{h}  INFO larp_gpu::host: times between presents over 149 frames: shortest 32.4 ms, median 33.3, 95th percentile 33.8, 99th 34.0, longest 34.4; change from one to the next: median 0.3 ms, 95th percentile 1.0, largest 1.5
+56931	erreur	{h}  INFO larp_gpu::host: 29.8 fps, 33.6 ms/frame (4.6 ms preparing: copies 0.1 ms 0.2 MB; 0.0 ms on the GPU; 0.1 ms copying back 0.0 MB), 2561 draws/frame; dropped per frame: 0 without a host pipeline (0 being made), 0 indirect executions
+61930	erreur	{h}  INFO larp_gpu::host: times between presents over 150 frames: shortest 32.4 ms, median 33.3, 95th percentile 33.8, 99th 34.0, longest 34.4; change from one to the next: median 0.3 ms, 95th percentile 1.0, largest 1.5
+61931	erreur	{h}  INFO larp_gpu::host: 30.0 fps, 33.3 ms/frame (4.6 ms preparing: copies 0.1 ms 0.2 MB; 0.0 ms on the GPU; 0.1 ms copying back 0.0 MB), 2420 draws/frame; dropped per frame: 0 without a host pipeline (0 being made), 0 indirect executions
+# Plantage : rapport de larp-loader (eprintln, sans horodatage), puis fin du processus.
+63412	erreur	larp: unhandled exception 0xc0000005 at larp.exe+0x1f3a2c0 (read 0x18: nothing mapped there)
+63412	erreur	  rax 0x0 rbx 0x2a4f1e30 rcx 0x18 rdx 0x7ff6a1c40000 rsi 0x1 rdi 0x2a4f1e30 rsp 0x8f3e9ff6a0 rbp 0x8f3e9ff7a0
+63412	erreur	  r8 0x40 r9 0x0 r10 0x0 r11 0x246 r12 0x0 r13 0x1 r14 0x2a4f0000 r15 0x0
+63413	erreur	  #0  larp.exe+0x1f3a2c0
+63413	erreur	  #1  larp.exe+0x1f2c8e4
+63413	erreur	  #2  larp.exe+0x6b1a12
+63413	erreur	  #3  KERNEL32.DLL+0x1259d
+63413	erreur	  #4  ntdll.dll+0x5af78
+exit	0xC0000005

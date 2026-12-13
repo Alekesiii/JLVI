@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-copie-assainie"
+description = "Enables the copie_assainie command without any pre-configured scope."
+commands.allow = ["copie_assainie"]
+
+[[permission]]
+identifier = "deny-copie-assainie"
+description = "Denies the copie_assainie command without any pre-configured scope."
+commands.deny = ["copie_assainie"]

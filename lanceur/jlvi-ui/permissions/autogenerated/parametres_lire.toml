@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-parametres-lire"
+description = "Enables the parametres_lire command without any pre-configured scope."
+commands.allow = ["parametres_lire"]
+
+[[permission]]
+identifier = "deny-parametres-lire"
+description = "Denies the parametres_lire command without any pre-configured scope."
+commands.deny = ["parametres_lire"]

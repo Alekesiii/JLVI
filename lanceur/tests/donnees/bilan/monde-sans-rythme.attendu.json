@@ -1,0 +1,11 @@
+{
+  "journal": "monde-sans-rythme.log",
+  "description": "Plus de 2 min dans le monde (entrée à 20:50:15), lignes d'images/s toutes les 5 s, mais aucune ligne « times between presents » (couche sans lignes de rythme). Le script dit alors « moins de 40 s dans le monde » : c'est son texte réel, à reproduire tel quel.",
+  "code_sortie": 0,
+  "sortie": [
+    "Bilan de la partie (monde-sans-rythme.log) : moins de 40 s dans le monde, rien a mesurer."
+  ],
+  "resultat": {
+    "world_entered_utc": "2026-12-01T20:50:15"
+  }
+}

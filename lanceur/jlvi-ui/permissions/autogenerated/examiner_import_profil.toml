@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-examiner-import-profil"
+description = "Enables the examiner_import_profil command without any pre-configured scope."
+commands.allow = ["examiner_import_profil"]
+
+[[permission]]
+identifier = "deny-examiner-import-profil"
+description = "Denies the examiner_import_profil command without any pre-configured scope."
+commands.deny = ["examiner_import_profil"]

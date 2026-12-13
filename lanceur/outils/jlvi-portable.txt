@@ -1,0 +1,27 @@
+JLVI - portable mode
+
+This file turns on JLVI's portable mode. With it next to jlvi-lanceur.exe and jlvi-launcher.exe, JLVI keeps its
+settings (jlvi.json) and all its data (profiles, save copies, caches, logs, window data) in the "donnees" folder
+next to them, instead of %LOCALAPPDATA%\JLVI. Its content is not read: only its presence counts.
+
+JLVI refuses this mode, and writes nothing, if that folder would be inside the game folder, a layer package, your
+saves, another launcher's folder, Windows or Program Files: move JLVI's folder elsewhere.
+
+Delete this file to use %LOCALAPPDATA%\JLVI again; the "donnees" folder stays as it is. The installer never
+creates this file, and refuses to install into a folder that has it.
+
+---
+
+JLVI - mode portable
+
+Ce fichier active le mode portable de JLVI. Quand il est à côté de jlvi-lanceur.exe et de jlvi-launcher.exe, JLVI
+garde ses réglages (jlvi.json) et toutes ses données (profils, copies des sauvegardes, caches, journaux, données de
+la fenêtre) dans le dossier « donnees » à côté d'eux, au lieu de %LOCALAPPDATA%\JLVI. Son contenu n'est pas lu :
+seule sa présence compte.
+
+JLVI refuse ce mode, et n'écrit rien, si ce dossier se trouvait dans le dossier du jeu, dans un paquet de couche,
+dans tes sauvegardes, dans le dossier d'un autre lanceur, sous Windows ou sous Program Files : range le dossier de
+JLVI ailleurs.
+
+Supprime ce fichier pour revenir à %LOCALAPPDATA%\JLVI ; le dossier « donnees » reste tel quel. L'installateur ne
+crée jamais ce fichier, et refuse d'installer JLVI dans un dossier qui le contient.

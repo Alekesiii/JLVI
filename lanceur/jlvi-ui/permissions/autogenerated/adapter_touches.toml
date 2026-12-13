@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-adapter-touches"
+description = "Enables the adapter_touches command without any pre-configured scope."
+commands.allow = ["adapter_touches"]
+
+[[permission]]
+identifier = "deny-adapter-touches"
+description = "Denies the adapter_touches command without any pre-configured scope."
+commands.deny = ["adapter_touches"]

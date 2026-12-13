@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-parametres-reglage-par-defaut"
+description = "Enables the parametres_reglage_par_defaut command without any pre-configured scope."
+commands.allow = ["parametres_reglage_par_defaut"]
+
+[[permission]]
+identifier = "deny-parametres-reglage-par-defaut"
+description = "Denies the parametres_reglage_par_defaut command without any pre-configured scope."
+commands.deny = ["parametres_reglage_par_defaut"]

@@ -1,0 +1,35 @@
+nvidia         shader heap: 1024 MiB, from the driver profile
+build          Xbox Series master (synthetic log, JLVI test T03)
+title          7952987A, storage C:\JLVI\donnees\G7\7952987A/storage (2048 MB)
+console        Xbox Series S
+settings       C:\JLVI\donnees\G7\7952987A\settings.ini: 4 of 103 options set: upscaler=dlss, upscaler_mode=performance, frame_generation=2x, frame_generator=dlss; fixed by the environment: frame_rate=30 (LARP_FRAME_RATE)
+2026-12-01T20:40:03.300000Z  INFO larp_gpu::frame: frame interval: asked by the title interval=33.333ms
+2026-12-01T20:40:03.301300Z  INFO larp_gpu::host: swap chain 1920x1080 on a 1920x1080 monitor
+2026-12-01T20:40:03.360400Z  INFO larp_gpu::host: swap chain: presenting to a window width=1920 height=1080 format=28 tearing=true
+2026-12-01T20:40:04.012000Z  INFO larp_gpu::pipeline::make: pipelines: those of the title's creations in earlier runs are queued listed=83521 queued=83521 quad_mask_variants=274 without_a_stored_shader=0 ms=1615
+2026-12-01T20:40:05.500000Z  INFO larp_gpu::host: times between presents over 153 frames: shortest 16.5 ms, median 33.3, 95th percentile 34.0, 99th 34.0, longest 34.0; change from one to the next: median 0.4 ms, 95th percentile 2.5, largest 1.0
+2026-12-01T20:40:05.500600Z  INFO larp_gpu::host: 30.0 fps, 33.3 ms/frame (4.2 ms preparing: copies 0.1 ms 0.2 MB; 0.0 ms on the GPU; 0.1 ms copying back 0.0 MB), 11 draws/frame; dropped per frame: 0 without a host pipeline (0 being made), 0 indirect executions; the card about 41% busy
+2026-12-01T20:40:05.500750Z  INFO larp_gpu::host:   card memory, the system's count: the card's own in use 5102 MB of a budget of 7188 MB, the PC's shared with the card in use 911 MB of 23651 MB
+2026-12-01T20:40:05.500890Z  INFO larp_gpu::reflex:   Reflex: 150 sleeps before a game tick since the last line, 0.0 ms on average, the longest 0.0 ms
+2026-12-01T20:40:10.600000Z  INFO larp_gpu::host: times between presents over 153 frames: shortest 16.5 ms, median 33.3, 95th percentile 34.0, 99th 34.0, longest 34.0; change from one to the next: median 0.4 ms, 95th percentile 2.5, largest 1.0
+2026-12-01T20:40:10.600600Z  INFO larp_gpu::host: 30.0 fps, 33.3 ms/frame (4.2 ms preparing: copies 0.1 ms 0.2 MB; 0.0 ms on the GPU; 0.1 ms copying back 0.0 MB), 11 draws/frame; dropped per frame: 0 without a host pipeline (0 being made), 0 indirect executions; the card about 41% busy
+2026-12-01T20:40:10.600750Z  INFO larp_gpu::host:   card memory, the system's count: the card's own in use 5102 MB of a budget of 7188 MB, the PC's shared with the card in use 911 MB of 23651 MB
+2026-12-01T20:40:10.600890Z  INFO larp_gpu::reflex:   Reflex: 150 sleeps before a game tick since the last line, 0.0 ms on average, the longest 0.0 ms
+2026-12-01T20:40:15.700000Z  INFO larp_gpu::host: times between presents over 153 frames: shortest 16.5 ms, median 33.3, 95th percentile 34.0, 99th 34.0, longest 34.0; change from one to the next: median 0.4 ms, 95th percentile 2.5, largest 1.0
+2026-12-01T20:40:15.700600Z  INFO larp_gpu::host: 30.0 fps, 33.3 ms/frame (4.2 ms preparing: copies 0.1 ms 0.2 MB; 0.0 ms on the GPU; 0.1 ms copying back 0.0 MB), 11 draws/frame; dropped per frame: 0 without a host pipeline (0 being made), 0 indirect executions; the card about 41% busy
+2026-12-01T20:40:15.700750Z  INFO larp_gpu::host:   card memory, the system's count: the card's own in use 5102 MB of a budget of 7188 MB, the PC's shared with the card in use 911 MB of 23651 MB
+2026-12-01T20:40:15.700890Z  INFO larp_gpu::reflex:   Reflex: 150 sleeps before a game tick since the last line, 0.0 ms on average, the longest 0.0 ms
+2026-12-01T20:40:20.500600Z  INFO larp_gpu::host: 26.4 fps, 37.9 ms/frame (4.2 ms preparing: copies 0.1 ms 0.2 MB; 0.0 ms on the GPU; 0.1 ms copying back 0.0 MB), 1500 draws/frame; dropped per frame: 0 without a host pipeline (0 being made), 0 indirect executions; the card about 41% busy
+2026-12-01T20:40:20.500750Z  INFO larp_gpu::host:   card memory, the system's count: the card's own in use 5102 MB of a budget of 7188 MB, the PC's shared with the card in use 911 MB of 23651 MB
+2026-12-01T20:40:20.500890Z  INFO larp_gpu::reflex:   Reflex: 150 sleeps before a game tick since the last line, 0.0 ms on average, the longest 0.0 ms
+2026-12-01T20:40:25.500000Z  INFO larp_gpu::host: times between presents over 132 frames: shortest 16.5 ms, median 33.3, 95th percentile 35.0, 99th 36.3, longest 1900.0; change from one to the next: median 0.4 ms, 95th percentile 2.5, largest 1867.0
+2026-12-01T20:40:30.500000Z  INFO larp_gpu::host: times between presents over 132 frames: shortest 16.5 ms, median 33.3, 95th percentile 35.0, 99th 36.3, longest 61.0; change from one to the next: median 0.4 ms, 95th percentile 2.5, largest 28.0
+2026-12-01T20:40:35.500000Z  INFO larp_gpu::host: times between presents over 132 frames: shortest 16.5 ms, median 33.3, 95th percentile 35.0, 99th 36.3, longest 61.0; change from one to the next: median 0.4 ms, 95th percentile 2.5, largest 28.0
+2026-12-01T20:40:40.500000Z  INFO larp_gpu::host: times between presents over 132 frames: shortest 16.5 ms, median 33.3, 95th percentile 35.0, 99th 36.3, longest 61.0; change from one to the next: median 0.4 ms, 95th percentile 2.5, largest 28.0
+2026-12-01T20:40:45.500000Z  INFO larp_gpu::host: times between presents over 132 frames: shortest 16.5 ms, median 33.3, 95th percentile 35.0, 99th 36.3, longest 61.0; change from one to the next: median 0.4 ms, 95th percentile 2.5, largest 28.0
+2026-12-01T20:40:50.500000Z  INFO larp_gpu::host: times between presents over 140 frames: shortest 16.5 ms, median 33.3, 95th percentile 35.0, 99th 36.3, longest 48.0; change from one to the next: median 0.4 ms, 95th percentile 2.5, largest 15.0
+2026-12-01T20:40:50.500600Z  INFO larp_gpu::host: 28.0 fps, 35.7 ms/frame (4.2 ms preparing: copies 0.1 ms 0.2 MB; 0.0 ms on the GPU; 0.1 ms copying back 0.0 MB), 1800 draws/frame; dropped per frame: 0 without a host pipeline (0 being made), 0 indirect executions; the card about 41% busy
+2026-12-01T20:40:50.500750Z  INFO larp_gpu::host:   card memory, the system's count: the card's own in use 5102 MB of a budget of 7188 MB, the PC's shared with the card in use 911 MB of 23651 MB
+2026-12-01T20:40:50.500890Z  INFO larp_gpu::reflex:   Reflex: 150 sleeps before a game tick since the last line, 0.0 ms on average, the longest 0.0 ms
+2026-12-01T20:40:52.007000Z  INFO larp_hle::modules::lifecycle: title: constraining then suspending (window closed)
+2026-12-01T20:40:52.096000Z  INFO larp_hle::modules::lifecycle: title: ending (suspended)

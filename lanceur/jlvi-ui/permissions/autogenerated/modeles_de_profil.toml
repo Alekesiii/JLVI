@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-modeles-de-profil"
+description = "Enables the modeles_de_profil command without any pre-configured scope."
+commands.allow = ["modeles_de_profil"]
+
+[[permission]]
+identifier = "deny-modeles-de-profil"
+description = "Denies the modeles_de_profil command without any pre-configured scope."
+commands.deny = ["modeles_de_profil"]

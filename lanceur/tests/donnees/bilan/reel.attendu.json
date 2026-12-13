@@ -1,0 +1,34 @@
+{
+  "journal": "jouer-g7-keep-20261210-1251.log",
+  "description": "Oracle réel : partie G7 + keep du 10/12 à 12:51, lue sur place (chemin dans JLVI_JOURNAL_REEL, jamais copiée). Chiffres connus : 153 s ; 24,46 ; médiane 25,1 ; le plus lent 12,7 ; 13 % ; 30 blocs ; chute 118 s ; 8 blocs à 100 ms ; 2 671 ms ; 2 360 objets ; 1792x971 ; 2 bascules ; 960x544.",
+  "code_sortie": 0,
+  "sortie": [
+    "Bilan de la partie (jouer-g7-keep-20261210-1251.log), mesure comme au banc :",
+    "  temps mesure dans le monde : 2 min 33 s (a partir de 30 s apres l'entree dans le monde)",
+    "  vraies images par seconde : 24.46 (blocs de 5 s : mediane 25.1, le plus lent 12.7)",
+    "  tenue des 30 fps : 13 % des blocs (4 sur 30), plus longue chute 118 s",
+    "  saccades : 8 blocs de 5 s sur 30 avec une image de 100 ms ou plus ; pire image 2671 ms",
+    "  objets dessines par image : 2360 en moyenne",
+    "  affichage : fenetre de jeu 1792x971 ; 2 bascules Alt+Entree, fini en Fenetre ; rendu DLSS 960x544"
+  ],
+  "resultat": {
+    "world_entered_utc": "2026-12-10T11:54:22",
+    "measured_s": 153,
+    "real_fps": 24.46,
+    "block_median": 25.1,
+    "block_slowest": 12.7,
+    "hold30_pct": 13,
+    "held": 4,
+    "blocks": 30,
+    "longest_drop_s": 118,
+    "blocks_with_100ms": 8,
+    "worst_frame_ms": 2671,
+    "draws_mean": 2360,
+    "menu_blocks": 0,
+    "window": "1792x971",
+    "alt_enter": 2,
+    "render": "960x544",
+    "window_from": "frame generation",
+    "display_last": "Fenetre"
+  }
+}

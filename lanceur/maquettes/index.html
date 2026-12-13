@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>JLVI – Maquettes du lanceur</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<div class="sommaire">
+  <header>
+    <h1>JLVI — maquettes du lanceur</h1>
+    <p>Sept écrans statiques, en français, d’après le cahier des charges (§5.6). Rien n’est relié&nbsp;: les boutons ne font rien, sauf les boutons d’état en haut de chaque écran, qui montrent ses différentes situations.</p>
+    <p>Données d’exemple. Sont réels&nbsp;: le début de l’empreinte de G7 keep et le bilan de la partie du 10/12/2026 à 12:51 (24,46&nbsp;vraies images/s). Le dossier du jeu est masqué&nbsp;: il apparaît comme ‹dossier du jeu›.</p>
+  </header>
+
+  <ul class="liste-ecrans">
+    <li>
+      <h2><a href="jouer.html">Jouer</a></h2>
+      <p>Profil, paquet et empreinte, copie des sauvegardes, préréglage d’image, shaders, vérifications, dernier bilan.</p>
+      <ul class="liens-etats">
+        <li><a href="jouer.html#pret">prêt à jouer</a></li>
+        <li><a href="jouer.html#refus">refus</a></li>
+        <li><a href="jouer.html#en-cours">partie en cours</a></li>
+        <li><a href="jouer.html#essai">essai à blanc</a></li>
+        <li><a href="jouer.html#admin">administrateur</a></li>
+      </ul>
+    </li>
+    <li>
+      <h2><a href="profils.html">Profils</a></h2>
+      <p>Fiche d’un profil, copie vérifiée des sauvegardes, dossiers protégés, instantanés.</p>
+      <ul class="liens-etats">
+        <li><a href="profils.html#fiche">fiche</a></li>
+        <li><a href="profils.html#nouveau">nouveau profil</a></li>
+        <li><a href="profils.html#refuse">dossier refusé</a></li>
+      </ul>
+    </li>
+    <li>
+      <h2><a href="shaders.html">Shaders</a></h2>
+      <p>Pipelines prêts par profil, changement de pilote, préparation avec barre d’avancement, suppression confirmée.</p>
+      <ul class="liens-etats">
+        <li><a href="shaders.html#etat">état des caches</a></li>
+        <li><a href="shaders.html#preparation">préparation</a></li>
+        <li><a href="shaders.html#suppression">suppression</a></li>
+      </ul>
+    </li>
+    <li>
+      <h2><a href="bilans.html">Bilans</a></h2>
+      <p>Bilan en vraies images/s, mesuré comme au banc&#8239;; historique de parties.csv&#8239;; comparaison de profils.</p>
+      <ul class="liens-etats">
+        <li><a href="bilans.html#derniere">bilan d’une partie</a></li>
+        <li><a href="bilans.html#historique">toutes les parties</a></li>
+        <li><a href="bilans.html#comparaison">comparaison</a></li>
+      </ul>
+    </li>
+    <li>
+      <h2><a href="journal.html">Journal</a></h2>
+      <p>Un journal par partie, suivi en direct, plantage expliqué en français, actions du lanceur, copie assainie.</p>
+      <ul class="liens-etats">
+        <li><a href="journal.html#direct">en direct</a></li>
+        <li><a href="journal.html#plantage">plantage</a></li>
+        <li><a href="journal.html#lanceur">actions du lanceur</a></li>
+        <li><a href="journal.html#assaini">copie assainie</a></li>
+      </ul>
+    </li>
+    <li>
+      <h2><a href="diagnostic.html">Diagnostic</a></h2>
+      <p>Lectures seules du PC, avec la marche à suivre quand une action peut aider.</p>
+    </li>
+    <li>
+      <h2><a href="a-propos.html">À propos</a></h2>
+      <p>Version, licence, empreintes SHA-256, page des versions, vérification d’un fichier téléchargé, crédits.</p>
+    </li>
+  </ul>
+
+  <section class="section" aria-labelledby="titre-legende">
+    <h2 id="titre-legende" style="margin-bottom: 0.75rem">Légende des états</h2>
+    <ul class="legende">
+      <li><span class="etiq ok"><span class="ic">&#x2714;&#xFE0E;</span>conforme</span></li>
+      <li><span class="etiq avert"><span class="ic">&#x26A0;&#xFE0E;</span>avertissement&nbsp;: on peut jouer</span></li>
+      <li><span class="etiq refus"><span class="ic">&#x2716;&#xFE0E;</span>refus&nbsp;: Jouer est bloqué</span></li>
+      <li><span class="etiq info">information</span></li>
+    </ul>
+    <p class="sous texte-court">Chaque état porte une icône et un mot, jamais la couleur seule. La marche à suivre pour valider ces maquettes est dans VALIDATION.md, dans ce même dossier.</p>
+  </section>
+</div>
+
+</body>
+</html>

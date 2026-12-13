@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-detail-bilan"
+description = "Enables the detail_bilan command without any pre-configured scope."
+commands.allow = ["detail_bilan"]
+
+[[permission]]
+identifier = "deny-detail-bilan"
+description = "Denies the detail_bilan command without any pre-configured scope."
+commands.deny = ["detail_bilan"]

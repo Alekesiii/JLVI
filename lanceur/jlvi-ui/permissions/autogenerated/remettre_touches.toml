@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-remettre-touches"
+description = "Enables the remettre_touches command without any pre-configured scope."
+commands.allow = ["remettre_touches"]
+
+[[permission]]
+identifier = "deny-remettre-touches"
+description = "Denies the remettre_touches command without any pre-configured scope."
+commands.deny = ["remettre_touches"]

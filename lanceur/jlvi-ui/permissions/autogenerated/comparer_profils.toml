@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-comparer-profils"
+description = "Enables the comparer_profils command without any pre-configured scope."
+commands.allow = ["comparer_profils"]
+
+[[permission]]
+identifier = "deny-comparer-profils"
+description = "Denies the comparer_profils command without any pre-configured scope."
+commands.deny = ["comparer_profils"]

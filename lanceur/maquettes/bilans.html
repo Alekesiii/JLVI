@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>JLVI – Bilans (maquette)</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header class="maquette" aria-label="Commandes de la maquette">
+  <a href="index.html">Sommaire des maquettes</a>
+  <span>Écran 4 sur 7&nbsp;: Bilans. Seule la partie du 10/12/2026 12:51 est réelle&#8239;; les autres lignes sont des exemples.</span>
+  <div class="maquette-etats" role="tablist" aria-label="États de l’écran">
+    <span>États&nbsp;:</span>
+    <button type="button" role="tab" data-etat="derniere">Bilan d’une partie</button>
+    <button type="button" role="tab" data-etat="historique">Toutes les parties</button>
+    <button type="button" role="tab" data-etat="comparaison">Comparer deux profils</button>
+  </div>
+</header>
+
+<div class="fenetre">
+  <div class="barre-titre">
+    <div class="nom">JLVI<span>lanceur</span></div>
+    <div class="commandes-fenetre" aria-hidden="true"><span>&#x2013;</span><span>&#x25A1;</span><span>&#x2715;</span></div>
+  </div>
+  <nav class="onglets" aria-label="Écrans du lanceur">
+    <a href="jouer.html">Jouer</a>
+    <a href="profils.html">Profils</a>
+    <a href="shaders.html">Shaders</a>
+    <a href="bilans.html" aria-current="page">Bilans</a>
+    <a href="journal.html">Journal</a>
+    <a href="diagnostic.html">Diagnostic</a>
+    <a href="a-propos.html">À propos</a>
+  </nav>
+
+  <main class="contenu">
+    <h1 class="cache-visuel">Bilans</h1>
+
+    <!-- ===================== Bilan d'une partie ===================== -->
+    <section data-panneau="derniere" aria-label="Bilan d’une partie">
+      <p class="etiquette-etat">État&nbsp;: bilan de la partie réelle du 10/12/2026 12:51</p>
+      <div class="bloc-tete">
+        <div>
+          <h2>Bilan de la partie, mesuré comme au banc</h2>
+          <p class="sous"><span class="chemin">G7-20261210-125100.log</span> · G7 keep · préréglage Léger · paquet <span class="empreinte">9914372c572606bd…</span> · shaders prêts</p>
+        </div>
+        <a class="btn" href="journal.html">Ouvrir le journal</a>
+      </div>
+
+      <div class="resume-partie section">
+        <p class="chiffre-cle"><span class="valeur">24,46</span><span class="libelle">vraies images par seconde</span></p>
+        <dl class="mesures">
+          <div><dt>Temps mesuré dans le monde</dt><dd>2&nbsp;min 33&nbsp;s<small>à partir de 30&nbsp;s après l’entrée dans le monde</small></dd></div>
+          <div><dt>Blocs de 5&nbsp;s</dt><dd>médiane 25,1&#8239;; le plus lent 12,7</dd></div>
+          <div><dt>Tenue des 30&nbsp;i/s</dt><dd>13&#8239;% des blocs (sur 30)<div class="jauge" aria-hidden="true"><span style="width: 13%"></span></div><small>plus longue chute&nbsp;: 118&nbsp;s</small></dd></div>
+          <div><dt>Saccades</dt><dd>8 blocs sur 30<small>avec une image de 100&nbsp;ms ou plus</small></dd></div>
+          <div><dt>Pire image</dt><dd>2&#8239;671&nbsp;ms</dd></div>
+          <div><dt>Objets dessinés par image</dt><dd>2&#8239;360 en moyenne</dd></div>
+          <div><dt>Affichage</dt><dd>fenêtre 1792x971<small>2 bascules Alt+Entrée&#8239;; rendu DLSS 960x544</small></dd></div>
+          <div><dt>Fin de partie</dt><dd>fermeture normale<small>code de sortie 0 <span class="discret">(exemple)</span></small></dd></div>
+        </dl>
+      </div>
+
+      <div class="grille-2 section">
+        <div class="encadre avert">
+          <span class="titre-encadre"><span class="ic">&#x26A0;&#xFE0E;</span> Fenêtre de jeu plus petite que la sortie</span>
+          <p>La fenêtre de jeu (1792x971) est plus petite que la sortie (1920x1080)&nbsp;: environ 16&#8239;% des pixels générés sont perdus.</p>
+          <p class="sous">La correction dépend du paquet et doit d’abord être vérifiée. Rien n’est changé tout seul.</p>
+        </div>
+        <div class="encadre">
+          <span class="titre-encadre">Comment ce chiffre est mesuré</span>
+          <ul class="puces">
+            <li>entrée dans le monde&nbsp;: première ligne d’images/s à 500 objets ou plus&#8239;; mesure à partir de 30&nbsp;s après&#8239;;</li>
+            <li>blocs de 5&nbsp;s&#8239;; un bloc de menu ou de pause (moins de 300 objets) est écarté&#8239;;</li>
+            <li>vraies images/s = images rendues des blocs gardés, divisées par leurs secondes, hors images générées.</li>
+          </ul>
+          <p class="sous">C’est le même calcul que le banc&nbsp;: les deux chiffres se comparent directement.</p>
+        </div>
+      </div>
+
+      <p class="sous section">Ligne ajoutée à <span class="chemin">D:\JLVI\journaux\parties.csv</span>, avec les colonnes habituelles plus profil, paquet_sha, prereglage et shaders_prets.</p>
+    </section>
+
+    <!-- ===================== Toutes les parties ===================== -->
+    <section data-panneau="historique" aria-label="Toutes les parties">
+      <p class="etiquette-etat">État&nbsp;: tableau de parties.csv, filtrable par profil</p>
+      <div class="barre-outils">
+        <label for="filtre-profil">Profil</label>
+        <select id="filtre-profil" style="width: auto">
+          <option selected>Tous les profils</option>
+          <option>G7 keep</option>
+          <option>H6 keep</option>
+          <option>H4 keep</option>
+          <option>VODKA</option>
+        </select>
+        <label class="option"><input type="checkbox"> Masquer les parties non comparables</label>
+      </div>
+
+      <div class="encadre info">
+        <span class="titre-encadre">G7 keep, 3 dernières parties&nbsp;: 24,70&nbsp;vraies images/s en moyenne</span>
+        <p>La dernière (24,71, le 11/12/2026 à 11:05) est dans la moyenne&nbsp;: +0,01.</p>
+      </div>
+
+      <div class="defile section">
+        <table>
+          <caption>6 parties, la plus récente en premier. La partie du 11/12/2026 16:40 est grisée&nbsp;: shaders non prêts, elle n’entre dans aucune moyenne.</caption>
+          <thead>
+            <tr>
+              <th scope="col">Date</th>
+              <th scope="col">Profil</th>
+              <th scope="col">Préréglage</th>
+              <th scope="col" class="n">Temps mesuré</th>
+              <th scope="col" class="n">Vraies i/s</th>
+              <th scope="col" class="n">Médiane</th>
+              <th scope="col" class="n">Le plus lent</th>
+              <th scope="col" class="n">Tenue des 30</th>
+              <th scope="col" class="n">Saccades</th>
+              <th scope="col" class="n">Pire image</th>
+              <th scope="col">Fenêtre</th>
+              <th scope="col">Shaders</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td class="nowrap">11/12/2026 21:04</td><td class="nowrap">G7 keep</td><td>Net</td>
+              <td class="n" colspan="8"><span class="discret">partie en cours&nbsp;: bilan à la fin, ou à la prochaine ouverture de JLVI</span></td>
+              <td><span class="etiq ok"><span class="ic">&#x2714;&#xFE0E;</span>prêts</span></td>
+            </tr>
+            <tr class="ecartee">
+              <td class="nowrap">11/12/2026 16:40</td><td class="nowrap">H6 keep</td><td>Léger</td>
+              <td class="n">6&nbsp;min 10&nbsp;s</td><td class="n">17,85</td><td class="n">18,4</td><td class="n">6,2</td><td class="n">2&#8239;%</td><td class="n">21 sur 74</td><td class="n">4&#8239;980&nbsp;ms</td><td>1792x971</td>
+              <td><span class="etiq refus"><span class="ic">&#x2716;&#xFE0E;</span>non prêts</span></td>
+            </tr>
+            <tr>
+              <td class="nowrap">11/12/2026 14:22</td><td class="nowrap">H4 keep</td><td>Léger</td>
+              <td class="n">11&nbsp;min 05&nbsp;s</td><td class="n">25,08</td><td class="n">25,6</td><td class="n">13,4</td><td class="n">17&#8239;%</td><td class="n">12 sur 133</td><td class="n">1&#8239;744&nbsp;ms</td><td>1792x971</td>
+              <td><span class="etiq ok"><span class="ic">&#x2714;&#xFE0E;</span>prêts</span></td>
+            </tr>
+            <tr>
+              <td class="nowrap">11/12/2026 11:05</td><td class="nowrap">G7 keep</td><td>Net</td>
+              <td class="n">8&nbsp;min 20&nbsp;s</td><td class="n">24,71</td><td class="n">25,3</td><td class="n">13,1</td><td class="n">15&#8239;%</td><td class="n">9 sur 100</td><td class="n">1&#8239;905&nbsp;ms</td><td>1792x971</td>
+              <td><span class="etiq ok"><span class="ic">&#x2714;&#xFE0E;</span>prêts</span></td>
+            </tr>
+            <tr>
+              <td class="nowrap">10/12/2026 18:30</td><td class="nowrap">G7 keep</td><td>Léger</td>
+              <td class="n">14&nbsp;min 50&nbsp;s</td><td class="n">24,93</td><td class="n">25,4</td><td class="n">13,9</td><td class="n">16&#8239;%</td><td class="n">14 sur 178</td><td class="n">1&#8239;812&nbsp;ms</td><td>1792x971</td>
+              <td><span class="etiq ok"><span class="ic">&#x2714;&#xFE0E;</span>prêts</span></td>
+            </tr>
+            <tr class="reelle">
+              <td class="nowrap">10/12/2026 12:51 <span class="etiq info">réelle</span></td><td class="nowrap">G7 keep</td><td>Léger</td>
+              <td class="n">2&nbsp;min 33&nbsp;s</td><td class="n">24,46</td><td class="n">25,1</td><td class="n">12,7</td><td class="n">13&#8239;%</td><td class="n">8 sur 30</td><td class="n">2&#8239;671&nbsp;ms</td><td>1792x971</td>
+              <td><span class="etiq ok"><span class="ic">&#x2714;&#xFE0E;</span>prêts</span></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="sous">Source&nbsp;: <span class="chemin">D:\JLVI\journaux\parties.csv</span>. Un fichier à l’ancien en-tête reste lu tel quel.</p>
+    </section>
+
+    <!-- ===================== Comparer deux profils ===================== -->
+    <section data-panneau="comparaison" aria-label="Comparer deux profils">
+      <p class="etiquette-etat">État&nbsp;: comparaison de profils au même préréglage</p>
+      <div class="barre-outils">
+        <label for="comp-a">Comparer</label>
+        <select id="comp-a" style="width: auto"><option selected>G7 keep</option><option>H4 keep</option><option>H6 keep</option></select>
+        <label for="comp-b">avec</label>
+        <select id="comp-b" style="width: auto"><option>G7 keep</option><option selected>H4 keep</option><option>H6 keep</option></select>
+        <label for="comp-pre">préréglage</label>
+        <select id="comp-pre" style="width: auto"><option selected>Léger</option><option>Net</option><option>Tous</option></select>
+      </div>
+
+      <div class="defile">
+        <table>
+          <caption>Parties comparables seulement&nbsp;: même préréglage, même pilote, shaders prêts.</caption>
+          <thead>
+            <tr>
+              <th scope="col">Profil</th>
+              <th scope="col" class="n">Parties</th>
+              <th scope="col" class="n">Vraies i/s (moyenne)</th>
+              <th scope="col" class="n">Médiane des blocs</th>
+              <th scope="col" class="n">Tenue des 30</th>
+              <th scope="col" class="n">Pire image</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr><td>G7 keep</td><td class="n">2</td><td class="n">24,70</td><td class="n">25,3</td><td class="n">15&#8239;%</td><td class="n">2&#8239;671&nbsp;ms</td></tr>
+            <tr><td>H4 keep</td><td class="n">1</td><td class="n">25,08</td><td class="n">25,6</td><td class="n">17&#8239;%</td><td class="n">1&#8239;744&nbsp;ms</td></tr>
+            <tr class="ecartee"><td>H6 keep</td><td class="n">0</td><td class="n" colspan="4">aucune partie comparable&nbsp;: 1 partie écartée (shaders non prêts)</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="grille-2 section">
+        <div class="encadre info">
+          <span class="titre-encadre">H4 keep devant G7 keep de 0,38&nbsp;vraie image/s (+1,5&#8239;%)</span>
+          <p>Une seule partie pour H4 keep&nbsp;: c’est trop peu pour conclure. Joue encore avec chacun des deux profils pour départager.</p>
+        </div>
+        <div class="encadre">
+          <span class="titre-encadre">Pour une comparaison juste</span>
+          <ul class="puces">
+            <li>même préréglage et même pilote&#8239;;</li>
+            <li>sur secteur dans les deux cas&#8239;;</li>
+            <li>shaders prêts&nbsp;: sinon la partie est écartée d’office.</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="pied-fenetre">
+    <span>Racine&nbsp;: <span class="chemin">D:\JLVI</span></span>
+    <span class="ok">aucun accès réseau</span>
+    <span class="ok">pas en administrateur</span>
+    <span>JLVI 0.1.0 · GPL-3.0</span>
+  </footer>
+</div>
+
+<script>
+/* Bascule entre les états de la maquette. Sans JavaScript, tous les états restent visibles. */
+(function () {
+  document.documentElement.className += ' js';
+  var boutons = document.querySelectorAll('[data-etat]');
+  var panneaux = document.querySelectorAll('[data-panneau]');
+  if (!boutons.length) { return; }
+  function montrer(nom) {
+    for (var i = 0; i < panneaux.length; i++) {
+      panneaux[i].hidden = panneaux[i].getAttribute('data-panneau') !== nom;
+    }
+    for (var j = 0; j < boutons.length; j++) {
+      boutons[j].setAttribute('aria-selected', boutons[j].getAttribute('data-etat') === nom ? 'true' : 'false');
+    }
+  }
+  for (var k = 0; k < boutons.length; k++) {
+    boutons[k].addEventListener('click', function () {
+      var nom = this.getAttribute('data-etat');
+      montrer(nom);
+      try { history.replaceState(null, '', '#' + nom); } catch (e) { /* sans effet en local */ }
+    });
+  }
+  var demande = location.hash.slice(1);
+  var trouve = false;
+  for (var m = 0; m < panneaux.length; m++) {
+    if (panneaux[m].getAttribute('data-panneau') === demande) { trouve = true; }
+  }
+  montrer(trouve ? demande : boutons[0].getAttribute('data-etat'));
+})();
+</script>
+</body>
+</html>

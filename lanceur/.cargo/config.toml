@@ -1,0 +1,13 @@
+# Configuration Cargo du dépôt JLVI (revue de sécurité I4, 11/12).
+#
+# Runtime C lié statiquement (+crt-static) pour la cible Windows MSVC : jlvi-launcher.exe n'importe plus
+# VCRUNTIME140.dll. Elle n'est pas une KnownDLL : importée, le chargeur de Windows la cherchait d'abord à côté de
+# l'exe, et une copie posée dans le dossier où le zip est extrait (Téléchargements) était chargée au démarrage (vérifié
+# le 11/12). jlvi-lanceur.exe garde le choix de tauri-build (runtime VC statique, runtime C universel de Windows par
+# ses API sets api-ms-win-crt-*, résolus par Windows depuis System32). outils\verifier-binaires.ps1 refuse un exe qui
+# importe VCRUNTIME140.dll.
+#
+# Attention : RUSTFLAGS et CARGO_ENCODED_RUSTFLAGS remplacent ces drapeaux au lieu de s'y ajouter.
+# outils\construire-version.ps1 pose CARGO_ENCODED_RUSTFLAGS : il redonne donc lui-même -Ctarget-feature=+crt-static.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

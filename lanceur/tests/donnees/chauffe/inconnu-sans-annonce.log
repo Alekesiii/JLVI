@@ -1,0 +1,4 @@
+2026-01-19T09:00:00.100000Z  INFO larp_gpu::pipeline::make: host pipeline workers: started workers=9 while_held=12 logical=12 ram_gib=Some(47)
+2026-01-19T09:00:00.400000Z  INFO larp_gpu::pipeline::make: title's watchdog: fed while pipelines are being made
+2026-01-19T09:00:03.200000Z  INFO larp_gpu::host: 30.0 fps, 33.3 ms/frame (0.3 ms preparing: copies 0.0 ms 0.0 MB; 0.0 ms on the GPU; 0.0 ms copying back 0.0 MB), 1 draws/frame; dropped per frame: 0 without a host pipeline (139 being made), 0 indirect executions; the card about 4% busy
+2026-01-19T09:00:05.900000Z ERROR larp_gpu::host: host GPU device removed while waiting for the frame's fence; device removed: (0x887A0005)

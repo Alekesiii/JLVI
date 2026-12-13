@@ -1,0 +1,34 @@
+{
+  "journal": "changement-de-fenetre.log",
+  "description": "Changement de fenêtre : la génération d'images nomme d'abord une fenêtre 1792x971, puis la chaîne d'échange est refaite en 2560x1440 pendant la mesure (elle l'emporte, dite « taille à la création ») ; le rendu DLSS passe de 960x544 à 1280x720 ; les lignes de fenêtre et de rendu écrites après la mesure sont écartées ; 3 bascules Alt+Entrée, fini en Plein écran (accent retiré).",
+  "code_sortie": 0,
+  "sortie": [
+    "Bilan de la partie (changement-de-fenetre.log), mesure comme au banc :",
+    "  temps mesure dans le monde : 1 min 00 s (a partir de 30 s apres l'entree dans le monde)",
+    "  vraies images par seconde : 25.0 (blocs de 5 s : mediane 25.0, le plus lent 24.6)",
+    "  tenue des 30 fps : 0 % des blocs (0 sur 12), plus longue chute 60 s",
+    "  saccades : 0 bloc de 5 s sur 12 avec une image de 100 ms ou plus ; pire image 52 ms",
+    "  objets dessines par image : 2577 en moyenne",
+    "  affichage : fenetre de jeu 2560x1440 (taille a la creation) ; 3 bascules Alt+Entree, fini en Plein ecran ; rendu DLSS 1280x720"
+  ],
+  "resultat": {
+    "world_entered_utc": "2026-12-01T20:20:15",
+    "measured_s": 60,
+    "real_fps": 25.0,
+    "block_median": 25.0,
+    "block_slowest": 24.6,
+    "hold30_pct": 0,
+    "held": 0,
+    "blocks": 12,
+    "longest_drop_s": 60,
+    "blocks_with_100ms": 0,
+    "worst_frame_ms": 52,
+    "draws_mean": 2577,
+    "menu_blocks": 0,
+    "window": "2560x1440",
+    "alt_enter": 3,
+    "render": "1280x720",
+    "window_from": "swap chain",
+    "display_last": "Plein ecran"
+  }
+}

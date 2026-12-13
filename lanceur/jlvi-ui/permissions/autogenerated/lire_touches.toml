@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-lire-touches"
+description = "Enables the lire_touches command without any pre-configured scope."
+commands.allow = ["lire_touches"]
+
+[[permission]]
+identifier = "deny-lire-touches"
+description = "Denies the lire_touches command without any pre-configured scope."
+commands.deny = ["lire_touches"]

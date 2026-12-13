@@ -1,0 +1,37 @@
+{
+  "format": 1,
+  "nom": "G7",
+  "libelle": "G7 + keep (larp v1.2.6-rc.2 + correctif Intel + maintien de la distance des objets + #4630)",
+  "origine": "jouer-g7-keep.ps1 -Paquet G7, réglages par défaut (sans -Rendu), lu le 11/12/2026",
+  "paquet": {
+    "dossier": "D:\\JLVI\\paquets\\v1.2.6rc2-i2289-lodkey-3844-4630\\Larp",
+    "exe": "bin\\larp.exe",
+    "famille": "larp",
+    "sha256_debut": "9914372c572606bd",
+    "sha256": "9914372c572606bd1797cd53f616930229df0caab53c5009e12e48408c683900",
+    "options_connues": ["LARP_PRIORITY_BOOST", "LARP_UPSCALER_SCALE"],
+    "dll_attendues": ["msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll"]
+  },
+  "donnees": "D:\\JLVI\\paquets\\play-g7-data",
+  "source_des_sauvegardes": "D:\\JLVI\\paquets\\v1.2.3\\Larp\\data",
+  "cache": "{paquet}\\cache",
+  "dossier_de_travail": "{paquet}",
+  "prereglage": "leger",
+  "pipelines_minimum": 50000,
+  "prefixe_journal": "jouer-g7-keep",
+  "variables": {
+    "LARP_CACHE_DIR": "{cache}",
+    "LARP_DATA_DIR": "{donnees}",
+    "LARP_FRAME_RATE": "30",
+    "LARP_DLSS_PATH": "{paquet}\\bin\\dlss",
+    "LARP_FSR_PATH": "{paquet}\\bin\\fsr",
+    "LARP_DS_TRIGGERS": "1",
+    "LARP_PROMPTS": "auto",
+    "LARP_TRAINER": "1",
+    "LARP_PRIORITY_BOOST": "keep"
+  },
+  "arguments": ["run", "{jeu}\\game_scarlett_master.exe", "--execute", "--console", "series-s", "--stream-budget", "3977", "--", "-skipToIIS"],
+  "notes": [
+    "Fidèle au script : le cache est celui du paquet (jonction vers C:\\Caches\\v124-cache) et le dossier de travail est le paquet. Les règles S6 et S7 demandent mieux : à l'import, JLVI proposera une copie explicite du cache vers {racine}\\cache\\G7-9914372c572606bd."
+  ]
+}

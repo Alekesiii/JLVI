@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>JLVI – Journal (maquette)</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header class="maquette" aria-label="Commandes de la maquette">
+  <a href="index.html">Sommaire des maquettes</a>
+  <span>Écran 5 sur 7&nbsp;: Journal. Les lignes brutes de la couche restent en anglais, telles quelles&#8239;; JLVI les explique en français.</span>
+  <div class="maquette-etats" role="tablist" aria-label="États de l’écran">
+    <span>États&nbsp;:</span>
+    <button type="button" role="tab" data-etat="direct">Partie en cours</button>
+    <button type="button" role="tab" data-etat="plantage">Plantage</button>
+    <button type="button" role="tab" data-etat="lanceur">Actions du lanceur</button>
+    <button type="button" role="tab" data-etat="assaini">Copie assainie</button>
+  </div>
+</header>
+
+<div class="fenetre">
+  <div class="barre-titre">
+    <div class="nom">JLVI<span>lanceur</span></div>
+    <div class="commandes-fenetre" aria-hidden="true"><span>&#x2013;</span><span>&#x25A1;</span><span>&#x2715;</span></div>
+  </div>
+  <nav class="onglets" aria-label="Écrans du lanceur">
+    <a href="jouer.html">Jouer</a>
+    <a href="profils.html">Profils</a>
+    <a href="shaders.html">Shaders</a>
+    <a href="bilans.html">Bilans</a>
+    <a href="journal.html" aria-current="page">Journal</a>
+    <a href="diagnostic.html">Diagnostic</a>
+    <a href="a-propos.html">À propos</a>
+  </nav>
+
+  <main class="contenu">
+    <h1 class="cache-visuel">Journal</h1>
+
+    <!-- ===================== Partie en cours ===================== -->
+    <section data-panneau="direct" aria-label="Partie en cours">
+      <p class="etiquette-etat">État&nbsp;: journal de la partie en cours, suivi en direct</p>
+      <div class="deux-volets">
+        <div>
+          <h2 style="margin-bottom: 0.6rem">Journaux</h2>
+          <ul class="liste-fichiers">
+            <li><button type="button" class="fichier" aria-current="true">G7 keep · 11/12/2026 21:04 <span class="etiq ok"><span class="ic">&#x25CF;&#xFE0E;</span>en cours</span><span class="chemin">G7-20261211-210405.log · 3,1&nbsp;Mo</span></button></li>
+            <li><button type="button" class="fichier">H6 keep · 11/12/2026 16:40<span class="chemin">H6-20261211-164012.log · 2,4&nbsp;Mo</span></button></li>
+            <li><button type="button" class="fichier">H4 keep · 11/12/2026 14:22<span class="chemin">H4-20261211-142201.log · 4,0&nbsp;Mo</span></button></li>
+            <li><button type="button" class="fichier">G7 keep · 11/12/2026 11:05<span class="chemin">G7-20261211-110500.log · 3,3&nbsp;Mo</span></button></li>
+            <li><button type="button" class="fichier">G7 keep · 10/12/2026 12:51<span class="chemin">G7-20261210-125100.log · 1,2&nbsp;Mo</span></button></li>
+            <li><button type="button" class="fichier">Actions du lanceur<span class="chemin">jlvi.log · 18&nbsp;Ko</span></button></li>
+          </ul>
+          <p class="sous">Un journal par partie, jamais écrasé. Sortie et erreurs du processus dans le même fichier.</p>
+        </div>
+
+        <div>
+          <div class="barre-outils">
+            <div class="segment" role="group" aria-label="Filtre">
+              <button type="button" aria-pressed="true">Tout</button>
+              <button type="button" aria-pressed="false">Erreurs</button>
+              <button type="button" aria-pressed="false">Avertissements</button>
+              <button type="button" aria-pressed="false">Rythme</button>
+            </div>
+            <label class="option"><input type="checkbox" checked> Suivre en direct</label>
+            <button type="button" class="btn">Ouvrir le dossier des journaux</button>
+            <button type="button" class="btn">Copier une version assainie</button>
+          </div>
+
+          <div class="console" aria-label="Contenu du journal">
+            <ol>
+              <li class="jlvi"><span class="num">1</span><span class="txt">JLVI 0.1.0 — partie du 11/12/2026 à 21:04:05</span></li>
+              <li class="jlvi"><span class="num">2</span><span class="txt">Profil&nbsp;: G7 keep · préréglage Net</span></li>
+              <li class="jlvi"><span class="num">3</span><span class="txt">Paquet&nbsp;: D:\JLVI\paquets\v1.2.6rc2-i2289-lodkey-3844-4630\Larp\bin\larp.exe</span></li>
+              <li class="jlvi"><span class="num">4</span><span class="txt">Empreinte SHA-256&nbsp;: 9914372c572606bd… (conforme)</span></li>
+              <li class="jlvi"><span class="num">5</span><span class="txt">Variables posées (12)&nbsp;: LARP_DATA_DIR=D:\JLVI\donnees\G7 · LARP_CACHE_DIR=D:\JLVI\cache\G7-9914372c572606bd · LARP_NO_MODS=1 · …</span></li>
+              <li class="jlvi"><span class="num">6</span><span class="txt">Variables héritées effacées (3)&nbsp;: LARP_MODS_DIR, LARP_MFG_UNLOCKER, LARP_LOG</span></li>
+              <li class="jlvi"><span class="num">7</span><span class="txt">Ligne de commande&nbsp;: larp.exe run "‹dossier du jeu›\game_scarlett_master.exe" --execute --console series-s --stream-budget 3977 -- -skipToIIS</span></li>
+              <li class="jlvi"><span class="num">8</span><span class="txt">Dossier de travail&nbsp;: D:\JLVI\travail\G7</span></li>
+              <li class="jlvi"><span class="num">9</span><span class="txt">— fin de l’en-tête JLVI&#8239;; la suite est la sortie de la couche, telle quelle —</span></li>
+              <li><span class="num">10</span><span class="txt"><samp>[21:04:06] larp v1.2.6-rc.2</samp></span></li>
+              <li><span class="num">11</span><span class="txt"><samp>[21:04:09] pipelines: listed=83044 queued=0</samp></span></li>
+              <li class="coupe"><span class="num">…</span><span class="txt">…</span></li>
+              <li><span class="num">18&#8239;203</span><span class="txt"><samp>[21:16:05] times between presents over 149 frames: …</samp></span></li>
+              <li><span class="num">18&#8239;204</span><span class="txt"><samp>[21:16:05] frame times: 149 frames …</samp></span></li>
+              <li class="explication"><span class="num"></span><span class="txt">→ Bloc de 5&nbsp;s&nbsp;: 29,7&nbsp;i/s, 2&#8239;380 objets par image. Bloc gardé pour le bilan.</span></li>
+            </ol>
+          </div>
+          <p class="sous">Relu toutes les 5&nbsp;s au plus pendant la partie. La forme exacte des lignes de la couche est ici illustrative.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================== Plantage ===================== -->
+    <section data-panneau="plantage" aria-label="Plantage">
+      <p class="etiquette-etat">État&nbsp;: fin de journal après un plantage (scénario 0x887A0005 du faux paquet de test)</p>
+      <div class="encadre refus">
+        <span class="titre-encadre"><span class="ic">&#x2716;&#xFE0E;</span> La partie s’est arrêtée&nbsp;: la carte graphique a «&nbsp;décroché&nbsp;» (0x887A0005)</span>
+        <p>Cause fréquente&nbsp;: le tas de shaders NVIDIA est trop petit. La progression faite depuis la dernière sauvegarde du jeu est perdue. La copie des sauvegardes est intacte, et un instantané avait été pris avant la partie.</p>
+        <details open>
+          <summary>Marche à suivre</summary>
+          <p>Ouvre toi-même une console en administrateur, va dans le dossier du paquet, puis lance&nbsp;:</p>
+          <code class="commande">bin\larp.exe nv-profile --mb 2048</code>
+          <p class="sous">JLVI ne lance jamais cette commande pour toi&nbsp;: elle modifie le profil NVIDIA. Ferme ensuite la console administrateur et relance JLVI normalement.</p>
+        </details>
+      </div>
+
+      <div class="console section" aria-label="Fin du journal">
+        <ol>
+          <li class="coupe"><span class="num">…</span><span class="txt">…</span></li>
+          <li><span class="num">2&#8239;911</span><span class="txt"><samp>[15:31:12] frame times: 150 frames …</samp></span></li>
+          <li class="erreur"><span class="num">2&#8239;912</span><span class="txt"><samp>[15:31:14] DXGI_ERROR_DEVICE_REMOVED (0x887A0005)</samp></span></li>
+          <li class="jlvi"><span class="num">2&#8239;913</span><span class="txt">JLVI&nbsp;: fin du processus à 15:31:15, code de sortie 0x887A0005</span></li>
+          <li class="jlvi"><span class="num">2&#8239;914</span><span class="txt">JLVI&nbsp;: fin de crashes.log de la copie&nbsp;: aucune entrée nouvelle</span></li>
+        </ol>
+      </div>
+
+      <section class="section" aria-labelledby="titre-autres-diag">
+        <h2 id="titre-autres-diag">Autres diagnostics de sortie, expliqués de la même façon</h2>
+        <div class="defile">
+          <table>
+            <thead><tr><th scope="col">Code ou signe</th><th scope="col">Ce que JLVI affiche</th></tr></thead>
+            <tbody>
+              <tr><td><code>0xC0000005</code></td><td>Violation d’accès&nbsp;: la couche a lu une adresse interdite. Joins le journal assaini si tu signales le problème.</td></tr>
+              <tr><td>panique Rust</td><td>La couche s’est arrêtée sur une erreur interne. Son message est cité tel quel, puis expliqué si JLVI le connaît.</td></tr>
+              <tr><td>exception C++</td><td>Erreur du code du jeu ou d’une bibliothèque. La fin de crashes.log de la copie est affichée.</td></tr>
+              <tr><td>code 0</td><td>Fermeture normale.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </section>
+
+    <!-- ===================== Actions du lanceur (jlvi.log) ===================== -->
+    <section data-panneau="lanceur" aria-label="Actions du lanceur">
+      <p class="etiquette-etat">État&nbsp;: jlvi.log, actions du lanceur, en ajout seulement</p>
+      <div class="bloc-tete">
+        <div>
+          <h2>Actions du lanceur</h2>
+          <p class="sous"><span class="chemin">D:\JLVI\journaux\jlvi.log</span> — en ajout seulement&nbsp;: copies, refus et leur raison, lancements, codes de sortie.</p>
+        </div>
+        <div class="segment" role="group" aria-label="Filtre">
+          <button type="button" aria-pressed="true">Tout</button>
+          <button type="button" aria-pressed="false">Refus</button>
+          <button type="button" aria-pressed="false">Copies</button>
+          <button type="button" aria-pressed="false">Lancements</button>
+        </div>
+      </div>
+      <div class="defile">
+        <table>
+          <thead><tr><th scope="col">Quand</th><th scope="col">Action</th><th scope="col">Détail</th></tr></thead>
+          <tbody>
+            <tr><td class="nowrap">11/12/2026 21:04:05</td><td class="nowrap">lancement</td><td>G7 keep · empreinte conforme · 10 vérifications conformes, 1 avertissement (batterie) · journal G7-20261211-210405.log</td></tr>
+            <tr><td class="nowrap">11/12/2026 21:04:04</td><td class="nowrap">instantané</td><td>G7 keep → copies-de-securite\G7-20261211-210404 (312 fichiers, 71,4&nbsp;Mo)</td></tr>
+            <tr><td class="nowrap">11/12/2026 16:47:31</td><td class="nowrap">fin de partie</td><td>H6 keep · code 0 · bilan 17,85&nbsp;vraies images/s, marqué «&nbsp;shaders non prêts&nbsp;»</td></tr>
+            <tr><td class="nowrap">11/12/2026 16:40:12</td><td class="nowrap">lancement confirmé</td><td>H6 keep · «&nbsp;Jouer quand même&nbsp;» malgré 9&#8239;870 pipelines sur 50&#8239;000</td></tr>
+            <tr><td class="nowrap">11/12/2026 16:39:58</td><td class="nowrap"><span class="etiq refus"><span class="ic">&#x2716;&#xFE0E;</span>refus</span></td><td>H6 keep · shaders non prêts (9&#8239;870 sur 50&#8239;000)</td></tr>
+            <tr><td class="nowrap">11/12/2026 15:02:10</td><td class="nowrap">copie vérifiée</td><td>D:\JLVI\paquets\v1.2.3\Larp\data → D:\JLVI\donnees\H6 · 312 fichiers, SHA-256 fichier par fichier · source inchangée</td></tr>
+            <tr><td class="nowrap">11/12/2026 15:01:44</td><td class="nowrap">profil créé</td><td>H6 keep · paquet D:\JLVI\paquets\v1.3.1main-i2289-4630\Larp · SHA-256 4b1e07d93a6c58f2… · 3 DLL relevées</td></tr>
+            <tr><td class="nowrap">11/12/2026 14:35:40</td><td class="nowrap">fin de partie</td><td>H4 keep · code 0 · bilan 25,08&nbsp;vraies images/s</td></tr>
+            <tr><td class="nowrap">11/12/2026 09:12:30</td><td class="nowrap"><span class="etiq refus"><span class="ic">&#x2716;&#xFE0E;</span>refus</span></td><td>démarrage en administrateur · rien n’a été fait</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- ===================== Copie assainie ===================== -->
+    <section data-panneau="assaini" aria-label="Copie assainie">
+      <p class="etiquette-etat">État&nbsp;: aperçu d’une copie assainie, pour partager un journal</p>
+      <div class="texte-court">
+        <h2>Copie assainie de G7-20261211-210405.log</h2>
+        <p class="sous">Le nom d’utilisateur, le nom du PC et le dossier du jeu sont remplacés. Le fichier est écrit en local&#8239;; rien n’est envoyé.</p>
+      </div>
+      <div class="console section" aria-label="Aperçu assaini">
+        <ol>
+          <li class="jlvi"><span class="num">3</span><span class="txt">Paquet&nbsp;: D:\JLVI\paquets\v1.2.6rc2-i2289-lodkey-3844-4630\Larp\bin\larp.exe</span></li>
+          <li class="jlvi"><span class="num">7</span><span class="txt">Ligne de commande&nbsp;: larp.exe run "&lt;DOSSIER_DU_JEU&gt;\game_scarlett_master.exe" --execute --console series-s --stream-budget 3977 -- -skipToIIS</span></li>
+          <li class="jlvi"><span class="num">8</span><span class="txt">Poste&nbsp;: &lt;PC&gt; · session de &lt;UTILISATEUR&gt;</span></li>
+          <li class="jlvi"><span class="num">9</span><span class="txt">Dossier temporaire de la couche (journaux NGX)&nbsp;: C:\Users\&lt;UTILISATEUR&gt;\AppData\Local\Temp</span></li>
+        </ol>
+      </div>
+      <dl class="fiche serree section">
+        <dt>Remplacements</dt>
+        <dd>&lt;UTILISATEUR&gt;&nbsp;: 41 fois · &lt;PC&gt;&nbsp;: 2 fois · &lt;DOSSIER_DU_JEU&gt;&nbsp;: 6 fois</dd>
+        <dt>Fichier écrit</dt>
+        <dd><span class="chemin">D:\JLVI\journaux\partage\G7-20261211-210405-assaini.log</span></dd>
+      </dl>
+      <div class="actions">
+        <button type="button" class="btn">Ouvrir le dossier</button>
+        <button type="button" class="btn">Copier dans le presse-papiers</button>
+      </div>
+    </section>
+  </main>
+
+  <footer class="pied-fenetre">
+    <span>Racine&nbsp;: <span class="chemin">D:\JLVI</span></span>
+    <span class="ok">aucun accès réseau</span>
+    <span class="ok">pas en administrateur</span>
+    <span>JLVI 0.1.0 · GPL-3.0</span>
+  </footer>
+</div>
+
+<script>
+/* Bascule entre les états de la maquette. Sans JavaScript, tous les états restent visibles. */
+(function () {
+  document.documentElement.className += ' js';
+  var boutons = document.querySelectorAll('[data-etat]');
+  var panneaux = document.querySelectorAll('[data-panneau]');
+  if (!boutons.length) { return; }
+  function montrer(nom) {
+    for (var i = 0; i < panneaux.length; i++) {
+      panneaux[i].hidden = panneaux[i].getAttribute('data-panneau') !== nom;
+    }
+    for (var j = 0; j < boutons.length; j++) {
+      boutons[j].setAttribute('aria-selected', boutons[j].getAttribute('data-etat') === nom ? 'true' : 'false');
+    }
+  }
+  for (var k = 0; k < boutons.length; k++) {
+    boutons[k].addEventListener('click', function () {
+      var nom = this.getAttribute('data-etat');
+      montrer(nom);
+      try { history.replaceState(null, '', '#' + nom); } catch (e) { /* sans effet en local */ }
+    });
+  }
+  var demande = location.hash.slice(1);
+  var trouve = false;
+  for (var m = 0; m < panneaux.length; m++) {
+    if (panneaux[m].getAttribute('data-panneau') === demande) { trouve = true; }
+  }
+  montrer(trouve ? demande : boutons[0].getAttribute('data-etat'));
+})();
+</script>
+</body>
+</html>

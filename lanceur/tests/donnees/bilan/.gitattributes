@@ -1,0 +1,2 @@
+# Journaux de test gardés octet pour octet (fins de ligne mêlées LF et CRLF, comme les vrais journaux).
+*.log -text

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-examiner-cache-shaders"
+description = "Enables the examiner_cache_shaders command without any pre-configured scope."
+commands.allow = ["examiner_cache_shaders"]
+
+[[permission]]
+identifier = "deny-examiner-cache-shaders"
+description = "Denies the examiner_cache_shaders command without any pre-configured scope."
+commands.deny = ["examiner_cache_shaders"]

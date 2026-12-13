@@ -1,0 +1,39 @@
+{
+  "format": 1,
+  "nom": "VODKA",
+  "libelle": "VODKA (vodka v0.5.5, skuza-oss/vodka 8c65543 ; vodka.exe renommé larp.exe) en Series S",
+  "origine": "demande de l'agent principal du 11/12/2026 ; paquet assemblé le 11/12/2026 (voir BUILD.txt du paquet)",
+  "paquet": {
+    "dossier": "D:\\JLVI\\paquets\\vodka-0.5.5\\Larp",
+    "exe": "bin\\larp.exe",
+    "famille": "vodka",
+    "sha256_debut": "19043e468089703b",
+    "sha256": "19043e468089703b21f64eff8963138685ce194f60ef6ed1f82b6b791fe1e037",
+    "options_connues": ["LARP_ULTRAWIDE", "LARP_RESOLUTION"],
+    "dll_attendues": ["msvcp140.dll"]
+  },
+  "donnees": "D:\\JLVI\\paquets\\play-vodka-data",
+  "source_des_sauvegardes": "D:\\JLVI\\paquets\\play-g7-data",
+  "dossiers_proteges": ["D:\\JLVI\\paquets\\v1.2.3\\Larp\\data"],
+  "cache": "{paquet}\\cache",
+  "dossier_de_travail": "{travail}",
+  "prereglage": "personnalise",
+  "pipelines_minimum": 0,
+  "variables": {
+    "LARP_CACHE_DIR": "{cache}",
+    "LARP_DATA_DIR": "{donnees}",
+    "LARP_DLSS_PATH": "{paquet}\\bin\\dlss",
+    "LARP_FSR_PATH": "{paquet}\\bin\\fsr",
+    "LARP_NO_MODS": "1",
+    "LARP_ULTRAWIDE": "0",
+    "LARP_STREAMLINE_DIR": "{paquet}\\bin\\streamline"
+  },
+  "arguments": ["run", "{jeu}\\game_scarlett_master.exe", "--execute", "--console", "series-s"],
+  "notes": [
+    "Variables demandées : LARP_NO_MODS, LARP_ULTRAWIDE, LARP_STREAMLINE_DIR. Ajoutées : LARP_DATA_DIR et LARP_CACHE_DIR (toujours posées, S6 ; sans elles la couche retombe sur ses dossiers par défaut, partagés avec LarpCity), LARP_DLSS_PATH et LARP_FSR_PATH (comme la mise en chauffe vodka-w1 du banc et l'annexe B).",
+    "Le dossier bin\\streamline n'existe pas dans le paquet au 11/12/2026 : LARP_STREAMLINE_DIR y mène quand même.",
+    "Le cache vodka range ses pipelines dans cache\\pipelines\\blobs, sans clé ni pilote : le comptage du §4.1 (dossier blobs-* le plus récent) n'y trouve rien, d'où pipelines_minimum à 0 en attendant T16.",
+    "Exe de type vodka : ne jamais appeler sa sous-commande nvprofile (écriture du profil NVIDIA) ; le refus de l'administrateur (S2) fait échouer cette écriture.",
+    "Sauvegardes : copie de D:\\JLVI\\paquets\\play-g7-data (MODIF.md du 11/12), elle-même copie des vraies sauvegardes."
+  ]
+}

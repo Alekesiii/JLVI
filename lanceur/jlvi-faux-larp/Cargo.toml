@@ -1,0 +1,28 @@
+[package]
+name = "jlvi-faux-larp"
+description = "Faux exe de la couche pour les tests du lanceur JLVI : rejoue un scénario de lignes"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "jlvi-faux-larp"
+path = "src/main.rs"
+
+# Aucune dépendance : le faux exe n'utilise que la bibliothèque standard.
+# Les tests créent une jonction dans %TEMP% (sans administrateur) pour vérifier le chemin final de « ecrire ».
+[target.'cfg(windows)'.dev-dependencies]
+windows-sys = { workspace = true, features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_Storage_FileSystem",
+    "Win32_System_IO",
+] }
+
+[lints]
+workspace = true

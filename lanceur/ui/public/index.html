@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>JLVI — lanceur</title>
+  <link rel="preload" href="./polices/archivo.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="./polices/atkinson-hyperlegible-next.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="./style.css">
+  <script type="module" src="./main.js"></script>
+</head>
+<body>
+  <div class="fenetre">
+    <aside class="barre-laterale">
+      <p class="marque">
+        <svg class="marque-signe" viewBox="0 0 32 32" aria-hidden="true" focusable="false">
+          <defs>
+            <linearGradient id="marque-soleil" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0" stop-color="#ffc46b"/>
+              <stop offset="1" stop-color="#ff6a4d"/>
+            </linearGradient>
+          </defs>
+          <path d="M6 18a10 10 0 0 1 20 0z" fill="url(#marque-soleil)"/>
+          <path d="M4 22h24M8 26h16" stroke="#3dd9c5" stroke-width="2.25" stroke-linecap="round"/>
+        </svg>
+        <span id="nom" class="marque-nom">JLVI</span>
+      </p>
+      <nav class="onglets" id="onglets"></nav>
+    </aside>
+    <main class="contenu" id="contenu"></main>
+    <footer class="pied-fenetre" id="pied"></footer>
+  </div>
+</body>
+</html>

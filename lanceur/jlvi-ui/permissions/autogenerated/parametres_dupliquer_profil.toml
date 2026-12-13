@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-parametres-dupliquer-profil"
+description = "Enables the parametres_dupliquer_profil command without any pre-configured scope."
+commands.allow = ["parametres_dupliquer_profil"]
+
+[[permission]]
+identifier = "deny-parametres-dupliquer-profil"
+description = "Denies the parametres_dupliquer_profil command without any pre-configured scope."
+commands.deny = ["parametres_dupliquer_profil"]

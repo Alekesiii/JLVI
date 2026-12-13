@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-essayer-profil"
+description = "Enables the essayer_profil command without any pre-configured scope."
+commands.allow = ["essayer_profil"]
+
+[[permission]]
+identifier = "deny-essayer-profil"
+description = "Denies the essayer_profil command without any pre-configured scope."
+commands.deny = ["essayer_profil"]

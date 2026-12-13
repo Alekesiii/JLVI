@@ -1,0 +1,42 @@
+[package]
+name = "jlvi-ui"
+description = "jlvi-lanceur.exe : interface Tauri 2 du lanceur JLVI (fenêtre unique, sans réseau, jamais en administrateur)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# Tâche T30 du cahier des charges (par. 3, 5.2 et 6.2). Les pages viennent de ..\ui\dist (pnpm), embarquées à la
+# compilation : construire ui\ avant ce paquet (voir README.md). Debug seulement, jamais d'installateur.
+
+[[bin]]
+name = "jlvi-lanceur"
+path = "src/main.rs"
+
+[dependencies]
+jlvi-core.workspace = true
+# Le déroulé d'un essai et d'une partie (gardes, copie, lancement, surveillance, bilan) est celui de
+# jlvi-launcher.exe : pages Jouer et Profils (src\commandes_jouer.rs).
+jlvi-cli = { path = "../jlvi-cli" }
+serde.workspace = true
+tauri.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { workspace = true, features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_System_Threading",
+    # ShellExecuteW (verbe « open ») : page des versions ouverte dans le navigateur, sans requête de JLVI.
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[dev-dependencies]
+serde_json.workspace = true
+
+[build-dependencies]
+tauri-build.workspace = true
+
+[lints]
+workspace = true

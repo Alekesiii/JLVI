@@ -1,0 +1,131 @@
+{
+  "format": 1,
+  "description": "Référence figée du contrôle 3 de outils\\tester-profils.ps1 : valeurs lues le 11/12/2026 dans jouer-g7-keep.ps1 et jouer-fpl-leger.ps1 (scripts de l'utilisateur, hors dépôt, réglages par défaut), racines réelles remplacées par celles des exemples. Écrite par tester-profils.ps1 -EcrireReference ; ne pas modifier à la main.",
+  "dossier_du_jeu": "C:\\Jeux\\GTA6",
+  "jouer-g7-keep": {
+    "choix": ["G7", "H2", "H4", "H6"],
+    "vraies_sauvegardes": "D:\\JLVI\\paquets\\v1.2.3\\Larp\\data",
+    "pipelines_minimum": "50000",
+    "fiches": [
+      {
+        "cle": "G7",
+        "paquet": "D:\\JLVI\\paquets\\v1.2.6rc2-i2289-lodkey-3844-4630\\Larp",
+        "exe": "D:\\JLVI\\paquets\\v1.2.6rc2-i2289-lodkey-3844-4630\\Larp\\bin\\larp.exe",
+        "sha256_debut": "9914372c572606bd",
+        "donnees": "D:\\JLVI\\paquets\\play-g7-data",
+        "libelle": "G7 + keep (larp v1.2.6-rc.2 + correctif Intel + maintien de la distance des objets + #4630)",
+        "prefixe_journal": "jouer-g7-keep",
+        "dossier_de_travail": "D:\\JLVI\\paquets\\v1.2.6rc2-i2289-lodkey-3844-4630\\Larp",
+        "variables": [
+          { "nom": "LARP_CACHE_DIR", "valeur": "D:\\JLVI\\paquets\\v1.2.6rc2-i2289-lodkey-3844-4630\\Larp\\cache" },
+          { "nom": "LARP_DATA_DIR", "valeur": "D:\\JLVI\\paquets\\play-g7-data" },
+          { "nom": "LARP_FRAME_RATE", "valeur": "30" },
+          { "nom": "LARP_DLSS_PATH", "valeur": "D:\\JLVI\\paquets\\v1.2.6rc2-i2289-lodkey-3844-4630\\Larp\\bin\\dlss" },
+          { "nom": "LARP_FSR_PATH", "valeur": "D:\\JLVI\\paquets\\v1.2.6rc2-i2289-lodkey-3844-4630\\Larp\\bin\\fsr" },
+          { "nom": "LARP_DS_TRIGGERS", "valeur": "1" },
+          { "nom": "LARP_PROMPTS", "valeur": "auto" },
+          { "nom": "LARP_TRAINER", "valeur": "1" },
+          { "nom": "LARP_PRIORITY_BOOST", "valeur": "keep" }
+        ],
+        "arguments": ["run", "{jeu}\\game_scarlett_master.exe", "--execute", "--console", "series-s", "--stream-budget", "3977", "--", "-skipToIIS"]
+      },
+      {
+        "cle": "H2",
+        "paquet": "D:\\JLVI\\paquets\\v1.3.1rc3-i2289-lodkey-4630\\Larp",
+        "exe": "D:\\JLVI\\paquets\\v1.3.1rc3-i2289-lodkey-4630\\Larp\\bin\\larp.exe",
+        "sha256_debut": "205ff7bf389d09f2",
+        "donnees": "D:\\JLVI\\paquets\\play-h2-data",
+        "libelle": "H2 + keep (larp v1.3.1-rc.3 + correctif Intel + maintien de la distance des objets + #4630)",
+        "prefixe_journal": "jouer-h2-keep",
+        "dossier_de_travail": "D:\\JLVI\\paquets\\v1.3.1rc3-i2289-lodkey-4630\\Larp",
+        "variables": [
+          { "nom": "LARP_CACHE_DIR", "valeur": "D:\\JLVI\\paquets\\v1.3.1rc3-i2289-lodkey-4630\\Larp\\cache" },
+          { "nom": "LARP_DATA_DIR", "valeur": "D:\\JLVI\\paquets\\play-h2-data" },
+          { "nom": "LARP_FRAME_RATE", "valeur": "30" },
+          { "nom": "LARP_DLSS_PATH", "valeur": "D:\\JLVI\\paquets\\v1.3.1rc3-i2289-lodkey-4630\\Larp\\bin\\dlss" },
+          { "nom": "LARP_FSR_PATH", "valeur": "D:\\JLVI\\paquets\\v1.3.1rc3-i2289-lodkey-4630\\Larp\\bin\\fsr" },
+          { "nom": "LARP_DS_TRIGGERS", "valeur": "1" },
+          { "nom": "LARP_PROMPTS", "valeur": "auto" },
+          { "nom": "LARP_TRAINER", "valeur": "1" },
+          { "nom": "LARP_PRIORITY_BOOST", "valeur": "keep" }
+        ],
+        "arguments": ["run", "{jeu}\\game_scarlett_master.exe", "--execute", "--console", "series-s", "--stream-budget", "3977", "--", "-skipToIIS"]
+      },
+      {
+        "cle": "H4",
+        "paquet": "D:\\JLVI\\paquets\\v1.3.1rc4-i2289-4630\\Larp",
+        "exe": "D:\\JLVI\\paquets\\v1.3.1rc4-i2289-4630\\Larp\\bin\\larp.exe",
+        "sha256_debut": "774b46075f97f818",
+        "donnees": "D:\\JLVI\\paquets\\play-h4-data",
+        "libelle": "H4 + keep (larp v1.3.1-rc.4 + correctif Intel + #4630 ; maintien de la distance des objets officiel)",
+        "prefixe_journal": "jouer-h4-keep",
+        "dossier_de_travail": "D:\\JLVI\\paquets\\v1.3.1rc4-i2289-4630\\Larp",
+        "variables": [
+          { "nom": "LARP_CACHE_DIR", "valeur": "D:\\JLVI\\paquets\\v1.3.1rc4-i2289-4630\\Larp\\cache" },
+          { "nom": "LARP_DATA_DIR", "valeur": "D:\\JLVI\\paquets\\play-h4-data" },
+          { "nom": "LARP_FRAME_RATE", "valeur": "30" },
+          { "nom": "LARP_DLSS_PATH", "valeur": "D:\\JLVI\\paquets\\v1.3.1rc4-i2289-4630\\Larp\\bin\\dlss" },
+          { "nom": "LARP_FSR_PATH", "valeur": "D:\\JLVI\\paquets\\v1.3.1rc4-i2289-4630\\Larp\\bin\\fsr" },
+          { "nom": "LARP_DS_TRIGGERS", "valeur": "1" },
+          { "nom": "LARP_PROMPTS", "valeur": "auto" },
+          { "nom": "LARP_TRAINER", "valeur": "1" },
+          { "nom": "LARP_PRIORITY_BOOST", "valeur": "keep" }
+        ],
+        "arguments": ["run", "{jeu}\\game_scarlett_master.exe", "--execute", "--console", "series-s", "--stream-budget", "3977", "--", "-skipToIIS"]
+      },
+      {
+        "cle": "H6",
+        "paquet": "D:\\JLVI\\paquets\\v1.3.1main-i2289-4630\\Larp",
+        "exe": "D:\\JLVI\\paquets\\v1.3.1main-i2289-4630\\Larp\\bin\\larp.exe",
+        "sha256_debut": "45fd14abb162a73f",
+        "donnees": "D:\\JLVI\\paquets\\play-h6-data",
+        "libelle": "H6 + keep (larp main du 11/12 + correctif Intel + #4630 ; gains processeur de la branche principale)",
+        "prefixe_journal": "jouer-h6-keep",
+        "dossier_de_travail": "D:\\JLVI\\paquets\\v1.3.1main-i2289-4630\\Larp",
+        "variables": [
+          { "nom": "LARP_CACHE_DIR", "valeur": "D:\\JLVI\\paquets\\v1.3.1main-i2289-4630\\Larp\\cache" },
+          { "nom": "LARP_DATA_DIR", "valeur": "D:\\JLVI\\paquets\\play-h6-data" },
+          { "nom": "LARP_FRAME_RATE", "valeur": "30" },
+          { "nom": "LARP_DLSS_PATH", "valeur": "D:\\JLVI\\paquets\\v1.3.1main-i2289-4630\\Larp\\bin\\dlss" },
+          { "nom": "LARP_FSR_PATH", "valeur": "D:\\JLVI\\paquets\\v1.3.1main-i2289-4630\\Larp\\bin\\fsr" },
+          { "nom": "LARP_DS_TRIGGERS", "valeur": "1" },
+          { "nom": "LARP_PROMPTS", "valeur": "auto" },
+          { "nom": "LARP_TRAINER", "valeur": "1" },
+          { "nom": "LARP_PRIORITY_BOOST", "valeur": "keep" }
+        ],
+        "arguments": ["run", "{jeu}\\game_scarlett_master.exe", "--execute", "--console", "series-s", "--stream-budget", "3977", "--", "-skipToIIS"]
+      }
+    ]
+  },
+  "jouer-fpl-leger": {
+    "paquet": "C:\\Jeux\\GTA6",
+    "exe": "C:\\Jeux\\GTA6\\bin\\larp-111-nvidia-memfix.exe",
+    "variables": [
+      { "nom": "LARP_CACHE_DIR", "valeur": "C:\\Jeux\\GTA6\\cache-nvidia" },
+      { "nom": "LARP_DATA_DIR", "valeur": "C:\\Jeux\\GTA6\\data" },
+      { "nom": "LARP_FRAME_RATE", "valeur": "30" },
+      { "nom": "LARP_CARD_TARGET_MB", "valeur": "6800" },
+      { "nom": "LARP_DLSS_PATH", "valeur": "C:\\Jeux\\GTA6\\bin\\dlss" },
+      { "nom": "LARP_FSR_PATH", "valeur": "C:\\Jeux\\GTA6\\bin\\fsr" },
+      { "nom": "LARP_RESOLUTION", "valeur": "1920x1080" },
+      { "nom": "LARP_DISPLAY_MODE", "valeur": "borderless" },
+      { "nom": "LARP_MATCH_MONITOR", "valeur": "0" },
+      { "nom": "LARP_PIPELINE_WAIT_MS", "valeur": "8" },
+      { "nom": "LARP_COPY_SLAB", "valeur": "1" },
+      { "nom": "LARP_OPT_ASYNC_WORLD_PSOS", "valeur": "1" },
+      { "nom": "LARP_UPSCALER", "valeur": "dlss" },
+      { "nom": "LARP_UPSCALER_SCALE", "valeur": "0.5" },
+      { "nom": "LARP_FRAME_GENERATION", "valeur": "2x" },
+      { "nom": "LARP_FRAME_GENERATOR", "valeur": "dlss" },
+      { "nom": "LARP_REFLEX", "valeur": "on" },
+      { "nom": "LARP_TEXTURE_DETAIL", "valeur": "1 level down" },
+      { "nom": "LARP_PIPELINE_RAM_FIX", "valeur": "1" },
+      { "nom": "LARP_ISOLATED_COMPUTE_COMPILE", "valeur": "0" },
+      { "nom": "LARP_PIPELINE_RESIDENT_MAX", "valeur": "1024" },
+      { "nom": "LARP_DS_TRIGGERS", "valeur": "1" },
+      { "nom": "LARP_PROMPTS", "valeur": "auto" },
+      { "nom": "LARP_TRAINER", "valeur": "1" }
+    ],
+    "arguments": ["run", "{jeu}\\game_scarlett_master.exe", "--execute", "--console", "series-s", "--", "-skipToIIS"]
+  }
+}

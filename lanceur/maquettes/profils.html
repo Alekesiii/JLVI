@@ -1,0 +1,297 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>JLVI – Profils (maquette)</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header class="maquette" aria-label="Commandes de la maquette">
+  <a href="index.html">Sommaire des maquettes</a>
+  <span>Écran 2 sur 7&nbsp;: Profils et sauvegardes. Maquette statique, données d’exemple.</span>
+  <div class="maquette-etats" role="tablist" aria-label="États de l’écran">
+    <span>États&nbsp;:</span>
+    <button type="button" role="tab" data-etat="fiche">Fiche d’un profil</button>
+    <button type="button" role="tab" data-etat="nouveau">Nouveau profil&nbsp;: copie des sauvegardes</button>
+    <button type="button" role="tab" data-etat="refuse">Dossier refusé</button>
+  </div>
+</header>
+
+<div class="fenetre">
+  <div class="barre-titre">
+    <div class="nom">JLVI<span>lanceur</span></div>
+    <div class="commandes-fenetre" aria-hidden="true"><span>&#x2013;</span><span>&#x25A1;</span><span>&#x2715;</span></div>
+  </div>
+  <nav class="onglets" aria-label="Écrans du lanceur">
+    <a href="jouer.html">Jouer</a>
+    <a href="profils.html" aria-current="page">Profils</a>
+    <a href="shaders.html">Shaders</a>
+    <a href="bilans.html">Bilans</a>
+    <a href="journal.html">Journal</a>
+    <a href="diagnostic.html">Diagnostic</a>
+    <a href="a-propos.html">À propos</a>
+  </nav>
+
+  <main class="contenu">
+    <h1 class="cache-visuel">Profils</h1>
+
+    <!-- ===================== État : fiche d'un profil ===================== -->
+    <section data-panneau="fiche" aria-label="Fiche d’un profil">
+      <p class="etiquette-etat">État&nbsp;: fiche du profil G7 keep</p>
+      <div class="deux-volets">
+        <div>
+          <ul class="liste-profils" aria-label="Profils enregistrés">
+            <li><button type="button" class="profil-item" aria-current="true"><span class="nom-profil">G7 keep</span><span class="sous">larp v1.2.6-rc.2 + 3 correctifs</span><span class="etiq ok"><span class="ic">&#x2714;&#xFE0E;</span>prêt</span></button></li>
+            <li><button type="button" class="profil-item"><span class="nom-profil">H6 keep</span><span class="sous">larp main du 11/12 + 2 correctifs</span><span class="etiq refus"><span class="ic">&#x2716;&#xFE0E;</span>shaders non prêts</span></button></li>
+            <li><button type="button" class="profil-item"><span class="nom-profil">H4 keep</span><span class="sous">larp v1.3.1-rc.4 + nos correctifs</span><span class="etiq ok"><span class="ic">&#x2714;&#xFE0E;</span>prêt</span></button></li>
+            <li><button type="button" class="profil-item"><span class="nom-profil">VODKA</span><span class="sous">couche de base vodka v0.5.5</span><span class="etiq refus"><span class="ic">&#x2716;&#xFE0E;</span>DLL inconnue</span></button></li>
+          </ul>
+          <div class="actions">
+            <button type="button" class="btn">Nouveau profil…</button>
+          </div>
+        </div>
+
+        <div>
+          <h2>G7 keep</h2>
+          <p class="sous texte-court">G7 + keep (larp v1.2.6-rc.2 + correctif Intel + maintien de la distance des objets + #4630)</p>
+
+          <section class="section" aria-labelledby="titre-paquet">
+            <h2 id="titre-paquet">Paquet <span class="compte">ouvert en lecture seule</span></h2>
+            <dl class="fiche">
+              <dt>Dossier</dt>
+              <dd><span class="chemin">D:\JLVI\paquets\v1.2.6rc2-i2289-lodkey-3844-4630\Larp</span></dd>
+              <dt>Exe</dt>
+              <dd><span class="chemin">bin\larp.exe</span> · famille larp</dd>
+              <dt>SHA-256</dt>
+              <dd>
+                <div class="ligne"><span class="empreinte">9914372c572606bd…</span><span class="etiq ok"><span class="ic">&#x2714;&#xFE0E;</span>conforme</span><button type="button" class="btn">Copier l’empreinte complète</button></div>
+                <p class="sous">Relevée à l’enregistrement le 10/12/2026, comparée avant chaque partie. Refus si elle diffère.</p>
+              </dd>
+              <dt>Provenance</dt>
+              <dd>BUILD.txt&nbsp;: larp v1.2.6-rc.2<br>BUILD-LOCAL.txt&nbsp;: correctif Intel (2289), maintien de la distance des objets, 3844, 4630</dd>
+              <dt>Options connues</dt>
+              <dd><code>LARP_PRIORITY_BOOST</code> <code>LARP_UPSCALER_SCALE</code></dd>
+              <dt>DLL attendues</dt>
+              <dd><span class="chemin">msvcp140.dll</span>, <span class="chemin">vcruntime140.dll</span>, <span class="chemin">vcruntime140_1.dll</span><p class="sous">Toute autre DLL à côté de l’exe bloque le lancement.</p></dd>
+            </dl>
+          </section>
+
+          <section class="section" aria-labelledby="titre-sauvegardes">
+            <h2 id="titre-sauvegardes">Sauvegardes <span class="compte">le jeu ne voit que la copie</span></h2>
+            <dl class="fiche">
+              <dt>Copie jouée</dt>
+              <dd>
+                <div class="ligne"><span class="chemin">D:\JLVI\donnees\G7</span><span class="etiq ok"><span class="ic">&#x2714;&#xFE0E;</span>une copie</span></div>
+                <p class="sous">Copie vérifiée le 10/12/2026 à 21:12&nbsp;: 312 fichiers, 71,4&nbsp;Mo, SHA-256 fichier par fichier. Famille larp v1.2.</p>
+              </dd>
+              <dt>Source</dt>
+              <dd>
+                <div class="ligne"><span class="chemin">D:\JLVI\paquets\v1.2.3\Larp\data</span><span class="etiq info">protégée</span></div>
+                <p class="sous">Jamais donnée au jeu. Inchangée&nbsp;: son empreinte était la même avant et après la copie.</p>
+              </dd>
+              <dt>Préréglage</dt>
+              <dd>
+                <div class="ligne"><span>Net, appliqué à la copie le 11/12/2026</span><span class="etiq avert"><span class="ic">&#x26A0;&#xFE0E;</span>modifié en jeu (F10)</span><button type="button" class="btn">Réappliquer</button></div>
+                <p class="sous">La copie s’écarte du préréglage sur une clé&nbsp;: <code>grass_lod</code> vaut <code>0.5</code> au lieu de <code>0.25</code>. Seules les clés déjà présentes sont réécrites.</p>
+              </dd>
+            </dl>
+          </section>
+
+          <section class="section" aria-labelledby="titre-lancement">
+            <h2 id="titre-lancement">Cache et lancement</h2>
+            <dl class="fiche serree">
+              <dt>Jeu</dt>
+              <dd><span class="chemin">‹dossier du jeu›</span> <span class="discret">lu dans game-dir.txt du paquet, rien n’y est écrit</span></dd>
+              <dt>Cache</dt>
+              <dd><span class="chemin">D:\JLVI\cache\G7-9914372c572606bd</span> (2,1&nbsp;Go)</dd>
+              <dt>Console</dt>
+              <dd>series-s · 30&nbsp;i/s · budget de flux 3&#8239;977&nbsp;Mo · intro passée</dd>
+              <dt>Variables du profil</dt>
+              <dd><code>LARP_PRIORITY_BOOST=keep</code></dd>
+              <dt>Seuil des shaders</dt>
+              <dd>50&#8239;000 pipelines</dd>
+            </dl>
+            <div class="actions">
+              <button type="button" class="btn">Modifier…</button>
+              <button type="button" class="btn">Dupliquer</button>
+              <button type="button" class="btn">Réenregistrer le paquet…</button>
+            </div>
+          </section>
+
+          <section class="section" aria-labelledby="titre-instantanes">
+            <h2 id="titre-instantanes">Instantanés de la copie <span class="compte">les 20 derniers sont gardés</span></h2>
+            <div class="defile">
+              <table>
+                <thead>
+                  <tr><th scope="col">Instantané</th><th scope="col">Pris</th><th scope="col" class="n">Taille</th><th scope="col"><span class="cache-visuel">Action</span></th></tr>
+                </thead>
+                <tbody>
+                  <tr><td><span class="chemin">G7-20261211-210404</span></td><td>avant la partie du 11/12/2026 21:04</td><td class="n">71,4&nbsp;Mo</td><td><button type="button" class="btn">Restaurer…</button></td></tr>
+                  <tr><td><span class="chemin">G7-20261211-110458</span></td><td>avant la partie du 11/12/2026 11:05</td><td class="n">71,4&nbsp;Mo</td><td><button type="button" class="btn">Restaurer…</button></td></tr>
+                  <tr><td><span class="chemin">G7-20261210-183012</span></td><td>avant la partie du 10/12/2026 18:30</td><td class="n">71,3&nbsp;Mo</td><td><button type="button" class="btn">Restaurer…</button></td></tr>
+                  <tr><td><span class="chemin">G7-20261210-125055</span></td><td>avant la partie du 10/12/2026 12:51</td><td class="n">71,3&nbsp;Mo</td><td><button type="button" class="btn">Restaurer…</button></td></tr>
+                </tbody>
+              </table>
+            </div>
+            <p class="sous">Dans <span class="chemin">D:\JLVI\copies-de-securite</span>, avec le marqueur .jlvi-copie. Une restauration prend d’abord un instantané de l’état présent. Seule la copie est restaurée, jamais les vraies sauvegardes.</p>
+          </section>
+        </div>
+      </div>
+
+      <section class="bloc" aria-labelledby="titre-proteges">
+        <div class="bloc-tete">
+          <h2 id="titre-proteges">Dossiers protégés</h2>
+          <button type="button" class="btn">Ajouter un dossier protégé…</button>
+        </div>
+        <div class="grille-2">
+          <div>
+            <ul class="puces">
+              <li><span class="chemin">D:\JLVI\paquets\v1.2.3\Larp\data</span> — source de G7 keep, H4 keep et H6 keep, ajoutée automatiquement</li>
+              <li><span class="chemin">D:\JLVI\paquets\play-g7-data</span> — ajouté par toi le 11/12/2026</li>
+            </ul>
+            <p class="sous">Un dossier de données est refusé s’il est égal à un dossier protégé, s’il est dedans, ou s’il le contient. La comparaison se fait sur le chemin final&nbsp;: jonctions, liens et casse compris.</p>
+          </div>
+          <div class="encadre">
+            <span class="titre-encadre">Toujours refusés comme dossier de données</span>
+            <ul class="puces">
+              <li>sous le dossier du jeu, ou sous le dossier d’un paquet&#8239;;</li>
+              <li><span class="chemin">%LOCALAPPDATA%\larp</span>, <span class="chemin">%LOCALAPPDATA%\victory</span>, <span class="chemin">%APPDATA%\app.skuza.vodka</span>, <span class="chemin">F:\UserData</span>&#8239;;</li>
+              <li>un dossier vide ou absent&nbsp;: la couche retomberait sur un dossier partagé.</li>
+            </ul>
+          </div>
+        </div>
+      </section>
+    </section>
+
+    <!-- ===================== État : nouveau profil, copie des sauvegardes ===================== -->
+    <section data-panneau="nouveau" aria-label="Nouveau profil">
+      <p class="etiquette-etat">État&nbsp;: création du profil H6 keep, copie vérifiée en cours</p>
+      <h2>Nouveau profil&nbsp;: H6 keep</h2>
+      <p class="sous texte-court">Les sauvegardes sont copiées, jamais déplacées. La source n’est pas modifiée, et elle devient un dossier protégé.</p>
+
+      <ol class="etapes section">
+        <li class="faite">
+          <div>
+            <h3>Paquet</h3>
+            <p><span class="chemin">D:\JLVI\paquets\v1.3.1main-i2289-4630\Larp</span> · famille larp</p>
+            <p class="sous">Empreinte relevée&nbsp;: SHA-256 <span class="empreinte">4b1e07d93a6c58f2…</span> · 3 DLL relevées à côté de l’exe · BUILD.txt&nbsp;: larp main du 11/12/2026</p>
+          </div>
+        </li>
+        <li class="faite">
+          <div>
+            <h3>Source des sauvegardes</h3>
+            <div class="ligne"><span class="chemin">D:\JLVI\paquets\v1.2.3\Larp\data</span><span class="etiq info">lue seulement, puis protégée</span></div>
+            <p class="sous">Empreinte de l’arborescence relevée avant la copie&nbsp;: 312 fichiers, 71,4&nbsp;Mo.</p>
+          </div>
+        </li>
+        <li class="encours">
+          <div>
+            <h3>Copie vérifiée</h3>
+            <p>Copie dans <span class="chemin">D:\JLVI\donnees\H6.partiel</span></p>
+            <div class="ligne" style="margin-top: 0.6rem">
+              <div class="progression" style="flex: 1 1 18rem" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="69" aria-label="Avancement de la copie"><span style="width: 69%"></span></div>
+              <span class="n">69&#8239;%</span>
+            </div>
+            <p class="sous">214 fichiers sur 312 · 48,9&nbsp;Mo sur 71,4&nbsp;Mo · reste environ 20&nbsp;s</p>
+            <p class="sous">Ensuite&nbsp;: vérification du nombre de fichiers, des tailles et du SHA-256 de chaque fichier, puis renommage en <span class="chemin">D:\JLVI\donnees\H6</span>. Si la copie est interrompue, le dossier .partiel reste à part&nbsp;: aucun profil à moitié fait.</p>
+            <div class="actions"><button type="button" class="btn">Arrêter la copie</button></div>
+          </div>
+        </li>
+        <li>
+          <div>
+            <h3>Contrôle de la source</h3>
+            <p class="sous">L’empreinte de la source est relevée à nouveau&nbsp;: elle doit être identique à celle d’avant la copie.</p>
+          </div>
+        </li>
+        <li>
+          <div>
+            <h3>Réglages du profil</h3>
+            <p class="sous">Préréglage d’image, seuil des shaders, variables avancées (seulement les options que le paquet déclare connues).</p>
+          </div>
+        </li>
+      </ol>
+    </section>
+
+    <!-- ===================== État : dossier refusé ===================== -->
+    <section data-panneau="refuse" aria-label="Dossier refusé">
+      <p class="etiquette-etat">État&nbsp;: choix d’un dossier de données qui mène aux vraies sauvegardes</p>
+      <div class="refus-plein" style="margin-top: 0" role="alert">
+        <h2><span class="ic">&#x2716;&#xFE0E;</span> Ce dossier ne peut pas servir de données.</h2>
+        <dl class="fiche serree">
+          <dt>Dossier choisi</dt>
+          <dd><span class="chemin">D:\JLVI\donnees\essai</span></dd>
+          <dt>Chemin final</dt>
+          <dd><span class="chemin">D:\JLVI\paquets\v1.2.3\Larp\data</span> (par une jonction)</dd>
+          <dt>Raison</dt>
+          <dd>C’est un dossier protégé&nbsp;: il contient de vraies sauvegardes. Le jeu ne doit jamais y écrire.</dd>
+        </dl>
+        <p class="sous">Choisis un dossier vide sous <span class="chemin">D:\JLVI\donnees</span>, ou laisse JLVI créer la copie depuis «&nbsp;Nouveau profil…&nbsp;».</p>
+        <div class="actions">
+          <button type="button" class="btn">Choisir un autre dossier…</button>
+          <button type="button" class="btn">Annuler</button>
+        </div>
+      </div>
+
+      <section class="section" aria-labelledby="titre-regles">
+        <h2 id="titre-regles">Détail des contrôles faits sur ce dossier</h2>
+        <div class="defile">
+          <table>
+            <thead>
+              <tr><th scope="col">Contrôle (sur le chemin final)</th><th scope="col">Résultat</th></tr>
+            </thead>
+            <tbody>
+              <tr><td>égal à un dossier protégé</td><td><span class="etiq refus"><span class="ic">&#x2716;&#xFE0E;</span>oui&nbsp;: D:\JLVI\paquets\v1.2.3\Larp\data</span></td></tr>
+              <tr><td>à l’intérieur d’un dossier protégé</td><td><span class="etiq ok"><span class="ic">&#x2714;&#xFE0E;</span>non</span></td></tr>
+              <tr><td>contient un dossier protégé</td><td><span class="etiq ok"><span class="ic">&#x2714;&#xFE0E;</span>non</span></td></tr>
+              <tr><td>sous le dossier du jeu ou d’un paquet</td><td><span class="etiq refus"><span class="ic">&#x2716;&#xFE0E;</span>oui&nbsp;: sous le paquet v1.2.3</span></td></tr>
+              <tr><td>dossier partagé par d’autres couches</td><td><span class="etiq ok"><span class="ic">&#x2714;&#xFE0E;</span>non</span></td></tr>
+              <tr><td>dossier vide ou absent</td><td><span class="etiq ok"><span class="ic">&#x2714;&#xFE0E;</span>non</span></td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </section>
+  </main>
+
+  <footer class="pied-fenetre">
+    <span>Racine&nbsp;: <span class="chemin">D:\JLVI</span></span>
+    <span class="ok">aucun accès réseau</span>
+    <span class="ok">pas en administrateur</span>
+    <span>JLVI 0.1.0 · GPL-3.0</span>
+  </footer>
+</div>
+
+<script>
+/* Bascule entre les états de la maquette. Sans JavaScript, tous les états restent visibles. */
+(function () {
+  document.documentElement.className += ' js';
+  var boutons = document.querySelectorAll('[data-etat]');
+  var panneaux = document.querySelectorAll('[data-panneau]');
+  if (!boutons.length) { return; }
+  function montrer(nom) {
+    for (var i = 0; i < panneaux.length; i++) {
+      panneaux[i].hidden = panneaux[i].getAttribute('data-panneau') !== nom;
+    }
+    for (var j = 0; j < boutons.length; j++) {
+      boutons[j].setAttribute('aria-selected', boutons[j].getAttribute('data-etat') === nom ? 'true' : 'false');
+    }
+  }
+  for (var k = 0; k < boutons.length; k++) {
+    boutons[k].addEventListener('click', function () {
+      var nom = this.getAttribute('data-etat');
+      montrer(nom);
+      try { history.replaceState(null, '', '#' + nom); } catch (e) { /* sans effet en local */ }
+    });
+  }
+  var demande = location.hash.slice(1);
+  var trouve = false;
+  for (var m = 0; m < panneaux.length; m++) {
+    if (panneaux[m].getAttribute('data-panneau') === demande) { trouve = true; }
+  }
+  montrer(trouve ? demande : boutons[0].getAttribute('data-etat'));
+})();
+</script>
+</body>
+</html>

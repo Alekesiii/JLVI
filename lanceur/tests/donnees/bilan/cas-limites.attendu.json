@@ -1,0 +1,34 @@
+{
+  "journal": "cas-limites.log",
+  "description": "Cas limites pour un portage exact : arrondis au pair le plus proche (42,5 s -> 42 ; 12,5 % -> 12 ; médiane 24,25 -> 24,2 ; plus lent 12,25 -> 12,2 ; chute 24,5 s -> 24 ; pire image 120,5 ms -> 120 ; 650,5 objets -> 650), seuils exacts (500 objets pour entrer, 300 pour un bloc de jeu), horodatages sans fraction, une ligne de rythme juste avant le début de la mesure, deux lignes de rythme à la même heure (la seconde donne les images et la pire image du bloc), une ligne d'images/s 1,0 s pile après la fin d'un bloc, une fenêtre écrite dans la même seconde que la fin de la mesure (gardée) et une ligne de rendu de génération d'images qui ne compte pas. Fins de ligne CRLF partout.",
+  "code_sortie": 0,
+  "sortie": [
+    "Bilan de la partie (cas-limites.log), mesure comme au banc :",
+    "  temps mesure dans le monde : 0 min 42 s (a partir de 30 s apres l'entree dans le monde)",
+    "  vraies images par seconde : 20.99 (blocs de 5 s : mediane 24.2, le plus lent 12.2)",
+    "  tenue des 30 fps : 12 % des blocs (1 sur 8), plus longue chute 24 s",
+    "  saccades : 1 bloc de 5 s sur 8 avec une image de 100 ms ou plus ; pire image 120 ms",
+    "  objets dessines par image : 650 en moyenne",
+    "  affichage : fenetre de jeu 1600x900 ; aucune bascule Alt+Entree ; rendu DLSS 960x544",
+    "  1 bloc de menu ou de pause ecarte (moins de 300 objets par image)"
+  ],
+  "resultat": {
+    "world_entered_utc": "2026-12-01T21:21:00",
+    "measured_s": 42,
+    "real_fps": 20.99,
+    "block_median": 24.2,
+    "block_slowest": 12.2,
+    "hold30_pct": 12,
+    "held": 1,
+    "blocks": 8,
+    "longest_drop_s": 24,
+    "blocks_with_100ms": 1,
+    "worst_frame_ms": 120,
+    "draws_mean": 650,
+    "menu_blocks": 1,
+    "window": "1600x900",
+    "alt_enter": 0,
+    "render": "960x544",
+    "window_from": "frame generation"
+  }
+}

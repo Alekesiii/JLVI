@@ -1,0 +1,273 @@
+{
+  "format": 1,
+  "source": "Tableau de larp « Recommended settings for your PC » (docs/recommended-settings.md, relevés des joueurs du forum settings-by-spec) et son guide d'installation (docs/setup-and-quickstart.md : console selon la mémoire vidéo, budget de flux), lus le 11/12/2026 ; réglages de vodka et de JLVI (XeSS, LARP_CORES_BG, LARP_TEXTURE_DETAIL).",
+  "lisez_moi": [
+    "Règles de la configuration recommandée de JLVI (jalon 214), lues par jlvi-core/src/recommandation.rs et intégrées au binaire à la compilation.",
+    "Une décision essaie ses cas dans l'ordre et garde le premier dont toutes les conditions de « si » valent. Son dernier cas n'a pas de condition : il vaut toujours, et c'est le plus prudent.",
+    "Une condition sur une valeur inconnue (carte, écran ou cœurs non lus) ne vaut pas, ni en vrai ni en faux : le cas prudent s'applique alors.",
+    "Un cas peut poser des « reglages » (variable LARP_… ou option --…, et sa valeur, dans l'ordre) et un « prereglage » de l'annexe A. Sa « raison » est la clé de son texte français dans textes/fr.json.",
+    "Les avertissements et les notes s'affichent tous, chacun quand ses conditions valent.",
+    "La carte graphique est choisie avant les règles : la carte dédiée qui a le plus de mémoire vidéo, sinon la carte du processeur. Les conditions sur la carte portent sur elle.",
+    "Conditions : fabricants (nvidia, amd, intel, autre) ; gammes (rtx20, rtx30, rtx40, rtx50, gtx, nvidia_autre, rx5000, rx6000, rx7000, rx9000, radeon_ancienne, radeon_integree, arc_a, arc_b, intel_integree, intel_autre, autre) ; integree ; aucune_carte ; carte_windows_differente (Windows donne une autre carte aux jeux) ; vram_mo_min, vram_mo_sous (mémoire dédiée de la carte choisie, en Mo) ; ram_mo_min, ram_mo_sous ; processeurs_min, processeurs_sous (processeurs logiques) ; processeurs_e_min (processeurs logiques des cœurs E) ; coeurs_e_min ; coeurs_connus ; avx2 ; sse4a ; frequence_connue ; frequence_hz_min, frequence_hz_sous ; frequence_multiple_de (à 1 Hz près) ; hauteur_ecran_min (écran principal) ; place_libre_mo_sous (disque de la racine de JLVI) ; jeu_trouve ; reglages (réglages déjà décidés, valeurs égales) ; sans_reglage (réglage pas décidé).",
+    "« _min » veut dire « au moins », « _sous » veut dire « strictement moins ». Les seuils de mémoire visent un peu sous la mémoire annoncée : une carte de 8 Go en montre environ 7 900 Mo, une de 16 Go environ 16 000."
+  ],
+  "decisions": [
+    {
+      "decision": "console",
+      "cas": [
+        {
+          "si": { "vram_mo_min": 15360 },
+          "reglages": { "--console": "series-x" },
+          "raison": "recommandation.raison.console_series_x",
+          "source": "setup-and-quickstart.md : series-x de 16 à 32 Go"
+        },
+        {
+          "reglages": { "--console": "series-s" },
+          "raison": "recommandation.raison.console_series_s",
+          "source": "recommended-settings.md : Series S, high, 10+ reports à 8 Go"
+        }
+      ]
+    },
+    {
+      "decision": "budget_flux",
+      "cas": [
+        {
+          "si": { "vram_mo_min": 9728 },
+          "raison": "recommandation.raison.budget_du_jeu",
+          "source": "setup-and-quickstart.md : stream_budget = default"
+        },
+        {
+          "raison": "recommandation.raison.budget_tiers_de_la_carte",
+          "source": "recommended-settings.md, Never proposed : a stream budget above the layer's own"
+        }
+      ]
+    },
+    {
+      "decision": "definition",
+      "cas": [
+        {
+          "si": { "reglages": { "--console": "series-x" }, "hauteur_ecran_min": 2160 },
+          "raison": "recommandation.raison.definition_4k"
+        },
+        {
+          "si": { "reglages": { "--console": "series-x" }, "hauteur_ecran_min": 1440 },
+          "reglages": { "LARP_RESOLUTION": "2560x1440" },
+          "raison": "recommandation.raison.definition_1440p",
+          "source": "recommended-settings.md : 1440p on a 16:9 1440p+ display"
+        },
+        {
+          "si": { "reglages": { "--console": "series-x" } },
+          "reglages": { "LARP_RESOLUTION": "1920x1080" },
+          "raison": "recommandation.raison.definition_1080p"
+        },
+        {
+          "raison": "recommandation.raison.definition_series_s",
+          "source": "faq.md : series-s outputs a 1920x1080 picture"
+        }
+      ]
+    },
+    {
+      "decision": "upscaler",
+      "cas": [
+        {
+          "si": { "gammes": ["rtx20", "rtx30", "rtx40", "rtx50"] },
+          "reglages": { "LARP_UPSCALER": "dlss" },
+          "raison": "recommandation.raison.upscaler_dlss"
+        },
+        {
+          "si": { "gammes": ["rx6000", "rx7000", "rx9000"] },
+          "reglages": { "LARP_UPSCALER": "fsr" },
+          "raison": "recommandation.raison.upscaler_fsr"
+        },
+        {
+          "si": { "gammes": ["arc_b"] },
+          "reglages": { "LARP_UPSCALER": "xess" },
+          "raison": "recommandation.raison.upscaler_xess"
+        },
+        {
+          "si": { "integree": true },
+          "reglages": { "LARP_UPSCALER": "fsr" },
+          "raison": "recommandation.raison.upscaler_fsr_integree"
+        },
+        {
+          "raison": "recommandation.raison.upscaler_aucun"
+        }
+      ]
+    },
+    {
+      "decision": "echelle",
+      "cas": [
+        {
+          "si": { "sans_reglage": "LARP_UPSCALER" },
+          "raison": "recommandation.raison.echelle_sans_upscaler"
+        },
+        {
+          "si": { "vram_mo_min": 9728 },
+          "reglages": { "LARP_UPSCALER_SCALE": "quality" },
+          "raison": "recommandation.raison.echelle_qualite",
+          "source": "recommended-settings.md : quality, high, 8 reports (10-12 Go et 16 Go)"
+        },
+        {
+          "si": { "vram_mo_min": 7680 },
+          "reglages": { "LARP_UPSCALER_SCALE": "balanced" },
+          "raison": "recommandation.raison.echelle_equilibre",
+          "source": "recommended-settings.md : balanced, high (8 Go)"
+        },
+        {
+          "reglages": { "LARP_UPSCALER_SCALE": "performance" },
+          "raison": "recommandation.raison.echelle_performance",
+          "source": "recommended-settings.md : left at default (performance) sous 6 Go"
+        }
+      ]
+    },
+    {
+      "decision": "generation",
+      "cas": [
+        {
+          "si": { "gammes": ["rtx40", "rtx50"], "vram_mo_min": 7680 },
+          "reglages": { "LARP_FRAME_GENERATION": "2x", "LARP_FRAME_GENERATOR": "dlss" },
+          "raison": "recommandation.raison.generation_dlss"
+        },
+        {
+          "si": { "gammes": ["rtx40", "rtx50"] },
+          "reglages": { "LARP_FRAME_GENERATION": "off" },
+          "raison": "recommandation.raison.generation_memoire_juste",
+          "source": "recommended-settings.md : left off (base rate under 20) sous 6 Go"
+        },
+        {
+          "si": { "gammes": ["rtx20", "rtx30"] },
+          "reglages": { "LARP_FRAME_GENERATION": "off" },
+          "raison": "recommandation.raison.generation_rtx20_30",
+          "source": "recommended-settings.md : RTX 20 / 30, no frame generation proposed"
+        },
+        {
+          "si": { "gammes": ["rx6000", "rx7000", "rx9000"], "vram_mo_min": 9728 },
+          "reglages": { "LARP_FRAME_GENERATION": "2x", "LARP_FRAME_GENERATOR": "fsr" },
+          "raison": "recommandation.raison.generation_fsr",
+          "source": "recommended-settings.md : 2x on RTX 40/50 and Radeon (10 Go et plus)"
+        },
+        {
+          "si": { "gammes": ["arc_b"], "vram_mo_min": 9728 },
+          "reglages": { "LARP_FRAME_GENERATION": "2x", "LARP_FRAME_GENERATOR": "xess" },
+          "raison": "recommandation.raison.generation_xess"
+        },
+        {
+          "reglages": { "LARP_FRAME_GENERATION": "off" },
+          "raison": "recommandation.raison.generation_aucune"
+        }
+      ]
+    },
+    {
+      "decision": "prereglage",
+      "cas": [
+        {
+          "si": { "reglages": { "LARP_UPSCALER": "dlss", "LARP_UPSCALER_SCALE": "quality", "LARP_FRAME_GENERATION": "2x" } },
+          "prereglage": "qualite",
+          "raison": "recommandation.raison.prereglage_qualite"
+        },
+        {
+          "si": { "reglages": { "LARP_UPSCALER": "dlss", "LARP_UPSCALER_SCALE": "balanced", "LARP_FRAME_GENERATION": "2x" } },
+          "prereglage": "net",
+          "raison": "recommandation.raison.prereglage_net"
+        },
+        {
+          "si": { "reglages": { "LARP_UPSCALER": "dlss", "LARP_UPSCALER_SCALE": "performance", "LARP_FRAME_GENERATION": "2x" } },
+          "prereglage": "leger",
+          "raison": "recommandation.raison.prereglage_leger"
+        },
+        {
+          "si": { "reglages": { "LARP_UPSCALER": "dlss", "LARP_UPSCALER_SCALE": "performance", "LARP_FRAME_GENERATION": "off" } },
+          "prereglage": "sans-generation",
+          "raison": "recommandation.raison.prereglage_sans_generation"
+        },
+        {
+          "prereglage": "personnalise",
+          "raison": "recommandation.raison.prereglage_personnalise"
+        }
+      ]
+    },
+    {
+      "decision": "textures",
+      "cas": [
+        {
+          "si": { "vram_mo_min": 9728 },
+          "raison": "recommandation.raison.textures_pleines"
+        },
+        {
+          "si": { "vram_mo_min": 7680 },
+          "reglages": { "LARP_TEXTURE_DETAIL": "1 level down" },
+          "raison": "recommandation.raison.textures_un_cran",
+          "source": "recommended-settings.md : 1 level down, high (8 Go)"
+        },
+        {
+          "reglages": { "LARP_TEXTURE_DETAIL": "2 levels down" },
+          "raison": "recommandation.raison.textures_deux_crans",
+          "source": "recommended-settings.md : 2 levels down (6 Go et moins)"
+        }
+      ]
+    },
+    {
+      "decision": "coeurs_e",
+      "cas": [
+        {
+          "si": { "coeurs_connus": false },
+          "raison": "recommandation.raison.coeurs_e_inconnus"
+        },
+        {
+          "si": { "processeurs_e_min": 4 },
+          "reglages": { "LARP_CORES_BG": "1" },
+          "raison": "recommandation.raison.coeurs_e_utilises",
+          "source": "placement des threads de JLVI : au moins 4 processeurs logiques de cœurs E (MiniXS #608)"
+        },
+        {
+          "si": { "coeurs_e_min": 1 },
+          "raison": "recommandation.raison.coeurs_e_trop_peu"
+        },
+        {
+          "raison": "recommandation.raison.coeurs_e_aucun"
+        }
+      ]
+    },
+    {
+      "decision": "images_par_seconde",
+      "cas": [
+        {
+          "si": { "frequence_connue": false },
+          "reglages": { "LARP_FRAME_RATE": "30" },
+          "raison": "recommandation.raison.ips_frequence_inconnue"
+        },
+        {
+          "si": { "frequence_hz_sous": 55 },
+          "reglages": { "LARP_FRAME_RATE": "25" },
+          "raison": "recommandation.raison.ips_moitie"
+        },
+        {
+          "si": { "frequence_multiple_de": 30 },
+          "reglages": { "LARP_FRAME_RATE": "30" },
+          "raison": "recommandation.raison.ips_multiple_30"
+        },
+        {
+          "reglages": { "LARP_FRAME_RATE": "30" },
+          "raison": "recommandation.raison.ips_synchronisation_adaptative"
+        }
+      ]
+    }
+  ],
+  "avertissements": [
+    { "si": { "aucune_carte": true }, "texte": "recommandation.avertissement.aucune_carte" },
+    { "si": { "gammes": ["gtx", "nvidia_autre", "rx5000", "radeon_ancienne", "arc_a", "intel_autre", "autre"] }, "texte": "recommandation.avertissement.carte_non_prise_en_charge" },
+    { "si": { "integree": true }, "texte": "recommandation.avertissement.carte_integree" },
+    { "si": { "carte_windows_differente": true }, "texte": "recommandation.avertissement.carte_windows" },
+    { "si": { "vram_mo_sous": 7680 }, "texte": "recommandation.avertissement.vram" },
+    { "si": { "avx2": false }, "texte": "recommandation.avertissement.sans_avx2" },
+    { "si": { "ram_mo_sous": 15000 }, "texte": "recommandation.avertissement.memoire_vive" },
+    { "si": { "processeurs_sous": 9 }, "texte": "recommandation.avertissement.peu_de_processeurs" },
+    { "si": { "place_libre_mo_sous": 20480 }, "texte": "recommandation.avertissement.place_libre" }
+  ],
+  "notes": [
+    { "si": { "sse4a": false }, "texte": "recommandation.note.sans_sse4a" },
+    { "si": { "fabricants": ["amd", "intel"] }, "texte": "recommandation.note.base_vodka_nvidia" },
+    { "si": { "gammes": ["arc_b"] }, "texte": "recommandation.note.arc_b" },
+    { "si": { "jeu_trouve": false }, "texte": "recommandation.note.jeu_introuvable" }
+  ]
+}

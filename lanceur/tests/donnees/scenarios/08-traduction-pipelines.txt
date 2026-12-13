@@ -1,0 +1,22 @@
+# titre : Traduction des shaders (translate --pipelines) : ligne « programs N translated of M »
+# code attendu : 0
+# durée : 48,5 s
+# d'après : apps/larp/src/translate.rs de vodka (résumé imprimé à la fin, sans lignes d'avancement)
+# attendu :
+#   - quelques lignes horodatées sur la sortie d'erreur au début, puis rien pendant 45 s : le lanceur montre une barre indéterminée (étape, temps écoulé) sans pourcentage ;
+#   - à 48,5 s, le résumé arrive sur la sortie standard ; la ligne « programs     40210 translated of 40623 (…) » donne 40210 sur 40623 (99 %) ;
+#   - fin normale, code 0.
+
+# Commande : <paquet>\bin\larp.exe translate <jeu> --pipelines
+0	erreur	{h}  INFO larp_gpu::shader_replace: shader replacements: folder read folder=X:\faux-paquet\Larp\bin\shader-replace usable=94 with_structure_views=64 with_interface=5 refused=0
+1210	erreur	{h}  INFO larp_gpu::host: host device: selected high-performance adapter adapter=NVIDIA GeForce RTX 4060 Laptop GPU vendor=0x10de vram_mb=7956
+1289	erreur	{h}  INFO larp_gpu::host: host device: D3D12 device made
+# Silence pendant la traduction, puis le résumé.
+48500	sortie	containers   41873 (1250 duplicates skipped)
+48500	sortie	programs     40210 translated of 40623 (91234567 IR instructions)
+48501	sortie	structured   40198 of 40210 (3120456 vector instructions, 2210 guarded, 87 on opaque masks; branches 1520 per lane, 30211 uniform)
+48501	sortie	resources    40177 of 40210 tracked (descriptors 120334 loaded, 4521 built, 880 constant; 15002 scalar accesses; 731 with a computed term)
+48502	sortie	DXIL         27310 emitted of 27355 vertex and pixel programs; 0 validated, 27310 pipelines
+48502	sortie	             12655 emitted of 12668 compute programs; 0 validated, 12655 pipelines
+48503	sortie	             245 emitted of 245 mesh programs; 0 validated, 245 pipelines
+exit	0

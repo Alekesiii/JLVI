@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-chauffe-shaders"
+description = "Enables the chauffe_shaders command without any pre-configured scope."
+commands.allow = ["chauffe_shaders"]
+
+[[permission]]
+identifier = "deny-chauffe-shaders"
+description = "Denies the chauffe_shaders command without any pre-configured scope."
+commands.deny = ["chauffe_shaders"]

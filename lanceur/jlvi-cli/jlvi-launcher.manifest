@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<!--
+  Manifeste Windows de jlvi-launcher.exe (regle S2 du cahier des charges, revue de securite I4).
+  Niveau asInvoker : la ligne de commande tourne avec les droits de l'utilisateur et ne demande jamais d'elevation ;
+  sans manifeste, Windows peut deviner une elevation (detection des installateurs). Si elle est malgre tout lancee
+  en administrateur, elle refuse avant toute ecriture (jlvi_cli::executer).
+  Embarque par jlvi-cli/build.rs (editeur de liens : /MANIFEST:EMBED, /MANIFESTINPUT, /MANIFESTUAC:NO).
+-->
+<assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
+  <trustInfo xmlns="urn:schemas-microsoft-com:asm.v3">
+    <security>
+      <requestedPrivileges>
+        <requestedExecutionLevel level="asInvoker" uiAccess="false" />
+      </requestedPrivileges>
+    </security>
+  </trustInfo>
+  <compatibility xmlns="urn:schemas-microsoft-com:compatibility.v1">
+    <application>
+      <!-- Windows 10 et Windows 11 -->
+      <supportedOS Id="{8e0f7a12-bfb3-4fe8-b9a5-48fd50a15a9a}" />
+    </application>
+  </compatibility>
+</assembly>

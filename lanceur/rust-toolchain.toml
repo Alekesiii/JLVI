@@ -1,0 +1,4 @@
+# Chaîne Rust du lanceur JLVI : 1.98.1, déjà installée avec rustfmt et clippy.
+# Aucune clé « components » ni « targets » : rien d'autre ne doit être téléchargé.
+[toolchain]
+channel = "1.98.1"

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-ouvrir-page-des-versions"
+description = "Enables the ouvrir_page_des_versions command without any pre-configured scope."
+commands.allow = ["ouvrir_page_des_versions"]
+
+[[permission]]
+identifier = "deny-ouvrir-page-des-versions"
+description = "Denies the ouvrir_page_des_versions command without any pre-configured scope."
+commands.deny = ["ouvrir_page_des_versions"]

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-lancer-partie"
+description = "Enables the lancer_partie command without any pre-configured scope."
+commands.allow = ["lancer_partie"]
+
+[[permission]]
+identifier = "deny-lancer-partie"
+description = "Denies the lancer_partie command without any pre-configured scope."
+commands.deny = ["lancer_partie"]

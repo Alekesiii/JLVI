@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-bilan-derniere-partie"
+description = "Enables the bilan_derniere_partie command without any pre-configured scope."
+commands.allow = ["bilan_derniere_partie"]
+
+[[permission]]
+identifier = "deny-bilan-derniere-partie"
+description = "Denies the bilan_derniere_partie command without any pre-configured scope."
+commands.deny = ["bilan_derniere_partie"]

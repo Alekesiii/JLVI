@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-diagnostic-pc"
+description = "Enables the diagnostic_pc command without any pre-configured scope."
+commands.allow = ["diagnostic_pc"]
+
+[[permission]]
+identifier = "deny-diagnostic-pc"
+description = "Denies the diagnostic_pc command without any pre-configured scope."
+commands.deny = ["diagnostic_pc"]

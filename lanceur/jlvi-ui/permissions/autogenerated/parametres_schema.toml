@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-parametres-schema"
+description = "Enables the parametres_schema command without any pre-configured scope."
+commands.allow = ["parametres_schema"]
+
+[[permission]]
+identifier = "deny-parametres-schema"
+description = "Denies the parametres_schema command without any pre-configured scope."
+commands.deny = ["parametres_schema"]

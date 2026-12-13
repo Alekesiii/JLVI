@@ -1,0 +1,31 @@
+[package]
+name = "jlvi-core"
+description = "Cœur du lanceur JLVI : toute la logique, sans interface ni réseau"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+# SHA-256 des exe (tâche T13, règle S10) ; sans « alloc » ni « oid », inutiles ici.
+sha2 = { version = "0.11.3", default-features = false }
+
+# Windows : heure locale des journaux (GetLocalTime, module journal, T1C) ; chemin final par CreateFileW et
+# GetFinalPathNameByHandleW, type de lecteur par GetDriveTypeW (chemins.rs, T11) ; langue de l'interface de Windows
+# par GetUserDefaultUILanguage (textes.rs, jalon 213). Une seule table : TOML refuse une clé en double.
+[target.'cfg(windows)'.dependencies]
+windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_Globalization", "Win32_Graphics_Gdi", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_Diagnostics_ToolHelp", "Win32_System_LibraryLoader", "Win32_System_Power", "Win32_System_Registry", "Win32_System_SystemInformation", "Win32_System_Threading"] }
+
+# Les tests de surveillance (T1D) rejouent les scénarios du faux paquet avec sa bibliothèque.
+[dev-dependencies]
+jlvi-faux-larp = { path = "../jlvi-faux-larp" }
+
+# Les tests de chemins.rs créent une jonction dans %TEMP% (sans administrateur) par DeviceIoControl.
+[target.'cfg(windows)'.dev-dependencies]
+windows-sys = { workspace = true, features = ["Win32_System_IO"] }
+
+[lints]
+workspace = true

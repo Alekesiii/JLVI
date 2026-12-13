@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-dernier-bloc-partie"
+description = "Enables the dernier_bloc_partie command without any pre-configured scope."
+commands.allow = ["dernier_bloc_partie"]
+
+[[permission]]
+identifier = "deny-dernier-bloc-partie"
+description = "Denies the dernier_bloc_partie command without any pre-configured scope."
+commands.deny = ["dernier_bloc_partie"]

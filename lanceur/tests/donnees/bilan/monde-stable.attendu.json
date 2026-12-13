@@ -1,0 +1,33 @@
+{
+  "journal": "monde-stable.log",
+  "description": "Partie calme au format coloré du banc (codes ANSI, fins de ligne LF) : menus, entrée à 20:00:15, pic de chargement avant la mesure (écarté), 12 blocs de 5 s dont un à 29,4 i/s, un bloc à 450 objets (compté comme jeu), une image de 99,9 ms (sous les 100 ms : aucun bloc de saccade compté, mais la pire image s'arrondit à 100 ms), une ligne d'images/s après la dernière ligne de rythme. Fenêtre lue seulement à la création de la chaîne d'échange, aucune bascule, pas de ligne DLSS.",
+  "code_sortie": 0,
+  "sortie": [
+    "Bilan de la partie (monde-stable.log), mesure comme au banc :",
+    "  temps mesure dans le monde : 1 min 00 s (a partir de 30 s apres l'entree dans le monde)",
+    "  vraies images par seconde : 29.92 (blocs de 5 s : mediane 30.0, le plus lent 29.4)",
+    "  tenue des 30 fps : 92 % des blocs (11 sur 12), plus longue chute 5 s",
+    "  saccades : 0 bloc de 5 s sur 12 avec une image de 100 ms ou plus ; pire image 100 ms",
+    "  objets dessines par image : 2465 en moyenne",
+    "  affichage : fenetre de jeu 1920x1080 (taille a la creation) ; aucune bascule Alt+Entree"
+  ],
+  "resultat": {
+    "world_entered_utc": "2026-12-01T20:00:15",
+    "measured_s": 60,
+    "real_fps": 29.92,
+    "block_median": 30.0,
+    "block_slowest": 29.4,
+    "hold30_pct": 92,
+    "held": 11,
+    "blocks": 12,
+    "longest_drop_s": 5,
+    "blocks_with_100ms": 0,
+    "worst_frame_ms": 100,
+    "draws_mean": 2465,
+    "menu_blocks": 0,
+    "window": "1920x1080",
+    "alt_enter": 0,
+    "render": null,
+    "window_from": "swap chain"
+  }
+}

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-etat-configuration"
+description = "Enables the etat_configuration command without any pre-configured scope."
+commands.allow = ["etat_configuration"]
+
+[[permission]]
+identifier = "deny-etat-configuration"
+description = "Denies the etat_configuration command without any pre-configured scope."
+commands.deny = ["etat_configuration"]

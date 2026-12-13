@@ -1,0 +1,2 @@
+# Journaux de test gardés octet pour octet (codes de couleur ANSI, lignes coupées sans fin de ligne).
+*.log -text

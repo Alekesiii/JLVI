@@ -1,0 +1,38 @@
+# titre : Préparation des shaders (prepare-shaders) avec lignes PROGRESS a/b
+# code attendu : 0
+# durée : 75,3 s
+# d'après : apps/larp/src/translate.rs de vodka, fonction prepare_shaders (lignes PROGRESS tous les 64 conteneurs)
+# attendu :
+#   - les lignes PROGRESS arrivent sur la sortie standard, les lignes horodatées sur la sortie d'erreur ;
+#   - la barre part de PROGRESS 0/1000 à 2,4 s, puis avance par pas de 64 : vite jusqu'à 384/1000 (6,6 s, shaders déjà en cache), puis lentement (environ 7 s par pas) ;
+#   - le temps restant estimé doit se corriger quand le rythme ralentit après 384/1000 ;
+#   - dernière ligne PROGRESS 1000/1000 à 75,3 s (100 %), puis la ligne « prepared     998/1000 shaders (…) » ;
+#   - fin normale, code 0 : préparation terminée, aucun diagnostic d'erreur.
+
+# Commande : <paquet>\bin\larp.exe prepare-shaders <jeu> --pipelines
+0	erreur	{h}  INFO larp_gpu::shader_replace: shader replacements: folder read folder=X:\faux-paquet\Larp\bin\shader-replace usable=94 with_structure_views=64 with_interface=5 refused=0
+1210	erreur	{h}  INFO larp_gpu::host: host device: selected high-performance adapter adapter=NVIDIA GeForce RTX 4060 Laptop GPU vendor=0x10de vram_mb=7956
+1289	erreur	{h}  INFO larp_gpu::host: host device: D3D12 device made
+1302	sortie	cache_dir    X:\faux-jlvi\cache\FAUX-0000000000000000\shaders
+1303	sortie	host         wave32=true view_heap_limit=1000000 view_title_limit=606782
+# Premier passage : comptage des conteneurs, puis PROGRESS 0/total.
+2400	sortie	PROGRESS 0/1000
+3100	sortie	PROGRESS 64/1000
+3800	sortie	PROGRESS 128/1000
+4400	sortie	PROGRESS 192/1000
+5100	sortie	PROGRESS 256/1000
+5900	sortie	PROGRESS 320/1000
+6600	sortie	PROGRESS 384/1000
+# À partir d'ici, les shaders ne sont plus en cache : le rythme ralentit.
+12800	sortie	PROGRESS 448/1000
+19500	sortie	PROGRESS 512/1000
+26900	sortie	PROGRESS 576/1000
+33800	sortie	PROGRESS 640/1000
+41000	sortie	PROGRESS 704/1000
+48700	sortie	PROGRESS 768/1000
+55900	sortie	PROGRESS 832/1000
+63400	sortie	PROGRESS 896/1000
+70600	sortie	PROGRESS 960/1000
+75300	sortie	PROGRESS 1000/1000
+75302	sortie	prepared     998/1000 shaders (412 cached, 586 newly translated, 998 pipelines, 2 skipped)
+exit	0

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-parametres-exporter"
+description = "Enables the parametres_exporter command without any pre-configured scope."
+commands.allow = ["parametres_exporter"]
+
+[[permission]]
+identifier = "deny-parametres-exporter"
+description = "Denies the parametres_exporter command without any pre-configured scope."
+commands.deny = ["parametres_exporter"]

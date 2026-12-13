@@ -1,0 +1,35 @@
+{
+  "journal": "chute-de-rythme.log",
+  "description": "Chute de rythme : un bloc à 29,5 i/s exactement (118 images en 4 s, tenu), un à 29,4 (non tenu), des images de 100,0 ms (comptée) et de 99,9 ms (non comptée), un bloc de menu au milieu de la chute (son image de 3 000 ms n'est pas la pire, et la chute repart de zéro après lui). Une seule bascule Alt+Entrée (singulier).",
+  "code_sortie": 0,
+  "sortie": [
+    "Bilan de la partie (chute-de-rythme.log), mesure comme au banc :",
+    "  temps mesure dans le monde : 0 min 44 s (a partir de 30 s apres l'entree dans le monde)",
+    "  vraies images par seconde : 24.2 (blocs de 5 s : mediane 25.0, le plus lent 15.0)",
+    "  tenue des 30 fps : 33 % des blocs (3 sur 9), plus longue chute 15 s",
+    "  saccades : 3 blocs de 5 s sur 9 avec une image de 100 ms ou plus ; pire image 1250 ms",
+    "  objets dessines par image : 2989 en moyenne",
+    "  affichage : fenetre de jeu 1920x1080 (taille a la creation) ; 1 bascule Alt+Entree, fini en Fenetre ; rendu DLSS 960x544",
+    "  1 bloc de menu ou de pause ecarte (moins de 300 objets par image)"
+  ],
+  "resultat": {
+    "world_entered_utc": "2026-12-01T20:30:20",
+    "measured_s": 44,
+    "real_fps": 24.2,
+    "block_median": 25.0,
+    "block_slowest": 15.0,
+    "hold30_pct": 33,
+    "held": 3,
+    "blocks": 9,
+    "longest_drop_s": 15,
+    "blocks_with_100ms": 3,
+    "worst_frame_ms": 1250,
+    "draws_mean": 2989,
+    "menu_blocks": 1,
+    "window": "1920x1080",
+    "alt_enter": 1,
+    "render": "960x544",
+    "window_from": "swap chain",
+    "display_last": "Fenetre"
+  }
+}

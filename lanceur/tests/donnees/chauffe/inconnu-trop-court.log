@@ -1,0 +1,8 @@
+2026-01-18T17:55:33.081266Z  INFO larp_gpu::pipeline::make: pipelines: draws and dispatches wait for every pipeline being made, however long (where the title's watchdog is fed) on=true
+2026-01-18T17:55:34.258905Z  INFO larp_gpu::pipeline::make: title's watchdog: fed while pipelines are being made
+2026-01-18T17:55:37.814831Z  INFO larp_gpu::host: 29.7 fps, 33.6 ms/frame (0.3 ms preparing: copies 0.0 ms 0.0 MB; 0.0 ms on the GPU; 0.0 ms copying back 0.0 MB), 1 draws/frame; dropped per frame: 0 without a host pipeline (0 being made), 0 indirect executions; the card about 4% busy
+2026-01-18T17:55:40.263339Z  INFO larp_gpu::pipeline::make: pipelines: those of the title's creations in earlier runs are queued listed=83042 queued=83042 quad_mask_variants=7726 their_target_sets=4 without_a_stored_shader=0 ms=8567
+2026-01-18T17:55:43.009032Z  INFO larp_gpu::host: 30.0 fps, 33.3 ms/frame (0.3 ms preparing: copies 0.0 ms 0.0 MB; 0.0 ms on the GPU; 0.0 ms copying back 0.0 MB), 1 draws/frame; dropped per frame: 0 without a host pipeline (0 being made), 0 indirect executions; the card about 4% busy
+2026-01-18T17:55:43.459005Z  INFO larp_gpu::pipeline::make: pipelines: every queued one is made, the title gets its input made=90769 skipped_with_blob=88085 manifest_skipped=0
+2026-01-18T17:55:48.176648Z  INFO larp_gpu::host: 30.0 fps, 33.3 ms/frame (0.3 ms preparing: copies 0.0 ms 0.0 MB; 0.0 ms on the GPU; 0.0 ms copying back 0.0 MB), 11 draws/frame; dropped per frame: 0 without a host pipeline (0 being made), 0 indirect executions; the card about 4% busy
+2026-01-18T17:55:52.242498Z  INFO larp_gpu::host::sendprep: send as prepared (LARP_SEND_AS_PREPARED=1) last 5 s: frames=131 calls=131 split_calls=0 small_calls=131 groups_per_frame=0.00

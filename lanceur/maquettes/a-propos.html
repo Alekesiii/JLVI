@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>JLVI – À propos (maquette)</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header class="maquette" aria-label="Commandes de la maquette">
+  <a href="index.html">Sommaire des maquettes</a>
+  <span>Écran 7 sur 7&nbsp;: À propos. Empreintes d’exemple, sauf le début de celle de G7 keep.</span>
+</header>
+
+<div class="fenetre">
+  <div class="barre-titre">
+    <div class="nom">JLVI<span>lanceur</span></div>
+    <div class="commandes-fenetre" aria-hidden="true"><span>&#x2013;</span><span>&#x25A1;</span><span>&#x2715;</span></div>
+  </div>
+  <nav class="onglets" aria-label="Écrans du lanceur">
+    <a href="jouer.html">Jouer</a>
+    <a href="profils.html">Profils</a>
+    <a href="shaders.html">Shaders</a>
+    <a href="bilans.html">Bilans</a>
+    <a href="journal.html">Journal</a>
+    <a href="diagnostic.html">Diagnostic</a>
+    <a href="a-propos.html" aria-current="page">À propos</a>
+  </nav>
+
+  <main class="contenu">
+    <h1 class="cache-visuel">À propos</h1>
+
+    <div class="grille-2">
+      <section aria-labelledby="titre-jlvi">
+        <h2 id="titre-jlvi">JLVI, lanceur 0.1.0</h2>
+        <p class="sous">Licence GPL-3.0-or-later</p>
+        <p style="margin-top: 0.9rem" class="texte-court">JLVI est la version personnelle d’une couche de compatibilité de la famille larp. Ce lanceur prépare et lance une partie sans toucher à tes vraies sauvegardes, ni au système, ni au dossier du jeu.</p>
+
+        <h3 style="margin-top: 1.5rem; margin-bottom: 0.6rem">Ce que JLVI s’interdit</h3>
+        <ul class="engagements">
+          <li><span class="ic">&#x2714;&#xFE0E;</span><span>Jamais tes vraies sauvegardes&nbsp;: chaque profil joue sur sa propre copie.</span></li>
+          <li><span class="ic">&#x2714;&#xFE0E;</span><span>Jamais en administrateur.</span></li>
+          <li><span class="ic">&#x2714;&#xFE0E;</span><span>Aucune modification du système&nbsp;: registre, pilote, alimentation, pare-feu.</span></li>
+          <li><span class="ic">&#x2714;&#xFE0E;</span><span>Aucun accès réseau, aucune mise à jour automatique.</span></li>
+          <li><span class="ic">&#x2714;&#xFE0E;</span><span>Pas de mods ni de DLL tierces par défaut.</span></li>
+          <li><span class="ic">&#x2714;&#xFE0E;</span><span>Rien écrit dans le dossier du jeu ni dans celui d’un paquet.</span></li>
+          <li><span class="ic">&#x2714;&#xFE0E;</span><span>Aucune suppression automatique.</span></li>
+          <li><span class="ic">&#x2714;&#xFE0E;</span><span>Fermer JLVI ne ferme jamais le jeu.</span></li>
+        </ul>
+      </section>
+
+      <section aria-labelledby="titre-ecrit">
+        <h2 id="titre-ecrit">Où JLVI écrit</h2>
+        <dl class="fiche serree" style="margin-top: 0.9rem">
+          <dt>Racine</dt>
+          <dd><span class="chemin">D:\JLVI</span></dd>
+          <dt>Dedans</dt>
+          <dd><span class="chemin">profils</span>, <span class="chemin">donnees</span>, <span class="chemin">cache</span>, <span class="chemin">travail</span>, <span class="chemin">journaux</span>, <span class="chemin">copies-de-securite</span>, <span class="chemin">webview</span></dd>
+          <dt>Hors de la racine</dt>
+          <dd>La couche écrit ses journaux NGX dans <span class="chemin">%TEMP%</span>. C’est connu et accepté&#8239;; JLVI n’y écrit rien lui-même.</dd>
+        </dl>
+      </section>
+    </div>
+
+    <section class="section" aria-labelledby="titre-empreintes">
+      <h2 id="titre-empreintes">Empreintes SHA-256 <span class="compte">mêmes valeurs que Get-FileHash -Algorithm SHA256</span></h2>
+      <div class="defile">
+        <table>
+          <thead>
+            <tr><th scope="col">Fichier</th><th scope="col">Empreinte</th><th scope="col"><span class="cache-visuel">Action</span></th></tr>
+          </thead>
+          <tbody>
+            <tr><td>jlvi-lanceur.exe <span class="discret">(ce programme)</span></td><td><span class="empreinte">e3a1f09c5b7d24e6a8c0f13b9d5e7a2c4f6b8d0e1a3c5e7f9b2d4f6a8c0e2b4d</span></td><td><button type="button" class="btn">Copier</button></td></tr>
+            <tr><td>larp.exe <span class="discret">(paquet de G7 keep)</span></td><td><span class="empreinte">9914372c572606bd…</span> <span class="discret">empreinte complète dans la fiche du profil</span></td><td><button type="button" class="btn">Copier</button></td></tr>
+            <tr><td>larp.exe <span class="discret">(paquet de H6 keep)</span></td><td><span class="empreinte">4b1e07d93a6c58f2…</span></td><td><button type="button" class="btn">Copier</button></td></tr>
+            <tr><td>larp.exe <span class="discret">(paquet de H4 keep)</span></td><td><span class="empreinte">6f20d1b8a94c3e57…</span></td><td><button type="button" class="btn">Copier</button></td></tr>
+            <tr><td>vodka.exe <span class="discret">(paquet de VODKA)</span></td><td><span class="empreinte">a83c5f0e2d917b46…</span></td><td><button type="button" class="btn">Copier</button></td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <div class="grille-2 section">
+      <section class="carte" aria-labelledby="titre-versions">
+        <h3 id="titre-versions">Nouvelles versions</h3>
+        <p>JLVI ne vérifie jamais lui-même s’il existe une nouvelle version, et ne télécharge rien.</p>
+        <div class="actions">
+          <button type="button" class="btn">Ouvrir la page des versions</button>
+        </div>
+        <p class="sous">Ouvre une adresse fixe, inscrite dans le programme, dans ton navigateur habituel.</p>
+      </section>
+
+      <section class="carte" aria-labelledby="titre-verifier">
+        <h3 id="titre-verifier">Vérifier un fichier téléchargé</h3>
+        <p>JLVI calcule ici, en local, le SHA-256 du fichier choisi et le compare à la valeur que tu colles.</p>
+        <dl class="fiche serree" style="margin-top: 0.9rem">
+          <dt>Fichier</dt>
+          <dd><div class="ligne"><span class="chemin">D:\Téléchargements\jlvi-lanceur-0.1.1.zip</span><button type="button" class="btn">Choisir…</button></div></dd>
+          <dt><label for="valeur-attendue">Valeur attendue</label></dt>
+          <dd><input type="text" id="valeur-attendue" value="5d0b7e3c19a4f2868e1c0b5a7d3f9e2c4b6a8d0f1e3c5a7b9d2f4e6a8c0b1d3f"></dd>
+          <dt>Résultat</dt>
+          <dd><span class="etiq ok"><span class="ic">&#x2714;&#xFE0E;</span>identique</span></dd>
+        </dl>
+        <div class="encadre refus" style="margin-top: 0.9rem">
+          <span class="titre-encadre"><span class="ic">&#x2716;&#xFE0E;</span> Autre résultat possible&nbsp;: différent</span>
+          <p>Le fichier ne correspond pas à la valeur attendue. Ne l’utilise pas&nbsp;: il est incomplet ou ce n’est pas le bon.</p>
+        </div>
+      </section>
+    </div>
+
+    <section class="section" aria-labelledby="titre-credits">
+      <h2 id="titre-credits">Crédits</h2>
+      <ul class="puces texte-court">
+        <li><strong>larp</strong>&nbsp;: la couche de compatibilité amont.</li>
+        <li><strong>larpcity</strong>&nbsp;: scripts de lancement&#8239;; l’idée des variables propres à chaque lancement.</li>
+        <li><strong>vodka</strong> (GPL-3.0)&nbsp;: lecture de l’avancement, écriture de settings.ini, diagnostics de sortie. Le code repris porte sa mention d’origine.</li>
+        <li><strong>MiniXS et MiniXS-Launcher</strong> (GPL-3.0)&nbsp;: le bandeau de préparation des shaders, les instantanés de sauvegarde.</li>
+        <li><strong>Tauri 2</strong> et le moteur d’affichage WebView2 de Windows.</li>
+      </ul>
+    </section>
+  </main>
+
+  <footer class="pied-fenetre">
+    <span>Racine&nbsp;: <span class="chemin">D:\JLVI</span></span>
+    <span class="ok">aucun accès réseau</span>
+    <span class="ok">pas en administrateur</span>
+    <span>JLVI 0.1.0 · GPL-3.0</span>
+  </footer>
+</div>
+
+</body>
+</html>

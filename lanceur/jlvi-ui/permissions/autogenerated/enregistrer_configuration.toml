@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-enregistrer-configuration"
+description = "Enables the enregistrer_configuration command without any pre-configured scope."
+commands.allow = ["enregistrer_configuration"]
+
+[[permission]]
+identifier = "deny-enregistrer-configuration"
+description = "Denies the enregistrer_configuration command without any pre-configured scope."
+commands.deny = ["enregistrer_configuration"]

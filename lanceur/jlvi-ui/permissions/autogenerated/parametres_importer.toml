@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-parametres-importer"
+description = "Enables the parametres_importer command without any pre-configured scope."
+commands.allow = ["parametres_importer"]
+
+[[permission]]
+identifier = "deny-parametres-importer"
+description = "Denies the parametres_importer command without any pre-configured scope."
+commands.deny = ["parametres_importer"]

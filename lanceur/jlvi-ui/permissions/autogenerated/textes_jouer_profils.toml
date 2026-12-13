@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-textes-jouer-profils"
+description = "Enables the textes_jouer_profils command without any pre-configured scope."
+commands.allow = ["textes_jouer_profils"]
+
+[[permission]]
+identifier = "deny-textes-jouer-profils"
+description = "Denies the textes_jouer_profils command without any pre-configured scope."
+commands.deny = ["textes_jouer_profils"]

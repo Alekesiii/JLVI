@@ -1,0 +1,4 @@
+2026-01-20T18:00:00.000000Z  INFO larp_gpu::pipeline::make: pipelines: those of the title's creations in earlier runs are queued listed=83521 queued=83521 quad_mask_variants=272 without_a_stored_shader=0 ms=1895
+2026-01-20T18:00:05.100000Z  INFO larp_gpu::host: 33.4 fps, 30.0 ms/frame (0.3 ms preparing: copies 0.0 ms 0.0 MB; 0.0 ms on the GPU; 0.0 ms copying back 0.0 MB), 1 draws/frame; dropped per frame: 0 without a host pipeline (40112 being made), 0 indirect executions; the card about 4% busy
+2026-01-20T18:00:10.200000Z  INFO larp_gpu::host: 31.9 fps, 31.3 ms/frame (0.3 ms preparing: copies 0.0 ms 0.0 MB; 0.0 ms on the GPU; 0.0 ms copying back 0.0 MB), 1 draws/frame; dropped per frame: 0 without a host pipeline (12006 being made), 0 indirect executions; the card about 4% busy
+2026-01-20T18:00:15.300000Z  INFO larp_gpu::host: 35.6 fps, 28.1 ms/frame (0.3 ms prep

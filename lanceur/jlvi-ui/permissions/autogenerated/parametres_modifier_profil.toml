@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-parametres-modifier-profil"
+description = "Enables the parametres_modifier_profil command without any pre-configured scope."
+commands.allow = ["parametres_modifier_profil"]
+
+[[permission]]
+identifier = "deny-parametres-modifier-profil"
+description = "Denies the parametres_modifier_profil command without any pre-configured scope."
+commands.deny = ["parametres_modifier_profil"]

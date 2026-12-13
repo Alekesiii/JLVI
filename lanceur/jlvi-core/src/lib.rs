@@ -37,13 +37,27 @@ pub mod rendu;
 // Mode sans échec : une copie prudente du profil, jamais écrite (idée de larpcity #1879, 12/12).
 pub mod sans_echec;
 pub mod sauvegardes;
+// Examen des conteneurs de sauvegarde avant un import (repris de vodka 0.7.0, #886, 13/12).
+pub mod examen_sauvegardes;
+// Sources de sauvegardes d'autres lanceurs trouvées sur ce PC, en lecture seule (idée de vodka 0.7.0, `find_saves`).
+pub mod sources_sauvegardes;
 pub mod shaders;
+// Vérification d'un téléchargement par SHA256SUMS.txt, sans réseau (idée de la proposition vodka #1347, 13/12).
+pub mod sommes;
 pub mod surveillance;
 pub mod verrou;
 pub mod versions;
+// Serveur Discord du projet : invitation fixée à la compilation, ouverte dans le navigateur comme la page des versions.
+pub mod communaute;
 
 // Mode portable : jlvi-portable.txt à côté des exe met la racine par défaut et jlvi.json dans donnees, à côté d'eux.
 pub mod portable;
+
+// Testeurs du PortWatch Lab : préréglage du protocole et sa vérification, rapport à copier après une partie, et
+// vérification avant la partie. Rien n'est envoyé nulle part.
+pub mod preparation_lab;
+pub mod protocole_lab;
+pub mod rapport_lab;
 
 // Compléments de la fenêtre (arrêt du jeu, cache des shaders, comparaison de profils, journal en direct, copie
 // assainie, nouveaux profils, À propos) : un module par fonction, sans interface.
@@ -90,11 +104,11 @@ mod tests {
 
     #[test]
     fn version_affichee_avec_ou_sans_identifiant() {
-        assert_eq!(version_avec_identifiant("0.1.0", None), "0.1.0");
-        assert_eq!(version_avec_identifiant("0.1.0", Some("  ")), "0.1.0");
+        assert_eq!(version_avec_identifiant("0.2.0", None), "0.2.0");
+        assert_eq!(version_avec_identifiant("0.2.0", Some("  ")), "0.2.0");
         assert_eq!(
-            version_avec_identifiant("0.1.0", Some("ef2b323-2026-12-11")),
-            "0.1.0 (ef2b323-2026-12-11)"
+            version_avec_identifiant("0.2.0", Some("ef2b323-2026-12-11")),
+            "0.2.0 (ef2b323-2026-12-11)"
         );
         assert!(version_affichee().starts_with(VERSION));
     }

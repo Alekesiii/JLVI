@@ -289,6 +289,91 @@ pub(crate) fn keep_sampler_fallbacks() -> bool {
     env_stability(&ON, "LARP_KEEP_SAMPLER_FALLBACKS", "samplers de repli du tas des samplers gardes (vodka #1272)")
 }
 
+/// (JLVI 0.6, MiniXS v2.2.0-rc.5 by Androtim, GPL-3.0-or-later.) The geometry
+/// chunks' moves (`host` `tiles_move`, only with `LARP_GEOMETRY_CHUNK_HEAPS=1`)
+/// are made on graphics submissions only, so that the moves' small list and the
+/// pieces the chunks left, held until the submission has finished, wait for the
+/// graphics queue they are sent on; and the whole payload of the moves (the
+/// moved buffers, the heaps the copies read and write, the scratch) is held
+/// that long, not only the pieces left (`LARP_TILES_MOVE_GUARD`). Off: on every
+/// submission, the pieces left only, as JLVI 0.6.0. Next to the tile code of
+/// `LARP_RT_DEFER_UNMAP` (left as it is): off until a measurement says.
+pub(crate) fn tiles_move_guard() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    env_stability(&ON, "LARP_TILES_MOVE_GUARD", "deplacements de morceaux de geometrie gardes (MiniXS v2.2.0-rc.5)")
+}
+
+/// (JLVI 0.6, larpcity/larp#6491 by ExzoTikStyle, 3384f9f0, GPL-3.0-or-later.)
+/// When the title releases a resource, the kept views of its table entries
+/// (`descriptor::stage`, each holding a clone of the host copy) are retired at
+/// once, after the view table's lock is let go (`stage::retire_released`), and
+/// `Resource`'s drop forgets its views before it takes its host copy
+/// (`LARP_RETIRE_RELEASED_VIEWS`). Off: their keys are cleared only and the
+/// sweep lets them go up to four sweeps later, as JLVI 0.6.0.
+pub(crate) fn retire_released_views() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    env_stability(
+        &ON,
+        "LARP_RETIRE_RELEASED_VIEWS",
+        "vues gardees d'une ressource liberee retirees a la liberation, hors du verrou des vues (larpcity #6491)",
+    )
+}
+
+/// (JLVI 0.6, larpcity/larp#6555 by vanya890 with owsware, fad4e5d2,
+/// GPL-3.0-or-later.) A level of a loaded handle not yet sent to the card is
+/// read from its upload memory (`mips::level_image`, `tight_upload`) with
+/// AVX2 streaming loads (MOVNTDQA) where every row is 32-byte aligned, instead
+/// of plain reads of write-combined memory, which can block for tens of
+/// milliseconds; the same bytes (`LARP_MIPS_UPLOAD_STREAM`). Off: plain reads,
+/// as JLVI 0.6.0.
+pub(crate) fn mips_upload_stream() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    env_bool_asked(
+        &ON,
+        "LARP_MIPS_UPLOAD_STREAM",
+        "unsent mip levels read from upload memory with streaming loads (larpcity #6555)",
+    )
+}
+
+/// (JLVI 0.6, maj-soir-larpcity.) Reads the switches of the evening's
+/// larpcity ports once, at the device's making, so that each says its state in
+/// the log even if what it changes never runs.
+pub(crate) fn say_maj_soir_larpcity() {
+    let _ = retire_released_views();
+    let _ = mips_upload_stream();
+}
+
+/// (JLVI 0.6, larpcity/larp#1450 via MiniXS v2.2.0-rc.6 by Androtim,
+/// GPL-3.0-or-later.) WDDM residency priorities by tier
+/// (`crate::residency_tiers`): render targets, depth textures and twins,
+/// frame-generation and sharpening surfaces and the card's heaps of placed
+/// buffers at `HIGH`, unordered-access textures and buffers and card memory the
+/// CPU maps above `NORMAL`, upload, read-back and shared memory at `LOW`
+/// (`LARP_RESIDENCY_PRIORITY`). Off: no priority is set but the alias pool's
+/// (`crate::poolheap`, `LARP_RESIDENCY_ALIAS_POOL`), as JLVI 0.6.0. Off until a
+/// measurement on a long game says: it changes what WDDM moves out of the card
+/// first, not only a bound.
+pub(crate) fn residency_priority() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    env_stability(&ON, "LARP_RESIDENCY_PRIORITY", "priorites de residence WDDM par palier (larpcity #1450, MiniXS v2.2.0-rc.6)")
+}
+
+/// (JLVI 0.6, larpcity/larp#6324 by ZerefDragnee1l and lysergia25, via MiniXS
+/// v2.2.0-rc.5, GPL-3.0-or-later.) What D3D12 leaves undefined is bound defined:
+/// a root constant buffer view the title did not set, or whose memory has no
+/// host copy, reads the 64 KiB of zeros (a root shader resource view already
+/// did); the stride and shift tables of a shader that picks buffers by view
+/// heap slot read a table-sized buffer of zeros when no view heap is set; a
+/// vertex or index buffer view is cut to the bytes its host copy has (`draw`).
+/// ON unless `0` or `off` (`LARP_SAFE_VIEWS`): the escape hatch, should a
+/// constant buffer view that read what the draw before left show otherwise.
+/// Off: as JLVI 0.6.0. (The `port-larpcity-1213` branch has the same port
+/// with this name off by default.)
+pub(crate) fn safe_views() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    env_bool(&ON, "LARP_SAFE_VIEWS", "stabilite : vues racines non posees lues comme des zeros, vues de sommets et d'index coupees a leur copie (larpcity #6324)")
+}
+
 /// (JLVI 0.5.3, vodka PR #1314.) The warm manifest is kept one file per
 /// identity beside the blobs (`warm-manifest-v1-<identity>.bin`): a run of
 /// another identity sharing the folder no longer replaces this one's. The
@@ -416,6 +501,531 @@ pub(crate) fn say_cpu_a_layer() {
     let _ = list7_borrow();
     let _ = blob_borrow();
     let _ = pass_no_echo();
+}
+
+// ---- vodka-rdna (VGLALALA/vodka-rdna, GPL-3.0-or-later; JLVI 0.6, 13/12) ----
+//
+// Ports of vodka-rdna's changes. A change for every card is behind a switch
+// OFF unless asked ([`env_stability`]), but for a pure fix with a test; a
+// change for AMD cards runs only when the host GPU is AMD's
+// (`larp_shader::emit::host_is_amd`), so an NVIDIA card keeps JLVI 0.6.0's
+// paths. Each switch is runtime-only (`crate::pipeline::manifest`'s
+// `RUNTIME_ONLY`, the vodka-rdna section) unless said otherwise.
+
+/// (JLVI 0.6, vodka-rdna.) A switch whose default follows the host GPU: unset
+/// (or empty), ON on an AMD card (vodka-rdna's default there) and OFF on any
+/// other (JLVI 0.6.0's path); `1`, `on`, `true` or `yes` turn it on and any
+/// other value off, on every card. Read once, after the host device is made
+/// (`larp_shader::emit::set_host_amd` comes before [`say_vodka_rdna`]); its
+/// state is said in the log at that first read.
+pub(crate) fn env_vendor(cell: &OnceLock<bool>, var: &str, label: &str) -> bool {
+    *cell.get_or_init(|| {
+        let amd = larp_shader::emit::host_is_amd();
+        let on = vendor_default(std::env::var_os(var).as_deref(), amd);
+        tracing::info!(
+            on,
+            amd,
+            "stabilite : {label} : {} ({var}, allume sur AMD, eteint ailleurs sauf 1, on, true ou yes)",
+            if on { "ACTIVE" } else { "eteint" }
+        );
+        on
+    })
+}
+
+/// [`env_vendor`]'s reading of a value: unset or empty, `amd`; else on only
+/// for `1`, `on`, `true` or `yes` (trimmed, any case).
+pub(crate) fn vendor_default(value: Option<&std::ffi::OsStr>, amd: bool) -> bool {
+    match value.and_then(|v| v.to_str()).map(str::trim) {
+        None | Some("") => amd,
+        Some(v) => ["1", "on", "true", "yes"].iter().any(|asked| v.eq_ignore_ascii_case(asked)),
+    }
+}
+
+#[cfg(test)]
+mod vodka_rdna_tests {
+    use super::vendor_default;
+    use std::ffi::OsStr;
+
+    /// (JLVI 0.6, vodka-rdna.) Unset, a vendor switch is on for AMD and off for
+    /// any other card (JLVI 0.6.0's path on NVIDIA); a value decides on every card.
+    #[test]
+    fn a_vendor_switch_is_off_on_nvidia_unless_asked() {
+        assert!(!vendor_default(None, false));
+        assert!(vendor_default(None, true));
+        for unset in ["", " ", "\t\r\n"] {
+            assert!(!vendor_default(Some(OsStr::new(unset)), false), "{unset:?}");
+            assert!(vendor_default(Some(OsStr::new(unset)), true), "{unset:?}");
+        }
+        for amd in [false, true] {
+            for on in ["1", " 1 ", "on", "TRUE", "yes"] {
+                assert!(vendor_default(Some(OsStr::new(on)), amd), "{on:?}");
+            }
+            for off in ["0", "off", "no", "false", "2"] {
+                assert!(!vendor_default(Some(OsStr::new(off)), amd), "{off:?}");
+            }
+        }
+    }
+}
+
+// Lot M (memory, ray tracing):
+
+/// (JLVI 0.6, vodka-rdna `9cd83d0` by VGLALALA, v1.4.1-pre.1, issues #69, #52,
+/// #35, #32, #88.) Past the system's own card memory budget (Windows pages card
+/// memory out: hitches of seconds, 5-7 fps on 8 GB cards), the streaming
+/// pressure may rise to its top (`cardmem` `Pressure::step`), and every card
+/// heap empty for a second is let go, on any card (`heaps`
+/// `trim_idle_card_spare`). `LARP_VRAM_OVER_BUDGET`, [`env_vendor`]: on by
+/// default on AMD, off elsewhere (JLVI 0.6.0: the pressure holds at 2 past the
+/// target, and only a tight card's heaps go, one at a time after 5 s).
+pub(crate) fn vram_over_budget() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    env_vendor(&ON, "LARP_VRAM_OVER_BUDGET", "memoire de la carte au-dela du budget du systeme : pression jusqu'a 4, tas vides lacher apres 1 s (vodka-rdna 9cd83d0)")
+}
+
+/// (JLVI 0.6, vodka-rdna `9cd83d0`, issue #84.) The ray tracing work's UAV
+/// barriers on what the title wrote are global (`rt` `scoped_or_global`):
+/// before the index and position decoders, before the instance pass that waits
+/// for prior work, before builds no preparation pass ordered, and after builds
+/// on the title's scratch. `LARP_RT_GLOBAL_BARRIERS`, [`env_vendor`]: on by
+/// default on AMD, off elsewhere (JLVI 0.6.0's scoped barriers).
+pub(crate) fn rt_global_barriers() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    env_vendor(&ON, "LARP_RT_GLOBAL_BARRIERS", "barrieres globales du lancer de rayons sur ce que le titre ecrit (vodka-rdna 9cd83d0)")
+}
+
+/// (JLVI 0.6, vodka-rdna `aa1e59c`, from port-gellhorn.) How many of the first
+/// frames that trace are held back (`rt` `held`): `LARP_RT_HOLD_FRAMES`, a
+/// number; unset (or unreadable), 60 on AMD and 0 elsewhere (nothing held:
+/// JLVI 0.6.0's path). Read once, after the host device is made; said in the
+/// log then.
+pub(crate) fn rt_hold_frames() -> u64 {
+    static FRAMES: OnceLock<u64> = OnceLock::new();
+    *FRAMES.get_or_init(|| {
+        let amd = larp_shader::emit::host_is_amd();
+        let frames = hold_frames_of(std::env::var("LARP_RT_HOLD_FRAMES").ok().as_deref(), amd);
+        tracing::info!(
+            frames,
+            amd,
+            on = frames > 0,
+            "stabilite : premieres images du lancer de rayons retenues (vodka-rdna aa1e59c) : {} \
+             (LARP_RT_HOLD_FRAMES, 60 sur AMD, 0 ailleurs sauf un nombre)",
+            if frames > 0 { "ACTIVE" } else { "eteint" }
+        );
+        frames
+    })
+}
+
+/// [`rt_hold_frames`]' reading of a value.
+pub(crate) fn hold_frames_of(asked: Option<&str>, amd: bool) -> u64 {
+    asked.and_then(|v| v.trim().parse().ok()).unwrap_or(if amd { 60 } else { 0 })
+}
+
+// Lot B (frame generation, FSR, Anti-Lag 2, pacing):
+//
+// FSR frame generation's own presents (`dlssfg` `Presenting`: FSR only; with
+// DLSS, Streamline shows the frames and none of this runs). Each follows the
+// host GPU ([`env_vendor`]): vodka-rdna's path on an AMD card, JLVI 0.6.0's on
+// any other unless asked.
+
+/// (vodka-rdna c9f396f, adapted from larp-amd a4d98c2 / PR 622 and
+/// port-gellhorn.) FSR frame generation draws into the back buffer's own size
+/// (its description, each present) and a picture of another shape in the
+/// largest centred part of its shape, bars cleared (`dlssfg::draw_plan`,
+/// `planes::fit_viewport`; `LARP_FG_FIT`). Off: the size asked at the last
+/// resize, the picture stretched, as JLVI 0.6.0.
+pub(crate) fn fg_fit() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    env_vendor(&ON, "LARP_FG_FIT", "generation d'images FSR dessinee a la taille du tampon (vodka-rdna c9f396f)")
+}
+
+/// (vodka-rdna 00ca6b0, adapted from larp-nomesh-patch.) On another picture
+/// size or generated count, a feature made for other inputs or a new swap
+/// chain, FSR frame generation waits for our lists, lets go of the old
+/// pictures or feature (and on a new swap chain of what waits to be shown)
+/// before making the new ones, and starts anew; a frame with no feature yet
+/// resets too (`LARP_FG_LET_GO`). Off: both sets live at once, as JLVI 0.6.0.
+pub(crate) fn fg_let_go() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    env_vendor(&ON, "LARP_FG_LET_GO", "generation d'images FSR : anciennes images lachees a un changement (vodka-rdna 00ca6b0)")
+}
+
+/// (vodka-rdna 1007597, `crate::fgcadence` from larp-nomesh-patch.) FSR frame
+/// generation's pace follows the title's present cadence: a step over 250 ms
+/// or of nothing starts it again, a hitch (over twice the last step and 40 ms
+/// more) is not generated to (presented as it is, counted), the pace is the
+/// mean of the last two steps never longer than the last, and FidelityFX is
+/// given the step clamped to 4..250 ms (`LARP_FG_CADENCE`). Off: the mean of
+/// the last two steps clamped to 4..100 ms (`crate::pacing::smoothed`, with
+/// `LARP_PACER_SMOOTH`), as JLVI 0.6.0.
+pub(crate) fn fg_cadence() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    env_vendor(&ON, "LARP_FG_CADENCE", "generation d'images FSR : garde de cadence (vodka-rdna 1007597)")
+}
+
+/// (vodka-rdna 82f9bf4, from larp-nomesh-patch.) FSR frame generation starts
+/// anew at a camera jump the title does not mark: an axis turned by more than
+/// about a third of the field of view, moved more than 5 units or zoomed by
+/// more than 15% (`dlssfg::camera_cut`; `LARP_FG_CAMERA_CUT`). Off: only the
+/// title's resets, as JLVI 0.6.0.
+pub(crate) fn fg_camera_cut() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    env_vendor(&ON, "LARP_FG_CAMERA_CUT", "generation d'images FSR : remise a zero sur un saut de camera (vodka-rdna 82f9bf4)")
+}
+
+/// (vodka-rdna feb5033, adapted from Project ReVIve.) FSR frame generation's
+/// own presents at interval 0, tearing allowed where the system can, even with
+/// `LARP_VSYNC=1` (`dlssfg::fg_present_params`; `LARP_FG_PRESENT_NOW`). Off:
+/// the title's interval and flags, as JLVI 0.6.0 (the same without
+/// `LARP_VSYNC=1`).
+pub(crate) fn fg_present_now() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    env_vendor(&ON, "LARP_FG_PRESENT_NOW", "generation d'images FSR : presents sans attendre la synchro (vodka-rdna feb5033)")
+}
+
+/// (vodka-rdna 4bc17a6, adapted from Project ReVIve.) FSR frame generation's
+/// pacer, woken past several deadlines, shows the newest due picture, never
+/// skipping the title's own; the skipped ones are counted as let go
+/// (`dlssfg::take_due`; `LARP_FG_TAKE_DUE`). Off: each in turn, as JLVI 0.6.0.
+pub(crate) fn fg_take_due() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    env_vendor(&ON, "LARP_FG_TAKE_DUE", "generation d'images FSR : le rythmeur en retard montre la plus recente (vodka-rdna 4bc17a6)")
+}
+
+/// (vodka-rdna c4c4647 by lalatarkas, a port of LarpCity d61fde2856d0 / Zelbrad
+/// VIda-LARP 6426a77 and of MiniXS v2.1.2's pace anchor; on by default since
+/// vodka-rdna 72a4ee1.) The title's frame start after a missed tick is paced
+/// from the last start plus the interval (a stall rebases), not to the clock's
+/// next tick (`frame::wait`, `frame::paced_start`); with FSR 2x the title's own
+/// picture is held until the first generated one is done on the card, 24 ms at
+/// most (`dlssfg::anchor_shift`; `LARP_EVEN_PACING`). Unlike the others of this
+/// lot it changes every card's frame waits when asked; off: JLVI 0.6.0's.
+pub(crate) fn even_pacing() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    env_vendor(&ON, "LARP_EVEN_PACING", "images du titre commencees a intervalles reguliers (vodka-rdna c4c4647)")
+}
+
+// Lot C (memory and CPU performance, textures, tools):
+
+/// Set by [`say_vodka_rdna`]: the host GPU's vendor is known from then on.
+static LOT_C_VENDOR_KNOWN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// [`env_vendor`] for a switch that may be read before the host device is
+/// made (the vendor is not known then): until [`say_vodka_rdna`], the
+/// variable's value on a non-AMD card (JLVI 0.6.0's path unless asked), not
+/// kept; from then on, [`env_vendor`]'s, kept.
+fn env_vendor_late(cell: &OnceLock<bool>, var: &str, label: &str) -> bool {
+    if let Some(on) = cell.get() {
+        return *on;
+    }
+    if !LOT_C_VENDOR_KNOWN.load(std::sync::atomic::Ordering::Acquire) {
+        return vendor_default(std::env::var_os(var).as_deref(), false);
+    }
+    env_vendor(cell, var, label)
+}
+
+/// (JLVI 0.6, vodka-rdna `5b8061e` by Sting Zhang, from VictoryX-dev/Revive
+/// PR #106, LarpCity #5707.) The fed heap in card memory the CPU maps
+/// (`heapfeed::direct`, `LARP_HEAP_DIRECT`): vodka-rdna asks for it unless set
+/// to `0`; JLVI asks for it on an AMD card unless set otherwise, and on any
+/// other card only when asked, as JLVI 0.6.0 ([`env_vendor`]).
+pub(crate) fn heap_direct() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    env_vendor_late(&ON, "LARP_HEAP_DIRECT", "tas fed en memoire de la carte vue du processeur (vodka-rdna 5b8061e, Revive #106)")
+}
+
+/// (JLVI 0.6, vodka-rdna `ff63505` by Sting Zhang, from VictoryX-dev/Revive
+/// PR #107.) The adaptive reads and uploads, as a group (`LARP_ADAPTIVE_IO`,
+/// [`env_vendor`]: on an AMD card unless set otherwise, elsewhere only when
+/// asked): DirectStorage's staging floor by the PC's memory and its default
+/// worker cap (`larp_hle` `dstorage`), the spare upload arenas kept 60 s idle
+/// instead of 5 (`staging`), and streamed textures' late reads on a pool of
+/// threads sharded by texture (`texevents`). Each upstream variable
+/// (`LARP_DSTORAGE_STAGING_MB`, `LARP_STAGING_IDLE_MS`, `LARP_TEXEVENT_THREADS`)
+/// set to a value applies on every card, group or not.
+pub(crate) fn adaptive_io() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    env_vendor_late(&ON, "LARP_ADAPTIVE_IO", "lectures et envois adaptatifs (vodka-rdna ff63505, Revive #107)")
+}
+
+/// (JLVI 0.6, vodka-rdna `9cd83d0`, v1.4.1-pre.1.) On a card under 10 GiB
+/// (`cardmem::tight_budget`), the owned copies' slab heaps keep 16 MiB of
+/// slack instead of 64, and no new one is made while the card's use is at its
+/// target (`ownedslab`, `LARP_COPY_SLAB_TIGHT`, [`env_vendor`]).
+pub(crate) fn copy_slab_tight() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    env_vendor_late(&ON, "LARP_COPY_SLAB_TIGHT", "tas des copies serres sur les cartes de moins de 10 Gio (vodka-rdna 9cd83d0)")
+}
+
+/// (JLVI 0.6, vodka-rdna `abd7f39`, from SousaTrashBin/larp 6827d49.) The
+/// console sampler's secondary level bias (word 12), where the title puts its
+/// upscaler's, is added to the host sampler's (`sampler::console`,
+/// `LARP_SECONDARY_BIAS`, [`env_vendor`]): sharper textures under an upscaler.
+/// Off on a non-AMD card unless asked: there word 11 is taken bit for bit and
+/// JLVI's own bias policy (`LARP_MIP_BIAS`) stays as it was.
+pub(crate) fn secondary_bias() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    env_vendor_late(&ON, "LARP_SECONDARY_BIAS", "biais de niveau secondaire du titre ajoute aux samplers (vodka-rdna abd7f39)")
+}
+
+/// (JLVI 0.6, vodka-rdna `35afbfb`, from SousaTrashBin/larp 908203b and
+/// cuddlyblanket/larp-frontier 803d9a4.) A draw of the title's shadows whose
+/// pipeline is still being made waits for it instead of being skipped
+/// (`pipeline::make` `lasting`, `LARP_SHADOW_WAIT`, [`env_vendor`]): a far
+/// cascade is drawn once and kept, so a skipped caster stayed missing.
+pub(crate) fn shadow_wait() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    env_vendor_late(&ON, "LARP_SHADOW_WAIT", "les ombres attendent leur pipeline au lieu d'etre sautees (vodka-rdna 35afbfb)")
+}
+
+/// (JLVI 0.6, vodka-rdna `4a4dec9`.) `LARP_D3D12_DRED=hw` without the
+/// auto-breadcrumbs: the faulting address and its allocations only (`host`
+/// `create`, `LARP_DRED_HW_LIGHT`, OFF unless asked: it is read before the
+/// device is made, when the vendor is not known). Off, `hw` forces them on, as
+/// JLVI 0.6.0; never with `LARP_RT_DIAG`, which reads them.
+pub(crate) fn dred_hw_light() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    env_stability(&ON, "LARP_DRED_HW_LIGHT", "LARP_D3D12_DRED=hw sans les breadcrumbs (vodka-rdna 4a4dec9)")
+}
+
+#[cfg(test)]
+mod lot_c_tests {
+    use super::{LOT_C_VENDOR_KNOWN, env_vendor_late, vendor_default};
+    use std::ffi::OsStr;
+    use std::sync::OnceLock;
+
+    /// (JLVI 0.6, vodka-rdna lot C.) On a non-AMD card the lot's switches keep
+    /// JLVI 0.6.0's path unless asked; `LARP_HEAP_DIRECT`'s values that asked
+    /// for it before still do, and unset it is off there.
+    #[test]
+    fn lot_c_switches_keep_jlvis_path_on_nvidia() {
+        assert!(!vendor_default(None, false));
+        for on in ["1", "on", "true", " TRUE "] {
+            assert!(vendor_default(Some(OsStr::new(on)), false), "{on:?}");
+        }
+        for off in ["0", "off", "no", "2"] {
+            assert!(!vendor_default(Some(OsStr::new(off)), false), "{off:?}");
+            assert!(!vendor_default(Some(OsStr::new(off)), true), "{off:?}");
+        }
+        // Before the vendor is known: a non-AMD card's reading, not kept.
+        let cell = OnceLock::new();
+        if !LOT_C_VENDOR_KNOWN.load(std::sync::atomic::Ordering::Acquire)
+            && std::env::var_os("LARP_LOT_C_NEVER_SET").is_none()
+        {
+            assert!(!env_vendor_late(&cell, "LARP_LOT_C_NEVER_SET", "test"));
+            assert!(cell.get().is_none(), "not kept before the vendor is known");
+        }
+    }
+}
+
+// Lot D (title features, settings, menus):
+
+/// (JLVI 0.6, vodka-rdna `792daea` by VGLALALA.) A list of the title's creations a
+/// release ships in `pipelines-list/` beside the program is taken by a cache with
+/// none, and `prepare-shaders` stores the containers it names from the user's own
+/// game files (`pipeline::created` `adopt_shipped`, `wanted_containers`;
+/// `LARP_PIPELINE_LIST`). Off: neither, as JLVI 0.6.0.
+pub(crate) fn pipeline_list() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    env_stability(&ON, "LARP_PIPELINE_LIST", "liste livree des pipelines du jeu prise par un cache neuf (vodka-rdna 792daea)")
+}
+
+
+/// Reads vodka-rdna's switches of this crate once, at the start (beside
+/// [`say_cpu_a_layer`]), so that each says its state in the log even if what it
+/// changes never runs.
+pub(crate) fn say_vodka_rdna() {
+    // Lot M:
+    let _ = vram_over_budget();
+    let _ = rt_global_barriers();
+    let _ = rt_hold_frames();
+    // Lot B:
+    crate::antilag::say();
+    let _ = fg_fit();
+    let _ = fg_let_go();
+    let _ = fg_cadence();
+    let _ = fg_camera_cut();
+    let _ = fg_present_now();
+    let _ = fg_take_due();
+    let _ = even_pacing();
+    // Lot C:
+    LOT_C_VENDOR_KNOWN.store(true, std::sync::atomic::Ordering::Release);
+    let _ = heap_direct();
+    let _ = adaptive_io();
+    let _ = copy_slab_tight();
+    let _ = secondary_bias();
+    // (before the static samplers are primed: `LARP_ANISOTROPY`, not runtime-only)
+    let _ = crate::sampler::anisotropy_floor();
+    let _ = shadow_wait();
+    let _ = dred_hw_light();
+    crate::frametimes::say();
+    // Lot D:
+    let _ = pipeline_list();
+}
+
+// ---- end of vodka-rdna ----
+
+// ---- larpcity's main of 11 to 13/12 (JLVI, branch port-larpcity-1213) ----
+//
+// Fixes and savings taken from larpcity (github.com/larpcity/larp, main),
+// each behind a switch that is OFF unless set to `1`, `on`, `true` or `yes`
+// ([`env_bool_asked`]): off, each path is JLVI 0.6.0's. (larpcity #5930, ported
+// on that branch, is already in JLVI 0.6.0 through vodka v0.7.0, switchless.) Each is said in the
+// log at the start (`perf: ...`, with `on=`), and each is runtime-only
+// (`crate::pipeline::manifest`'s `RUNTIME_ONLY`, checked there against
+// [`LARPCITY_1213`]): none changes a translation, a root signature, a
+// description or a static sampler.
+
+/// Every switch of this section, for the manifest's test.
+#[cfg(test)]
+pub(crate) const LARPCITY_1213: &[&str] = &["LARP_COMMITTED_RT_PLACED_TEST", "LARP_ALIAS_CHECK"];
+
+/// larpcity #3285 (PR #4573, `512cfb7a63` and `d063ce6aae`, by Rudra; the
+/// same variable as larpcity's): a render target (not ray tracing) of one
+/// sample in R8G8B8A8_UNORM, _SRGB, B8G8R8A8_UNORM or R10G10B10A2_UNORM that
+/// `crate::resource` `host_texture` would make committed is placed at offset 0
+/// of a heap of its own, discarded and cleared to 0 on a queue of its own
+/// (`crate::placedrt`). On the NVIDIA driver of #3285 (621.40) a committed one
+/// takes three times its allocation size of the card's memory. A refused step
+/// makes it committed as before. Off: committed, as JLVI 0.6.0.
+pub(crate) fn committed_rt_placed() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    env_bool_asked(
+        &ON,
+        "LARP_COMMITTED_RT_PLACED_TEST",
+        "render targets of one sample in 8-bit or 10-bit formats placed in a heap of their own, not committed (larpcity #3285)",
+    )
+}
+
+/// larpcity #1998 (`5345a1c960`, by egemego): the copy plan of a view the
+/// title placed in a texture's memory in another format (`crate::texture`
+/// `alias`: a direct `CopyResource` with `LARP_ALIAS_DIRECT`, on by default,
+/// or a copy through a buffer) is checked at each use against the source and
+/// view textures as they are now, and made again where they changed (another
+/// size, format, levels or layers). Off: a plan is kept by the view's object
+/// until the title releases it, whatever texture lies under the view since,
+/// as JLVI 0.6.0.
+pub(crate) fn alias_check() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    env_bool_asked(
+        &ON,
+        "LARP_ALIAS_CHECK",
+        "alias copy plans checked against the textures under the view, made again where they changed (larpcity #1998)",
+    )
+}
+
+/// Reads the switches of this section once, at the start, so that each says
+/// its state in the log even if what it changes never runs.
+pub(crate) fn say_larpcity_1213() {
+    let _ = committed_rt_placed();
+    let _ = alias_check();
+}
+
+#[cfg(test)]
+mod larpcity_1213_tests {
+    /// (JLVI, port-larpcity-1213.) Nothing asked, every switch of the section
+    /// is off: JLVI 0.6.0's paths.
+    #[test]
+    fn the_larpcity_1213_switches_are_off_by_default() {
+        let unset = |var: &str| std::env::var_os(var).is_none();
+        if unset("LARP_COMMITTED_RT_PLACED_TEST") {
+            assert!(!super::committed_rt_placed());
+        }
+        if unset("LARP_ALIAS_CHECK") {
+            assert!(!super::alias_check());
+        }
+    }
+
+    /// (JLVI, port-larpcity-1213.) Each switch is a `LARP_` name, upper case,
+    /// listed once.
+    #[test]
+    fn the_larpcity_1213_switches_are_listed_once() {
+        let mut seen = std::collections::HashSet::new();
+        for knob in super::LARPCITY_1213 {
+            assert!(seen.insert(*knob), "{knob} is listed twice");
+            assert!(knob.starts_with("LARP_") && *knob == knob.to_ascii_uppercase(), "{knob}");
+        }
+    }
+}
+
+/// (JLVI, port-minixs-amd-1213; larp-amd 4.7.3 `3b762b7915`, its issues 1140 and 1142.) The
+/// title's holds for its pipelines (`pipeline::make` `progress`, `wait_until_all_made`) end
+/// once none has been made for 180 s with some waiting, and the log says what the workers and
+/// the queue were at (`LARP_PIPELINE_HOLD_STUCK`, default off: both waits without limit, as
+/// JLVI 0.5.4).
+pub(crate) fn pipeline_hold_stuck() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    env_bool_asked(
+        &ON,
+        "LARP_PIPELINE_HOLD_STUCK",
+        "pipelines: the title's hold ends after 180 s with none made, the workers' state said (larp-amd 4.7.3)",
+    )
+}
+
+/// (JLVI, port-minixs-amd-1213; larp-amd 4.7.3's launcher check, its issues 1116, 1149 and
+/// 1151.) A line at the start on Windows' memory: RAM, commit limit and what is left, the page
+/// files' sizes, and a warning when their size is set and RAM and page file together are under
+/// 56 GB (`crate::memcheck`; `LARP_MEMORY_CHECK`, default off: nothing read, nothing said).
+pub(crate) fn memory_check() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    env_bool_asked(
+        &ON,
+        "LARP_MEMORY_CHECK",
+        "memory: Windows' RAM, commit and page file said at the start, short of 56 GB warned (larp-amd 4.7.3)",
+    )
+}
+
+/// The switches of the port-minixs-amd-1213 branch, read once when the host is made, so that
+/// each says its state at the start of every log (`perf: ... (VAR) on=false`); with
+/// `LARP_MEMORY_CHECK`, Windows' memory then.
+pub(crate) fn say_minixs_amd_1213() {
+    let _ = pipeline_hold_stuck();
+    if memory_check() {
+        crate::memcheck::say();
+    }
+}
+
+#[cfg(test)]
+mod minixs_amd_1213_tests {
+    /// (JLVI, port-minixs-amd-1213.) Nothing asked, every switch of the branch is off: JLVI
+    /// 0.5.4's paths.
+    #[test]
+    fn the_branch_switches_are_off_by_default() {
+        if std::env::var_os("LARP_PIPELINE_HOLD_STUCK").is_none() {
+            assert!(!super::pipeline_hold_stuck());
+        }
+        if std::env::var_os("LARP_MEMORY_CHECK").is_none() {
+            assert!(!super::memory_check());
+        }
+    }
+
+    /// (JLVI, port-minixs-amd-1213.) Each is on only for the words that say on, as every
+    /// switch kept off until a measurement says otherwise ([`super::env_bool_asked`]).
+    #[test]
+    fn the_branch_switches_take_only_the_words_that_say_on() {
+        use std::ffi::OsStr;
+        for v in ["", "0", "off", "no", "false", "180", "auto"] {
+            assert!(!super::flag_asked(Some(OsStr::new(v))), "{v:?}");
+        }
+        for v in ["1", " on ", "TRUE", "yes"] {
+            assert!(super::flag_asked(Some(OsStr::new(v))), "{v:?}");
+        }
+    }
+}
+
+#[cfg(test)]
+mod maj_soir_tests {
+    /// (JLVI 0.6, maj-soir-larpcity.) Nothing asked, each switch of the
+    /// evening's larpcity ports is off: JLVI 0.6.0's paths.
+    #[test]
+    fn the_evening_larpcity_switches_are_off_by_default() {
+        let unset = |var: &str| std::env::var_os(var).is_none();
+        if unset("LARP_RETIRE_RELEASED_VIEWS") {
+            assert!(!super::retire_released_views());
+        }
+        if unset("LARP_MIPS_UPLOAD_STREAM") {
+            assert!(!super::mips_upload_stream());
+        }
+    }
 }
 
 #[cfg(test)]

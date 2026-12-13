@@ -34,6 +34,17 @@ if ($Help) {
     return
 }
 
+# PowerShell 7 binds a $null argument to an empty string, so SetEnvironmentVariable
+# would leave a variable set to "" instead of removing it. Cargo rejects an empty
+# CARGO_PROFILE_RELEASE_CODEGEN_UNITS, so remove the variable explicitly.
+function Set-ProcessEnvironmentVariable([string]$Name, $Value) {
+    if ($null -eq $Value) {
+        Remove-Item -LiteralPath "Env:$Name" -ErrorAction SilentlyContinue
+    } else {
+        [Environment]::SetEnvironmentVariable($Name, [string]$Value, 'Process')
+    }
+}
+
 function Find-Dxc {
     if ($env:DXC) {
         $command = Get-Command -Name $env:DXC -CommandType Application -ErrorAction SilentlyContinue |
@@ -79,21 +90,21 @@ function Assert-BuildId([string]$Name, [byte[]]$Bytes, [string]$Expected) {
 # Runs a native command in a folder with extra environment variables, restoring them after.
 function Invoke-Build([string]$Dir, [hashtable]$Env, [scriptblock]$Command) {
     $previous = @{}
-    foreach ($name in $Env.Keys) {
-        $previous[$name] = [Environment]::GetEnvironmentVariable($name, 'Process')
-        [Environment]::SetEnvironmentVariable($name, $Env[$name], 'Process')
-    }
     Push-Location -LiteralPath $Dir
-    # cargo reports progress on stderr; with output redirected, Windows PowerShell
-    # turns each line into an error record, so failure is judged by the exit code alone.
-    $ErrorActionPreference = 'Continue'
     try {
+        foreach ($name in $Env.Keys) {
+            $previous[$name] = [Environment]::GetEnvironmentVariable($name, 'Process')
+            Set-ProcessEnvironmentVariable $name $Env[$name]
+        }
+        # Windows PowerShell turns redirected cargo progress on stderr into
+        # error records. Judge the native command by its exit code.
+        $ErrorActionPreference = 'Continue'
         & $Command
         if ($LASTEXITCODE -ne 0) { throw "Build step in '$Dir' failed with exit code $LASTEXITCODE." }
     } finally {
         Pop-Location
         foreach ($name in $previous.Keys) {
-            [Environment]::SetEnvironmentVariable($name, $previous[$name], 'Process')
+            Set-ProcessEnvironmentVariable $name $previous[$name]
         }
     }
 }
@@ -113,11 +124,11 @@ if ($dirty -and -not $AllowDirty) {
 
 # One version everywhere: the workspace's (Cargo.toml [workspace.package]) and the newest
 # CHANGELOG.md entry's.
-$version = ([regex]::Match((Get-Content -Raw (Join-Path $repo 'Cargo.toml')),
+$version = ([regex]::Match((Get-Content -Raw -LiteralPath (Join-Path $repo 'Cargo.toml')),
     '(?ms)^\[workspace\.package\].*?^version\s*=\s*"([^"]+)"')).Groups[1].Value
 $versions = [ordered]@{
     'Cargo.toml' = $version
-    'CHANGELOG.md' = ([regex]::Match((Get-Content -Raw (Join-Path $repo 'CHANGELOG.md')), '(?m)^## (\d+\.\d+\.\d+)')).Groups[1].Value
+    'CHANGELOG.md' = ([regex]::Match((Get-Content -Raw -LiteralPath (Join-Path $repo 'CHANGELOG.md')), '(?m)^## (\d+\.\d+\.\d+)')).Groups[1].Value
 }
 if (-not $version -or @($versions.Values | Select-Object -Unique).Count -ne 1) {
     throw "Versions disagree: $(($versions.GetEnumerator() | ForEach-Object { "$($_.Key)=$($_.Value)" }) -join ', ')."
@@ -157,12 +168,20 @@ Assert-BuildId 'jlvi.exe' ([IO.File]::ReadAllBytes($exe)) $buildId
 # build.rs writes shader output below the checkout, independent of CARGO_TARGET_DIR.
 $shaderSource = Join-Path $repo 'shaders\replace'
 $shaderOutput = Join-Path $repo 'target\shader-replace'
-# Exclude shaders listed in RETIRED (crates/larp-gpu/src/shader_replace.rs) so clean installs
-# do not ship unused graphics-stage replacements or log "is retired" lines on boot (#227).
-$shaderReplaceRs = Get-Content -Raw (Join-Path $repo 'crates\larp-gpu\src\shader_replace.rs')
-$retiredBlock = [regex]::Match($shaderReplaceRs, '(?s)const RETIRED:\s*&\[&str\]\s*=\s*&\[(.*?)\];').Groups[1].Value
-$retiredShaders = @([regex]::Matches($retiredBlock, '"([0-9a-f]{16}\.(?:compute|pixel|vertex|mesh))"') |
-    ForEach-Object { $_.Groups[1].Value.ToLowerInvariant() })
+# Exclude shaders listed in RETIRED (crates/larp-gpu/src/retired_shaders.rs) so clean installs
+# do not ship retired replacements or log "is retired" lines on boot (#227).
+$shaderReplaceRs = Get-Content -Raw -LiteralPath (Join-Path $repo 'crates\larp-gpu\src\retired_shaders.rs')
+# Fail closed if the Rust format changes, even if some entries still look valid.
+$retiredBlocks = [regex]::Matches(($shaderReplaceRs -replace '(?m)//.*$', ''),
+    '(?ms)^[ \t]*const RETIRED:\s*&\[&str\]\s*=\s*&\[(.*?)\];')
+if ($retiredBlocks.Count -ne 1) { throw 'Expected one RETIRED shader list in retired_shaders.rs.' }
+$retiredBlock = $retiredBlocks[0].Groups[1].Value.Trim() -replace ',$', ''
+$retiredShaders = foreach ($entry in $retiredBlock.Split(',')) {
+    if ($entry.Trim() -cnotmatch '^"([0-9a-f]{16}\.(?:compute|pixel|vertex|mesh))"$') {
+        throw "Invalid or empty RETIRED shader entry in retired_shaders.rs: '$entry'."
+    }
+    $Matches[1]
+}
 $latestInclude = Get-ChildItem -LiteralPath (Join-Path $repo 'shaders') -File -Recurse |
     Where-Object Extension -In '.hlsli', '.h' |
     Sort-Object LastWriteTimeUtc -Descending |
@@ -175,12 +194,7 @@ $sources = @(Get-ChildItem -LiteralPath $shaderSource -File |
     })
 if (-not ($sources | Where-Object Extension -EQ '.hlsl')) { throw 'No replacement shader sources found.' }
 
-$shaderFiles = foreach ($source in $sources) {
-    $name = if ($source.Extension -eq '.hlsl') {
-        [IO.Path]::ChangeExtension($source.Name, '.dxil')
-    } else {
-        $source.Name
-    }
+function Get-ShaderOutput([IO.FileInfo]$source, [string]$name) {
     $path = Join-Path $shaderOutput $name
     if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "Missing shader output '$path'." }
     $output = Get-Item -LiteralPath $path
@@ -195,6 +209,26 @@ $shaderFiles = foreach ($source in $sources) {
     $output
 }
 
+# Only this compute shader has an unoptimized Blackwell variant. Keep the
+# relative paths explicit so an old or unrelated output cannot enter the ZIP.
+$shadowName = '191ecaed66eea3b1.compute.dxil'
+$shaderFiles = [ordered]@{}
+foreach ($source in $sources) {
+    $name = if ($source.Extension -eq '.hlsl') {
+        [IO.Path]::ChangeExtension($source.Name, '.dxil')
+    } else {
+        $source.Name
+    }
+    $shaderFiles[$name] = Get-ShaderOutput $source $name
+    if ($name -eq $shadowName) {
+        $odName = "nvidia-od/$shadowName"
+        $od = Get-ShaderOutput $source $odName
+        if ((Get-FileHash -LiteralPath $od.FullName).Hash -eq (Get-FileHash -LiteralPath $shaderFiles[$name].FullName).Hash) {
+            throw "Blackwell shader '$odName' is identical to the optimized shader. Rebuild before packaging."
+        }
+        $shaderFiles[$odName] = $od
+    }
+}
 
 $package = 'jlvi-win64'
 $zipName = "$package.zip"
@@ -234,6 +268,16 @@ if (Test-Path -LiteralPath $release) {
         }
         if ($item.PSIsContainer -and $subfolders.ContainsKey($item.Name)) {
             foreach ($file in Get-ChildItem -LiteralPath $item.FullName -Force) {
+                if ($item.Name -eq 'shader-replace' -and $file.PSIsContainer -and $file.Name -eq 'nvidia-od' -and
+                    -not ($file.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+                    foreach ($od in Get-ChildItem -LiteralPath $file.FullName -Force) {
+                        if ($od.PSIsContainer -or ($od.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+                            $od.Name -ne $shadowName) {
+                            throw "Move '$($od.FullName)' out of the release folder before rebuilding."
+                        }
+                    }
+                    continue
+                }
                 if ($file.PSIsContainer -or ($file.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
                     $file.Name -notmatch $subfolders[$item.Name]) {
                     throw "Move '$($file.FullName)' out of the release folder before rebuilding."
@@ -254,15 +298,18 @@ try {
     foreach ($name in $copies.Keys) {
         Copy-Item -LiteralPath (Join-Path $repo $copies[$name]) -Destination (Join-Path $payload $name)
     }
-    foreach ($shader in $shaderFiles) {
-        Copy-Item -LiteralPath $shader.FullName -Destination (Join-Path $payload 'shader-replace')
+    if ($shaderFiles.Contains("nvidia-od/$shadowName")) {
+        New-Item -ItemType Directory -Path (Join-Path $payload 'shader-replace\nvidia-od') | Out-Null
+    }
+    foreach ($name in $shaderFiles.Keys) {
+        Copy-Item -LiteralPath $shaderFiles[$name].FullName -Destination (Join-Path $payload "shader-replace/$name")
     }
 
     Add-Type -AssemblyName System.IO.Compression
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     $zip = Join-Path $stage $zipName
     $entryNames = @('jlvi.exe') + @($copies.Keys) +
-        @($shaderFiles | ForEach-Object { "shader-replace/$($_.Name)" })
+        @($shaderFiles.Keys | ForEach-Object { "shader-replace/$_" })
     $archive = [IO.Compression.ZipFile]::Open($zip, [IO.Compression.ZipArchiveMode]::Create)
     try {
         foreach ($entryName in $entryNames) {
@@ -315,4 +362,4 @@ try {
     }
 }
 
-Write-Host "Wrote $(Join-Path $dist $zipName) and SHA256SUMS.txt: v$version, build $buildId ($(@($shaderFiles).Count) shader files)."
+Write-Host "Wrote $(Join-Path $dist $zipName) and SHA256SUMS.txt: v$version, build $buildId ($($shaderFiles.Count) shader files)."

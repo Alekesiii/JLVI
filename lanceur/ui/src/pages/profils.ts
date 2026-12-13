@@ -11,13 +11,15 @@ import {
   type EssaiVue,
   type ListeProfils,
   type ProfilVue,
+  appliquerProtocoleLab,
   choisirProfil,
   essayerProfil,
   listerProfils,
+  preparationLab,
   profilAMontrer,
 } from "./lanceur.js";
 import { detailsEssai, listeVerifications, phraseVerdict, resumeVerifications } from "./vues-lanceur.js";
-import { actionsProfils, enregistrementPaquet, messageProfilAjoute } from "./complements.js";
+import { actionsProfils, enregistrementPaquet, importSauvegardes, messageProfilAjoute } from "./complements.js";
 
 /** Ligne de fiche : libellé et valeur. */
 function ligneFiche(libelle: string, ...valeur: (Node | string | null)[]): HTMLElement[] {
@@ -205,6 +207,7 @@ class EcranProfils {
           ),
           ...ligneFiche(t("jouer.rendu"), el("span", "apercu-rendu", profil.apercu_rendu)),
         ),
+        importSauvegardes(profil.nom, profil.source, profil.donnees),
       ),
     );
 
@@ -227,6 +230,7 @@ class EcranProfils {
             t("profils.libelle.variables"),
             variables,
             profil.code_tiers ? etiquette("avert", t("jouer.code_tiers")) : null,
+            ...profil.risques.map((risque) => encadre("avert", null, el("p", null, risque))),
           ),
           ...ligneFiche(t("profils.libelle.arguments"), el("code", null, profil.arguments.join(" "))),
           ...ligneFiche(
@@ -240,9 +244,99 @@ class EcranProfils {
       ),
     );
 
+    zone.append(this.protocoleLab(profil));
     zone.append(this.zoneEssai);
     this.dessinerEssai();
     zone.append(this.instantanes(profil));
+  }
+
+  // ----- PortWatch Lab -----------------------------------------------------------------------------------------
+
+  /** Protocole du Lab : conforme ou non (pourquoi), préréglage en un clic (RT activé ou coupé), vérification du PC. */
+  private protocoleLab(profil: ProfilVue): HTMLElement {
+    const verification = profil.protocole_lab;
+    const [titre, ...lignes] = profil.protocole_lab_lignes;
+    const message = el("div", null);
+    message.setAttribute("aria-live", "polite");
+    const choix = el("select", null);
+    for (const [valeur, libelle] of [
+      ["dlss", "DLSS"],
+      ["fsr", "FSR"],
+      ["xess", "XeSS"],
+    ] as const) {
+      const option = el("option", null, libelle);
+      option.value = valeur;
+      option.selected = (verification.upscaler ?? "dlss") === valeur;
+      choix.append(option);
+    }
+    choix.setAttribute("aria-label", t("protocole_lab.choix_upscaler"));
+    const appliquer = (rt: "on" | "off"): void => {
+      message.replaceChildren(el("p", "sous attente", t("jouer.verification_en_cours")));
+      appliquerProtocoleLab(profil.nom, rt, choix.value).then(
+        async (texte) => {
+          const liste = await listerProfils();
+          if (!this.actif) {
+            return;
+          }
+          this.liste = liste;
+          this.profil = liste.profils.find((p) => p.nom === profil.nom) ?? this.profil;
+          this.dessinerListe();
+          this.dessinerFiche();
+          this.zoneFiche.prepend(encadre("ok", null, ...texte.split("\n").map((ligne) => el("p", null, ligne))));
+        },
+        (erreur: unknown) => message.replaceChildren(encadre("refus", null, el("p", null, texteErreur(erreur)))),
+      );
+    };
+    const preparation = el("div", null);
+    const verifier = (): void => {
+      preparation.replaceChildren(el("p", "sous attente", t("jouer.verification_en_cours")));
+      preparationLab(profil.nom).then(
+        (vue) => {
+          const ton = (etat: string): "ok" | "avert" | "neutre" => (etat === "pret" ? "ok" : etat === "a_faire" ? "avert" : "neutre");
+          preparation.replaceChildren(
+            el("h3", null, t("preparation_lab.titre")),
+            el("p", "sous", t("preparation_lab.aide")),
+            el(
+              "ul",
+              "puces",
+              ...vue.points.map((point) =>
+                el(
+                  "li",
+                  null,
+                  etiquette(ton(point.etat), point.etat === "pret" ? "OK" : point.etat === "a_faire" ? "!" : "?"),
+                  " ",
+                  point.texte,
+                  point.solution === null ? null : el("p", "sous", point.solution),
+                ),
+              ),
+            ),
+          );
+        },
+        (erreur: unknown) => preparation.replaceChildren(encadre("refus", null, el("p", null, texteErreur(erreur)))),
+      );
+    };
+    return el(
+      "section",
+      "section",
+      titreSection(t("protocole_lab.titre")),
+      el(
+        "div",
+        "ligne",
+        etiquette(verification.conforme ? "ok" : "avert", titre ?? verification.titre),
+      ),
+      el("ul", "puces", ...lignes.map((ligne) => el("li", null, ligne))),
+      el("p", "sous", t("protocole_lab.aide")),
+      el(
+        "div",
+        "actions",
+        choix,
+        bouton(t("protocole_lab.bouton_rt_active"), () => appliquer("on"), "btn"),
+        bouton(t("protocole_lab.bouton_rt_coupe"), () => appliquer("off"), "btn"),
+        bouton(t("preparation_lab.bouton"), verifier, "btn"),
+      ),
+      message,
+      preparation,
+    );
   }
 
   private instantanes(profil: ProfilVue): HTMLElement {

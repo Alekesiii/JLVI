@@ -189,15 +189,29 @@ struct Fit {
 /// #637: 2087 MB fits). 1080p, 1440p and 4K without ray tracing keep the third.
 /// An explicit target (`--stream-budget`) is never fitted.
 /// (JLVI: ported from MiniXS v2.2.0-rc.2, PR #637, Androtim.)
-fn auto_category_target(asked: u64, process_budget: u64, physical: u64, fit: Option<Fit>) -> u64 {
+///
+/// `nvidia_wine` (a discrete NVIDIA card under Wine/Proton): the same third
+/// on a card of any size, but at most [`NVIDIA_WINE_MOST`]. There the title's
+/// own budgets stream so much that the NVIDIA kernel driver fails a GPU
+/// mapping (`intermapRegisterDmaMapping: Failed to insert new mapping node`,
+/// then the run dies, sometimes with the PC): on an RTX 3080 12 GB, driver
+/// 620.73, a budget of 5000 MB had three of five runs end so, 3000 MB none.
+/// (vodka 0.7.0, PR #746. JLVI, fusion 0.7.0: `fit` still applies under that
+/// cap, and only lowers it; off Wine nothing changes.)
+fn auto_category_target(asked: u64, process_budget: u64, physical: u64, fit: Option<Fit>, nvidia_wine: bool) -> u64 {
     if asked != 0 {
         return asked;
     }
-    if physical == 0 || physical >= (10 << 30) {
+    if physical == 0 {
+        return 0;
+    }
+    // (vodka 0.7.0, PR #746) Under Wine a discrete NVIDIA card of any size is lowered.
+    if physical >= (10 << 30) && !nvidia_wine {
         return 0;
     }
     let available = process_budget.min(physical);
     let third = (available / 3) & !0xFFFF;
+    let third = if nvidia_wine { third.min(NVIDIA_WINE_MOST) } else { third };
     match fit {
         Some(f) if third != 0 => {
             third.min(compute_auto_stream_budget_bytes(available, f.rt, f.pixels))
@@ -295,12 +309,18 @@ fn output_pixels() -> u64 {
 // at all. Our `alloc_map` charges a map's blocks before its new small pages, as
 // the last of #2203's commits makes larpcity's do.
 
+/// [`auto_category_target`]'s most on a discrete NVIDIA card under Wine.
+/// (vodka 0.7.0, PR #746.)
+const NVIDIA_WINE_MOST: u64 = 3000 << 20;
+
 /// The target the launch asked for (`larp run --stream-budget`) lowers
 /// the category budgets in its ratio to the console pool. Where the
 /// launch asked for none and the adapter's dedicated
 /// memory is under 10 GiB, a third of the smaller of that and the
 /// process's card budget is used instead, held under MiniXS's continuous
-/// budget for the output size and ray tracing ([`auto_category_target`]).
+/// budget for the output size and ray tracing ([`auto_category_target`]);
+/// on a discrete NVIDIA card under Wine, of any size, at most 3000 MB too
+/// (vodka 0.7.0, PR #746).
 ///
 /// The title's budgets are constants its graphics init sets by the console
 /// it sees (`xmem_set_stream_budgets`). When a category is over budget,
@@ -327,8 +347,10 @@ fn lower_categories() {
     let fit_on = fit_switch_on(std::env::var("LARP_AUTO_STREAM_FIT").ok().as_deref());
     let fit = (explicit == 0 && fit_on)
         .then(|| Fit { rt: crate::rt::hardware_asked(), pixels: output_pixels() });
-    let third = auto_category_target(explicit, process, physical, None);
-    let asked = auto_category_target(explicit, process, physical, fit);
+    // (vodka 0.7.0) Apply PR #746 only to a discrete NVIDIA adapter under Wine.
+    let nvidia_wine = physical != 0 && crate::host::on_wine() && larp_shader::emit::host_nvidia();
+    let third = auto_category_target(explicit, process, physical, None, nvidia_wine);
+    let asked = auto_category_target(explicit, process, physical, fit, nvidia_wine);
     if explicit == 0 && third != 0 {
         match fit {
             Some(f) if asked < third => tracing::info!(
@@ -2022,16 +2044,16 @@ mod tests {
     fn auto_category_target_only_lowers_small_cards_without_an_asked_budget() {
         const MIB: u64 = 1 << 20;
         // Unfitted (`LARP_AUTO_STREAM_FIT=0`): the third, as before the port.
-        assert_eq!(auto_category_target(2000 * MIB, 8 << 30, 8 << 30, None), 2000 * MIB);
-        assert_eq!(auto_category_target(2000 * MIB, 16 << 30, 16 << 30, None), 2000 * MIB);
-        assert_eq!(auto_category_target(0, 8 << 30, 8 << 30, None), ((8 << 30) / 3) & !0xFFFF);
-        assert_eq!(auto_category_target(0, 6 << 30, 8 << 30, None), 2 << 30);
-        assert_eq!(auto_category_target(0, 8 << 30, 16 << 30, None), 0);
-        assert_eq!(auto_category_target(0, 4 << 30, 16 << 30, None), 0);
-        assert_eq!(auto_category_target(0, 10 << 30, 10 << 30, None), 0);
-        assert_eq!(auto_category_target(0, 16 << 30, 16 << 30, None), 0);
-        assert_eq!(auto_category_target(0, 0, 0, None), 0);
-        assert_eq!(auto_category_target(0, 8 << 30, 0, None), 0);
+        assert_eq!(auto_category_target(2000 * MIB, 8 << 30, 8 << 30, None, false), 2000 * MIB);
+        assert_eq!(auto_category_target(2000 * MIB, 16 << 30, 16 << 30, None, false), 2000 * MIB);
+        assert_eq!(auto_category_target(0, 8 << 30, 8 << 30, None, false), ((8 << 30) / 3) & !0xFFFF);
+        assert_eq!(auto_category_target(0, 6 << 30, 8 << 30, None, false), 2 << 30);
+        assert_eq!(auto_category_target(0, 8 << 30, 16 << 30, None, false), 0);
+        assert_eq!(auto_category_target(0, 4 << 30, 16 << 30, None, false), 0);
+        assert_eq!(auto_category_target(0, 10 << 30, 10 << 30, None, false), 0);
+        assert_eq!(auto_category_target(0, 16 << 30, 16 << 30, None, false), 0);
+        assert_eq!(auto_category_target(0, 0, 0, None, false), 0);
+        assert_eq!(auto_category_target(0, 8 << 30, 0, None, false), 0);
     }
 
     // ---- (JLVI: ported from MiniXS v2.2.0-rc.2, PR #637, Androtim.) ----
@@ -2098,32 +2120,32 @@ mod tests {
         let (budget, card) = (7181 * MIB, 8 << 30);
         let third = ((7181 * MIB) / 3) & !0xFFFF;
         assert_eq!(third >> 20, 2393);
-        assert_eq!(auto_category_target(0, budget, card, fit(true, px_4k)) >> 20, 2087);
-        assert_eq!(auto_category_target(0, budget, card, fit(true, px_1080)), third);
-        assert_eq!(auto_category_target(0, budget, card, fit(true, px_1440)), third);
-        assert_eq!(auto_category_target(0, budget, card, fit(false, px_4k)), third);
-        assert_eq!(auto_category_target(0, budget, card, fit(false, px_1080)), third);
-        assert_eq!(auto_category_target(0, budget, card, fit(true, 0)), third);
+        assert_eq!(auto_category_target(0, budget, card, fit(true, px_4k), false) >> 20, 2087);
+        assert_eq!(auto_category_target(0, budget, card, fit(true, px_1080), false), third);
+        assert_eq!(auto_category_target(0, budget, card, fit(true, px_1440), false), third);
+        assert_eq!(auto_category_target(0, budget, card, fit(false, px_4k), false), third);
+        assert_eq!(auto_category_target(0, budget, card, fit(false, px_1080), false), third);
+        assert_eq!(auto_category_target(0, budget, card, fit(true, 0), false), third);
         // Unfitted: the third at 4K with ray tracing too.
-        assert_eq!(auto_category_target(0, budget, card, None), third);
+        assert_eq!(auto_category_target(0, budget, card, None, false), third);
         // An 8 GB laptop card (7956 MB dedicated, as an RTX 4060 Laptop GPU
         // reports): the fitted target never goes past the third, nor the
         // system's budget.
         let outputs = [(true, px_4k), (false, px_4k), (true, px_1440), (true, px_1080), (false, px_1080)];
         for (rt, px) in outputs {
             for budget in [6400 * MIB, 6678 * MIB, 7181 * MIB, 7956 * MIB] {
-                let t = auto_category_target(0, budget, 7956 * MIB, fit(rt, px));
+                let t = auto_category_target(0, budget, 7956 * MIB, fit(rt, px), false);
                 let third = (budget / 3) & !0xFFFF;
                 assert!(t <= third && t < budget && t & 0xFFFF == 0, "{rt} {px} {budget}");
             }
         }
         // A 6 GB card keeps its third (MiniXS's 1800 MB floor is above it).
         let six = 5100 * MIB;
-        assert_eq!(auto_category_target(0, six, 6 << 30, fit(true, px_4k)), (six / 3) & !0xFFFF);
+        assert_eq!(auto_category_target(0, six, 6 << 30, fit(true, px_4k), false), (six / 3) & !0xFFFF);
         // 10 GiB and more: nothing lowered, fitted or not.
-        assert_eq!(auto_category_target(0, 10591 * MIB, 12 << 30, fit(true, px_4k)), 0);
+        assert_eq!(auto_category_target(0, 10591 * MIB, 12 << 30, fit(true, px_4k), false), 0);
         // No figures from the system: nothing lowered, as before.
-        assert_eq!(auto_category_target(0, 0, card, fit(true, px_4k)), 0);
+        assert_eq!(auto_category_target(0, 0, card, fit(true, px_4k), false), 0);
     }
 
     /// The JLVI launcher's case (`--console series-s --stream-budget 3977`,
@@ -2137,14 +2159,14 @@ mod tests {
         let rt_4k = Some(Fit { rt: true, pixels: 3840 * 2160 });
         for fit in [None, rt_4k, Some(Fit { rt: false, pixels: 1920 * 1080 })] {
             for budget in [0, 6400 * MIB, 7181 * MIB, 7956 * MIB] {
-                assert_eq!(auto_category_target(asked, budget, 7956 * MIB, fit), asked);
+                assert_eq!(auto_category_target(asked, budget, 7956 * MIB, fit, false), asked);
             }
         }
         with_map_pool(3977 * MIB, 1, |t, _| {
             let original = [1029, 96, 100, 80, 100, 16, 8, 16, 1, 0].map(|mb| mb * MIB);
             let mut categories = original;
             let title = Title { categories: (&raw mut categories) as usize, ..*t.0 };
-            let target = auto_category_target(asked, 7181 * MIB, 7956 * MIB, rt_4k);
+            let target = auto_category_target(asked, 7181 * MIB, 7956 * MIB, rt_4k, false);
             // SAFETY: isolated live counters and category array.
             assert_eq!(unsafe { scale_categories(&title, target) }, None);
             assert_eq!(categories, original);
@@ -2169,6 +2191,45 @@ mod tests {
         assert!(fit_switch_on(Some("1")));
         assert!(!fit_switch_on(Some("0")));
         assert!(!fit_switch_on(Some(" 0 ")));
+    }
+
+    /// vodka 0.7.0's test of PR #746, unfitted (`None`) as vodka has no fit.
+    #[test]
+    fn auto_category_target_on_nvidia_under_wine_is_a_third_at_most_3000_mb() {
+        const MIB: u64 = 1 << 20;
+        // An asked-for target still stands.
+        assert_eq!(auto_category_target(5000 * MIB, 10 << 30, 12 << 30, None, true), 5000 * MIB);
+        // Any card size: a third, at most 3000 MB.
+        assert_eq!(auto_category_target(0, 10302 * MIB, 12 << 30, None, true), 3000 * MIB);
+        assert_eq!(auto_category_target(0, 22 << 30, 24 << 30, None, true), 3000 * MIB);
+        assert_eq!(auto_category_target(0, 7 << 30, 8 << 30, None, true), ((7 << 30) / 3) & !0xFFFF);
+        assert_eq!(auto_category_target(0, 0, 0, None, true), 0);
+    }
+
+    /// (JLVI, fusion 0.7.0) Under Wine on NVIDIA, MiniXS's fit still lowers the
+    /// capped third, never raises it; an explicit target is neither capped nor
+    /// fitted.
+    #[test]
+    fn the_fit_still_applies_under_the_nvidia_wine_cap() {
+        const MIB: u64 = 1 << 20;
+        let rt_4k = Some(Fit { rt: true, pixels: 3840 * 2160 });
+        // 8 GB card, 4K with ray tracing: the fit's 2087 MB, as off Wine.
+        assert_eq!(auto_category_target(0, 7181 * MIB, 8 << 30, rt_4k, true) >> 20, 2087);
+        assert_eq!(
+            auto_category_target(0, 7181 * MIB, 8 << 30, rt_4k, true),
+            auto_category_target(0, 7181 * MIB, 8 << 30, rt_4k, false)
+        );
+        // 12 GB card: the cap (3000 MB) is under the fit (4542 MB).
+        assert_eq!(auto_category_target(0, 10591 * MIB, 12 << 30, rt_4k, true), 3000 * MIB);
+        // Never above the cap, the third or the budget, fitted or not.
+        for budget in [6400 * MIB, 7181 * MIB, 10302 * MIB, 22 << 30] {
+            for fit in [None, rt_4k, Some(Fit { rt: false, pixels: 1920 * 1080 })] {
+                let t = auto_category_target(0, budget, 24 << 30, fit, true);
+                assert!(t <= 3000 * MIB && t <= (budget / 3) & !0xFFFF && t & 0xFFFF == 0, "{budget} {fit:?}");
+            }
+        }
+        // The launcher's explicit 3977 MB stands.
+        assert_eq!(auto_category_target(3977 * MIB, 7181 * MIB, 8 << 30, rt_4k, true), 3977 * MIB);
     }
 
     static TEST_SERIAL: Mutex<()> = Mutex::new(());

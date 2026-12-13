@@ -35,6 +35,32 @@ const ARENA_PIECE_MOST: u64 = 4 << 20;
 /// Maximum number of idle spare arenas retained per [`Staging`] after each sweep (#1403).
 const MAX_IDLE_ARENAS: usize = 4;
 const IDLE_MS: u64 = 5_000;
+/// (JLVI 0.6, vodka-rdna `ff63505` by Sting Zhang, from VictoryX-dev/Revive
+/// PR #107.) With `LARP_ADAPTIVE_IO` ([`crate::perf_flags::adaptive_io`]), a
+/// spare arena is kept 60 s idle instead of [`IDLE_MS`], against churn in
+/// short pauses; `LARP_STAGING_IDLE_MS=<ms>` (1 s to 10 min) sets it on every
+/// card, group or not.
+const ADAPTIVE_IDLE_MS: u64 = 60_000;
+
+/// `LARP_STAGING_IDLE_MS` read: a number of ms, held to 1 s .. 10 min.
+fn parse_idle_ms(raw: Option<&str>) -> Option<u64> {
+    raw.and_then(|v| v.trim().parse::<u64>().ok()).map(|ms| ms.clamp(1_000, 600_000))
+}
+
+/// The idle time after which a spare arena goes: the variable's, else 60 s
+/// with the group, else [`IDLE_MS`] (JLVI 0.6.0's).
+fn idle_ms_for(raw: Option<&str>, adaptive: bool) -> u64 {
+    parse_idle_ms(raw).unwrap_or(if adaptive { ADAPTIVE_IDLE_MS } else { IDLE_MS })
+}
+
+/// [`idle_ms_for`] this run's, read once (arenas exist only with the host
+/// device, so the vendor is known by then).
+fn idle_ms() -> u64 {
+    static MS: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
+    *MS.get_or_init(|| {
+        idle_ms_for(std::env::var("LARP_STAGING_IDLE_MS").ok().as_deref(), crate::perf_flags::adaptive_io())
+    })
+}
 
 /// Upload memory cut for one upload: the CPU writes the piece, and the
 /// copy of the submission that takes it reads it.
@@ -73,7 +99,7 @@ impl Usage {
     }
 
     fn expired(&mut self, finished: u64, now: u64) -> bool {
-        self.reusable(finished) && now.saturating_sub(*self.idle_since.get_or_insert(now)) >= IDLE_MS
+        self.reusable(finished) && now.saturating_sub(*self.idle_since.get_or_insert(now)) >= idle_ms()
     }
 }
 
@@ -95,7 +121,7 @@ pub(crate) struct Staging<B = ID3D12Resource> {
 unsafe impl<B: Send> Send for Staging<B> {}
 
 impl<B> Staging<B> {
-    /// Takes spare arenas beyond [`MAX_IDLE_ARENAS`] or unused for [`IDLE_MS`].
+    /// Takes spare arenas beyond [`MAX_IDLE_ARENAS`] or unused for [`idle_ms`].
     /// Keeps the current arena ready for the next cut. The caller drops the
     /// returned buffers outside its lock.
     pub(crate) fn trim(&mut self, finished: u64, now: u64) -> Vec<B> {
@@ -278,8 +304,25 @@ mod tests {
         usage.waiting = 0;
         assert!(!usage.expired(11, 0));
         assert!(!usage.expired(12, 100));
-        assert!(!usage.expired(12, 100 + IDLE_MS - 1));
-        assert!(usage.expired(12, 100 + IDLE_MS));
+        let limit = idle_ms();
+        assert!(!usage.expired(12, 100 + limit - 1));
+        assert!(usage.expired(12, 100 + limit));
+    }
+
+    // (JLVI 0.6, vodka-rdna ff63505.) Without the group or the variable, a spare
+    // arena goes after 5 s, as JLVI 0.6.0; the group keeps it 60 s; the
+    // variable decides on every card, held to 1 s .. 10 min.
+    #[test]
+    fn a_spare_arena_keeps_jlvis_idle_time_unless_asked() {
+        assert_eq!(idle_ms_for(None, false), IDLE_MS);
+        assert_eq!(idle_ms_for(Some("bogus"), false), IDLE_MS);
+        assert_eq!(idle_ms_for(None, true), ADAPTIVE_IDLE_MS);
+        assert_eq!(idle_ms_for(Some("0"), true), 1_000);
+        assert_eq!(idle_ms_for(Some(" 30000 "), false), 30_000);
+        assert_eq!(idle_ms_for(Some("9999999"), false), 600_000);
+        if std::env::var_os("LARP_STAGING_IDLE_MS").is_none() && std::env::var_os("LARP_ADAPTIVE_IO").is_none() {
+            assert_eq!(idle_ms(), IDLE_MS);
+        }
     }
 
     #[test]

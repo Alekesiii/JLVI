@@ -416,6 +416,10 @@ pub struct Variable {
     pub tenue: bool,
     /// Valeur proposée quand la page ajoute la variable (un dossier sous la racine de JLVI pour un chemin d'écriture).
     pub suggestion: Option<&'static str>,
+    /// Clé de `fr.json` de l'avertissement montré quand la variable est allumée ([`allumee`]) : un risque connu pour
+    /// la partie (`LARP_WEATHER_FIX` : perte de la carte graphique). Une telle variable n'est jamais posée par une
+    /// recommandation ni par un préréglage ([`a_risque`], [`allume_un_risque`]).
+    pub risque: Option<&'static str>,
 }
 
 const fn var(nom: &'static str, genre: Genre) -> Variable {
@@ -427,6 +431,7 @@ const fn var(nom: &'static str, genre: Genre) -> Variable {
         code_tiers: false,
         tenue: false,
         suggestion: None,
+        risque: None,
     }
 }
 
@@ -455,6 +460,11 @@ impl Variable {
     const fn par_jlvi(mut self, valeur: &'static str) -> Self {
         self.tenue = true;
         self.defaut = Some(valeur);
+        self
+    }
+
+    const fn a_risque(mut self, avertissement: &'static str) -> Self {
+        self.risque = Some(avertissement);
         self
     }
 
@@ -792,7 +802,9 @@ pub const VARIABLES: &[Variable] = &[
     var("LARP_NO_MODS", INTERRUPTEUR).par_jlvi("1"),
     var("LARP_MNK_BINDINGS", ECRITURE).en_avance(),
     // Image et affichage.
-    var("LARP_FRAME_RATE", entier(1, 1000)),
+    // (13/12) la couche n'accepte que 20, 30, 40 ou 60 (`frame_rate` = `frameRateLimit` du jeu) : un autre entier
+    // etait refuse par la couche sans rien dire, et la limite enregistree par le jeu (souvent 30) s'appliquait.
+    var("LARP_FRAME_RATE", choix(&["20", "30", "40", "60"])),
     var(
         "LARP_RESOLUTION",
         Genre::Resolution {
@@ -813,6 +825,8 @@ pub const VARIABLES: &[Variable] = &[
     .couche("borderless"),
     var("LARP_ULTRAWIDE", INTERRUPTEUR),
     var("LARP_NO_TEARING", INTERRUPTEUR).couche("0"),
+    // VSync explicite (vodka 0.7.0, `host.rs`, `vsync_requested` : 1, on ou true).
+    var("LARP_VSYNC", MARCHE_ARRET).couche("0"),
     var("LARP_HDR", INTERRUPTEUR).couche("0"),
     var("LARP_HDR_MAX_NITS", entier(200, 10_000)),
     var("LARP_HDR_PAPER_WHITE", entier(80, 500)).couche("150"),
@@ -824,6 +838,8 @@ pub const VARIABLES: &[Variable] = &[
         choix(&["0", "off", "mini", "small", "1", "medium"]),
     )
     .couche("off"),
+    // Taille du panneau de mesures F9 (vodka 0.7.0, `larp-game\src\settings.rs`, `PANEL_SCALES`).
+    var("LARP_PANEL_SCALE", choix(&["75%", "100%", "125%", "150%", "200%"])).couche("100%"),
     var("LARP_MATCH_MONITOR", INTERRUPTEUR).en_avance(),
     // Mise à l'échelle et génération d'images.
     var("LARP_UPSCALER", choix(&["off", "dlss", "fsr", "xess", "dittosr"])),
@@ -862,6 +878,9 @@ pub const VARIABLES: &[Variable] = &[
     .couche("M"),
     var("LARP_FRAME_GENERATION", choix(&["off", "2x", "3x", "4x", "5x", "6x"])).couche("off"),
     var("LARP_FRAME_GENERATOR", choix(&["dlss", "fsr", "xess", "mvfg", "ditto"])),
+    // Multiplicateur de la génération d'images XeSS (`LARP_XESS_FG=2..4`, `xefg.rs`), posé par vodka 0.7.0 quand le
+    // générateur est XeSS.
+    var("LARP_XESS_FG", choix(&["2", "3", "4"])),
     var("LARP_FG_BACKEND", choix(&["ngx", "streamline"]))
         .couche("ngx")
         .en_avance(),
@@ -872,6 +891,13 @@ pub const VARIABLES: &[Variable] = &[
     // effets d'écran, distance d'affichage et densités (ces trois derniers soulagent le processeur).
     var("LARP_SHARPENER", choix(&["rcas", "cas"])).couche("rcas"),
     var("LARP_RR", MARCHE_ARRET),
+    // Ray tracing de la couche (`larp-gpu\src\rt.rs`, `off`) : `off` trace contre une TLAS vide ; sans la variable,
+    // le matériel. Protocole PortWatch Lab : RT On comme la Series X, ou Off en mode séparé (module `protocole_lab`).
+    var("LARP_RT", choix(&["hardware", "off"])).couche("hardware"),
+    // Ligne du compte de la mémoire toutes les 10 s au niveau info (`larp-gpu\src\hostmem.rs`, `mem_log_enabled`),
+    // avec la mémoire vidéo du processus comptée par le système : le rapport du Lab y lit le pic (module
+    // `rapport_lab`). Hors de l'identité du manifeste chaud (`RUNTIME_ONLY` de `manifest.rs`).
+    var("LARP_MEM_LOG", INTERRUPTEUR).couche("0"),
     var("LARP_DEPTH_OF_FIELD", MARCHE_ARRET).couche("on"),
     var("LARP_VIGNETTE", MARCHE_ARRET).couche("on"),
     var("LARP_AIM_VIGNETTE", MARCHE_ARRET).couche("on"),
@@ -936,7 +962,8 @@ pub const VARIABLES: &[Variable] = &[
     // Souris et manettes PlayStation de la couche JLVI (`mouselook.rs`, `gameinput\playstation.rs`, `haptics.rs`,
     // `touchpad.rs`, `sdl.rs`).
     var("LARP_MOUSE_RAW_THREAD", MARCHE_ARRET).couche("1"),
-    var("LARP_DUALSENSE", choix(&["auto", "1", "0"])).couche("auto"),
+    // `native` (vodka 0.7.0, choix « Native » de PlayStation input) : lecture directe, sans SDL.
+    var("LARP_DUALSENSE", choix(&["auto", "native", "1", "0"])).couche("auto"),
     var("LARP_DS_HAPTICS", choix(&["auto", "1", "on", "0", "off"])).couche("auto"),
     var("LARP_DS_TOUCHPAD", choix(&["full", "map", "split", "0", "off"])).couche("full"),
     var("LARP_DS_TRIGGER_STRENGTH", choix(&["strong", "medium", "weak", "off"])).couche("strong"),
@@ -1034,6 +1061,21 @@ pub const VARIABLES: &[Variable] = &[
         .en_avance(),
     var("LARP_CORES_BG", MARCHE_ARRET).couche("1").en_avance(),
     var("LARP_LAZY_PIPELINES", MARCHE_ARRET).couche("0").en_avance(),
+    // Réglages avancés du lanceur vodka 0.7.0 (onglet Avancé) : file de calcul asynchrone, fils de rendu (5 laisse le
+    // jeu tel quel), biais de mip des textures (`auto` : conseil de NVIDIA pour DLSS ; bornes de Direct3D 12) et
+    // plafond du cache DirectStorage, en Go.
+    var("LARP_ASYNC_COMPUTE", MARCHE_ARRET).en_avance(),
+    var("LARP_SUBRENDER_WORKERS", entier(5, 8)).en_avance(),
+    var(
+        "LARP_MIP_BIAS",
+        Genre::ChoixOuDecimal {
+            valeurs: &["auto"],
+            minimum: -16.0,
+            maximum: 15.99,
+        },
+    )
+    .en_avance(),
+    var("LARP_DSTORAGE_CACHE_GB", entier(0, 4096)).en_avance(),
     var("LARP_IN_WORLD_PIPELINE_WORKERS", entier(1, 64)).en_avance(),
     var("LARP_HIDE_PIPELINE_BANNER", MARCHE_ARRET).couche("0").en_avance(),
     // Rythmeur de la génération d'images FSR et sortie du teinteur, repris du pack Frame Pacing Lab (`pacing.rs`,
@@ -1053,18 +1095,59 @@ pub const VARIABLES: &[Variable] = &[
     // Journal écrit par un fil à part : le fil du jeu ne l'attend plus.
     var("LARP_LOG_ASYNC", MARCHE_ARRET).couche("1").en_avance(),
     var("LARP_D3D12_DEBUG", INTERRUPTEUR).couche("0").en_avance(),
+    // Détails d'un plantage de la carte graphique (DRED, vodka 0.7.0 « GPU crash details ») : peut coûter des images.
+    var("LARP_D3D12_DRED", INTERRUPTEUR).couche("0").en_avance(),
     var("LARP_STREAMLINE_LOG", ECRITURE).en_avance(),
     // Code tiers (S5) : seulement avec « code_tiers » à true.
     var("LARP_MODS_DIR", LECTURE).tiers(),
     var("LARP_MFG_UNLOCKER", INTERRUPTEUR).couche("0").tiers(),
     var("LARP_DLSS_INT8", INTERRUPTEUR).tiers(),
     var("LARP_DLSS_INT8_DIR", LECTURE).tiers(),
-    var("LARP_WEATHER_FIX", INTERRUPTEUR).couche("0").tiers(),
+    // Correctif de la météo (sov87/larp-weather-fix) : MiniXS l'a retiré (MiniXS v2.2.0-rc.4 #668, MiniXS-Launcher
+    // v0.2.21 #32) après des plantages 0x887A0006, la carte graphique perdue. JLVI le garde, sans jamais le
+    // recommander ni le poser par un préréglage, et avertit quand il est allumé.
+    var("LARP_WEATHER_FIX", INTERRUPTEUR)
+        .couche("0")
+        .tiers()
+        .a_risque("avertissement.meteo_perte_carte"),
 ];
 
 /// Variable connue de ce nom (casse comprise).
 pub fn variable_connue(nom: &str) -> Option<&'static Variable> {
     VARIABLES.iter().find(|v| v.nom == nom)
+}
+
+/// Variable connue qui fait courir un risque à la partie quand elle est allumée ([`Variable::risque`] :
+/// `LARP_WEATHER_FIX`), casse ignorée comme Windows. Aucune recommandation ni aucun préréglage ne la pose.
+pub fn a_risque(nom: &str) -> bool {
+    VARIABLES
+        .iter()
+        .any(|v| v.risque.is_some() && v.nom.eq_ignore_ascii_case(nom))
+}
+
+/// Valeur qui allume une variable à risque : `1`, espaces ignorées, comme la couche la lit (`weather.rs` de la couche
+/// JLVI : `v.trim() == "1"`).
+pub fn allumee(valeur: &str) -> bool {
+    valeur.trim() == "1"
+}
+
+/// Avertissements des variables à risque allumées parmi `variables` (nom, valeur), dans leur ordre et dans la langue
+/// des textes : vide si aucune ne l'est. Pour la ligne de commande (`jouer`, `essai`, changement d'un profil) et pour
+/// la fenêtre (page Jouer, essai à blanc, page Paramètres).
+pub fn avertissements_risque<'a>(variables: impl IntoIterator<Item = (&'a str, &'a str)>) -> Vec<String> {
+    variables
+        .into_iter()
+        .filter_map(|(nom, valeur)| {
+            let variable = VARIABLES.iter().find(|v| v.nom.eq_ignore_ascii_case(nom))?;
+            let cle = variable.risque?;
+            allumee(valeur).then(|| texte_avec(cle, &[("variable", variable.nom)]))
+        })
+        .collect()
+}
+
+/// Le changement allumerait une variable à risque (`variables.LARP_WEATHER_FIX` à `1`) : un préréglage le retire.
+pub fn allume_un_risque(changement: &Changement) -> bool {
+    changement.cle.strip_prefix("variables.").is_some_and(a_risque) && changement.saisie.as_deref().is_some_and(allumee)
 }
 
 /// Champ de `jlvi.json` de ce nom.
@@ -1624,6 +1707,12 @@ pub fn est_nom_de_variable(nom: &str) -> bool {
                     .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_')
         })
     })
+}
+
+/// [`conforme`] pour les tests des autres modules (préréglage du protocole du Lab, `protocole_lab`).
+#[cfg(test)]
+pub(crate) fn valeur_permise(genre: &Genre, valeur: &str) -> bool {
+    conforme(genre, valeur)
 }
 
 /// Vrai si le texte convient à ce type simple. Les types qui demandent tout le profil (exe, options, DLL,
@@ -2291,6 +2380,13 @@ impl Edition {
         }
         self.valider_profil(&profil, None, chemins)?;
         self.enregistrer_profil(Some(&fichier), &profil, &mut compte)?;
+        // Une variable à risque que ce changement allume (`LARP_WEATHER_FIX=1`) : son avertissement, une fois.
+        let deja = avertissements_risque(ancien.variables.iter().map(|(n, v)| (n.as_str(), v.as_str())));
+        for avertissement in avertissements_risque(profil.variables.iter().map(|(n, v)| (n.as_str(), v.as_str()))) {
+            if !deja.contains(&avertissement) {
+                compte.avertissements.push(avertissement);
+            }
+        }
         if CHAMPS_DU_PAQUET_ENREGISTRE
             .iter()
             .any(|cle| valeur_profil(&profil, cle) != valeur_profil(&ancien, cle))

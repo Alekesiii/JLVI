@@ -69,7 +69,8 @@
 //! `LARP_TILES_AFTER_COPIES` on): D3D12 orders tile mappings by resource, and a later copy can
 //! write another chunk of the same live buffer. An ended buffer gets no new copy. Before any
 //! unmapping, of whatever buffer, the graphics queue goes behind the copies already sent
-//! ([`send`]). A copy queued for a piece released since
+//! ([`send`]; vodka 0.7.0 does it in `Host::tiles_send` too, a second wait that finds the
+//! queue behind already). A copy queued for a piece released since
 //! may run with its chunk unmapped, and is dropped there: such a buffer is reserved only from
 //! tier 2, where "writes to NULL mappings are discarded" and reads of them give zeros (a read
 //! rounded up past a piece's end may reach a chunk with no memory).
@@ -443,6 +444,17 @@ fn tier(device: &ID3D12Device) -> i32 {
         device.CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS, (&raw mut options).cast(), size_of_val(&options) as u32)
     };
     let mut tier = if asked.is_ok() { options.TiledResourcesTier.0 } else { 0 };
+    // NVIDIA's driver can exhaust GPU address mappings under vkd3d
+    // (PR #204). Leave Radeon and native Windows on their existing path.
+    let whole = std::env::var("LARP_WINE_NO_SPARSE").map_or_else(
+        |_| crate::host::on_wine() && larp_shader::emit::host_nvidia(),
+        |v| v.trim() != "0",
+    );
+    if whole && tier >= D3D12_TILED_RESOURCES_TIER_1.0 {
+        tracing::info!(tier, "LARP_WINE_NO_SPARSE: using whole buffers");
+        TIER.store(0, Ordering::Relaxed);
+        return 0;
+    }
     // `LARP_RT_WHOLE`: the buffers are made whole whatever the device has, for a frame
     // capture: a replay builds the structures again in buffers it maps itself, and one of a
     // capture with reserved buffers stopped the card in a structure build (NVIDIA Nsight
@@ -894,7 +906,10 @@ pub(crate) fn send(host: &crate::host::Host) {
     }
     // (JLVI 0.5.2, A2: vodka 0.7.0 `sparse::send`) Also after idle chunks of the pieces' buffers
     // mapped to NULL: the copy queue's next copies into the same live buffer wait for it
-    // ([`tiles_fence_after`]).
+    // ([`tiles_fence_after`]). (Fusion 0.7.0: vodka writes `geometry || (idle_geometry &&
+    // host.tiles_after_copies())`, the same test, but its `Host::tiles_after_copies` is on by
+    // default on AMD only; JLVI keeps its own reading of `LARP_TILES_AFTER_COPIES`, on by
+    // default everywhere, as validated since 0.5.2.)
     if tiles_fence_after(after_copies, geometry, idle_geometry) {
         host.geometry_tiles_sent();
     }

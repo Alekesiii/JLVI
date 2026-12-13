@@ -1,11 +1,17 @@
 {
   "journal": "demarrage-interrompu.log",
-  "description": "Démarrage interrompu : en-tête et quelques lignes de chargement, puis une panique ; aucune ligne d'images/s ni de rythme. Résultat attendu : pas d'entrée dans le monde.",
+  "description": "Démarrage interrompu : en-tête et quelques lignes de chargement, puis une panique ; aucune ligne d'images/s ni de rythme. Résultat attendu : pas d'entrée dans le monde. La panique nomme DXGI_ERROR_DEVICE_REMOVED : la carte graphique est perdue (card_lost, code DEVICE_REMOVED, 1 ligne, sans heure en tête de ligne).",
   "code_sortie": 0,
   "sortie": [
-    "Bilan de la partie (demarrage-interrompu.log) : pas d'entree dans le monde (jeu ferme dans les menus), rien a mesurer."
+    "Bilan de la partie (demarrage-interrompu.log) : pas d'entree dans le monde (jeu ferme dans les menus), rien a mesurer.",
+    "  FIN : la carte graphique a ete perdue (DEVICE_REMOVED, 1 ligne) : partie a signaler (jalon 231)"
   ],
   "resultat": {
-    "world_entered_utc": null
+    "world_entered_utc": null,
+    "card_lost": {
+      "code": "DEVICE_REMOVED",
+      "at": "",
+      "lines": 1
+    }
   }
 }

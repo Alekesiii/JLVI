@@ -487,7 +487,7 @@ fn detail_d_un_bilan() {
     assert!(d.methode[0].contains("30\u{a0}s"), "{}", d.methode[0]);
     assert!(d.methode[1].contains("300 objets"), "{}", d.methode[1]);
 
-    // Partie fermée dans les menus : une seule phrase, pas de chiffre.
+    // Partie fermée dans les menus : une seule phrase, pas de chiffre, puis la fin de la partie.
     let menus = "G7-20261201-210000.log";
     essai.ecrire(
         menus,
@@ -495,7 +495,12 @@ fn detail_d_un_bilan() {
     );
     let d = detail(&essai.emplacements(), menus).unwrap();
     assert_eq!(d.vraies_ips, None);
-    assert_eq!(d.lignes.len(), 1);
+    assert_eq!(d.lignes.len(), 2, "{:?}", d.lignes);
+    assert!(d.lignes[0].contains("pas d'entrée dans le monde"), "{:?}", d.lignes);
+    assert_eq!(
+        d.lignes[1],
+        "Fin de partie\u{a0}: aucune perte de la carte graphique dans le journal"
+    );
 }
 
 #[test]

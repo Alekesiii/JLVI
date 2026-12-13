@@ -10,7 +10,8 @@
     "  saccades : 2 blocs de 5 s sur 8 avec une image de 100 ms ou plus ; pire image 180 ms",
     "  objets dessines par image : 2546 en moyenne",
     "  affichage : fenetre de jeu 1792x971 ; 2 bascules Alt+Entree, fini en Fenetre ; rendu DLSS 960x544",
-    "  4 blocs de menu ou de pause ecartes (moins de 300 objets par image)"
+    "  4 blocs de menu ou de pause ecartes (moins de 300 objets par image)",
+    "  fin de partie : aucune perte de la carte graphique dans le journal"
   ],
   "resultat": {
     "world_entered_utc": "2026-12-01T20:10:25",
@@ -30,6 +31,7 @@
     "alt_enter": 2,
     "render": "960x544",
     "window_from": "frame generation",
-    "display_last": "Fenetre"
+    "display_last": "Fenetre",
+    "card_lost": {}
   }
 }

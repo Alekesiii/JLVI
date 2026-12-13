@@ -19,7 +19,7 @@
         "variables": [
           { "nom": "LARP_CACHE_DIR", "valeur": "D:\\JLVI\\paquets\\v1.2.6rc2-i2289-lodkey-3844-4630\\Larp\\cache" },
           { "nom": "LARP_DATA_DIR", "valeur": "D:\\JLVI\\paquets\\play-g7-data" },
-          { "nom": "LARP_FRAME_RATE", "valeur": "30" },
+          { "nom": "LARP_FRAME_RATE", "valeur": "60" },
           { "nom": "LARP_DLSS_PATH", "valeur": "D:\\JLVI\\paquets\\v1.2.6rc2-i2289-lodkey-3844-4630\\Larp\\bin\\dlss" },
           { "nom": "LARP_FSR_PATH", "valeur": "D:\\JLVI\\paquets\\v1.2.6rc2-i2289-lodkey-3844-4630\\Larp\\bin\\fsr" },
           { "nom": "LARP_DS_TRIGGERS", "valeur": "1" },
@@ -41,7 +41,7 @@
         "variables": [
           { "nom": "LARP_CACHE_DIR", "valeur": "D:\\JLVI\\paquets\\v1.3.1rc3-i2289-lodkey-4630\\Larp\\cache" },
           { "nom": "LARP_DATA_DIR", "valeur": "D:\\JLVI\\paquets\\play-h2-data" },
-          { "nom": "LARP_FRAME_RATE", "valeur": "30" },
+          { "nom": "LARP_FRAME_RATE", "valeur": "60" },
           { "nom": "LARP_DLSS_PATH", "valeur": "D:\\JLVI\\paquets\\v1.3.1rc3-i2289-lodkey-4630\\Larp\\bin\\dlss" },
           { "nom": "LARP_FSR_PATH", "valeur": "D:\\JLVI\\paquets\\v1.3.1rc3-i2289-lodkey-4630\\Larp\\bin\\fsr" },
           { "nom": "LARP_DS_TRIGGERS", "valeur": "1" },
@@ -63,7 +63,7 @@
         "variables": [
           { "nom": "LARP_CACHE_DIR", "valeur": "D:\\JLVI\\paquets\\v1.3.1rc4-i2289-4630\\Larp\\cache" },
           { "nom": "LARP_DATA_DIR", "valeur": "D:\\JLVI\\paquets\\play-h4-data" },
-          { "nom": "LARP_FRAME_RATE", "valeur": "30" },
+          { "nom": "LARP_FRAME_RATE", "valeur": "60" },
           { "nom": "LARP_DLSS_PATH", "valeur": "D:\\JLVI\\paquets\\v1.3.1rc4-i2289-4630\\Larp\\bin\\dlss" },
           { "nom": "LARP_FSR_PATH", "valeur": "D:\\JLVI\\paquets\\v1.3.1rc4-i2289-4630\\Larp\\bin\\fsr" },
           { "nom": "LARP_DS_TRIGGERS", "valeur": "1" },
@@ -85,7 +85,7 @@
         "variables": [
           { "nom": "LARP_CACHE_DIR", "valeur": "D:\\JLVI\\paquets\\v1.3.1main-i2289-4630\\Larp\\cache" },
           { "nom": "LARP_DATA_DIR", "valeur": "D:\\JLVI\\paquets\\play-h6-data" },
-          { "nom": "LARP_FRAME_RATE", "valeur": "30" },
+          { "nom": "LARP_FRAME_RATE", "valeur": "60" },
           { "nom": "LARP_DLSS_PATH", "valeur": "D:\\JLVI\\paquets\\v1.3.1main-i2289-4630\\Larp\\bin\\dlss" },
           { "nom": "LARP_FSR_PATH", "valeur": "D:\\JLVI\\paquets\\v1.3.1main-i2289-4630\\Larp\\bin\\fsr" },
           { "nom": "LARP_DS_TRIGGERS", "valeur": "1" },
@@ -103,7 +103,7 @@
     "variables": [
       { "nom": "LARP_CACHE_DIR", "valeur": "C:\\Jeux\\GTA6\\cache-nvidia" },
       { "nom": "LARP_DATA_DIR", "valeur": "C:\\Jeux\\GTA6\\data" },
-      { "nom": "LARP_FRAME_RATE", "valeur": "30" },
+      { "nom": "LARP_FRAME_RATE", "valeur": "60" },
       { "nom": "LARP_CARD_TARGET_MB", "valeur": "6800" },
       { "nom": "LARP_DLSS_PATH", "valeur": "C:\\Jeux\\GTA6\\bin\\dlss" },
       { "nom": "LARP_FSR_PATH", "valeur": "C:\\Jeux\\GTA6\\bin\\fsr" },

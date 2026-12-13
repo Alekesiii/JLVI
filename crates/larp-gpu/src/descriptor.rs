@@ -1570,6 +1570,11 @@ pub(crate) fn forget(resource: usize) {
     // Under the views' lock, after the generation is changed: a record read
     // after a count names no view this release ended at or before it.
     let mut ended = ENDED.lock().unwrap_or_else(|e| e.into_inner());
+    // (JLVI 0.6, larpcity #6491, `LARP_RETIRE_RELEASED_VIEWS`, off unless
+    // asked.) The entries whose kept views are retired below, once `VIEWS`
+    // is let go.
+    let retire_now = crate::perf_flags::retire_released_views();
+    let mut staged = Vec::new();
     for i in entries {
         let (view, generation) = views.list[i as usize].clone();
         // Entries freed through a view's other resource may hold another
@@ -1590,8 +1595,16 @@ pub(crate) fn forget(resource: usize) {
         ended.push_back((ENDED_COUNT.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1, i));
         // Under the lock: a staged view made of the entry after this asks
         // for its generation and finds the new one.
-        stage::forgot(i, generation);
+        if stage::forgot(i, generation) && retire_now {
+            staged.push((i, generation));
+        }
     }
+    // `take_kept` may hold `e.kept` while it locks `VIEWS` in `view_at`, so
+    // the entries' kept views are retired after `VIEWS` is let go. (Off: none
+    // collected; the sweep lets them go, as JLVI 0.6.0.)
+    drop(ended);
+    drop(views);
+    stage::retire_released(&staged);
 }
 
 /// The view the record words `i` and `generation` name: the one they hold

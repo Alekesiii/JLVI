@@ -103,6 +103,8 @@ pub struct ReglagesProfil {
     pub dossier_de_travail: Option<PathBuf>,
     /// Variables ajoutées après celles du profil de test, valeurs telles quelles (jetons permis).
     pub variables: Vec<(String, String)>,
+    /// Champ `code_tiers` à `true` : le profil autorise les variables de code tiers (S5).
+    pub code_tiers: bool,
 }
 
 impl ReglagesProfil {
@@ -117,6 +119,7 @@ impl ReglagesProfil {
             cache: None,
             dossier_de_travail: None,
             variables: Vec::new(),
+            code_tiers: false,
         }
     }
 }
@@ -261,7 +264,7 @@ impl Installation {
 {donnees}  "source_des_sauvegardes": {source},
 {cache}{travail}  "prereglage": "leger",
   "pipelines_minimum": {seuil},
-  "variables": {{
+{code_tiers}  "variables": {{
 {variables}
   }},
   "arguments": ["run", "{{jeu}}\\game_scarlett_master.exe", "--execute", "--console", "series-s", "--faux-scenario", {scenario}, "--faux-vitesse", "1000"]
@@ -276,6 +279,11 @@ impl Installation {
             cache = facultatif("cache", &reglages.cache, Some(r"{racine}\cache\{nom}")),
             travail = facultatif("dossier_de_travail", &reglages.dossier_de_travail, None),
             seuil = reglages.pipelines_minimum,
+            code_tiers = if reglages.code_tiers {
+                "  \"code_tiers\": true,\n"
+            } else {
+                ""
+            },
             variables = variables.join(",\n"),
             scenario = json_chemin(&scenario(&reglages.scenario)),
         );

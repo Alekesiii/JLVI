@@ -51,6 +51,12 @@ mod commandes_parametres;
 mod commandes_dependances;
 // Page des versions publiées (À propos) : ouverte dans le navigateur, sans requête de JLVI (jlvi_core::versions).
 mod commandes_versions;
+// Testeurs du PortWatch Lab : préréglage du protocole, rapport à copier, vérification avant de tester (jlvi_core).
+mod commandes_lab;
+// Serveur Discord du projet (À propos et barre latérale) : invitation ouverte dans le navigateur (jlvi_core::communaute).
+mod commandes_communaute;
+// Ouverture d'une page dans le navigateur par défaut, pour ces deux boutons seulement : liste blanche fermée.
+mod navigateur;
 
 use std::process::ExitCode;
 
@@ -172,6 +178,9 @@ fn main() -> ExitCode {
             commandes_gestion::examiner_import_profil,
             commandes_gestion::importer_profil,
             commandes_gestion::enregistrer_paquet,
+            commandes_gestion::sources_de_sauvegardes,
+            commandes_gestion::choisir_source_de_sauvegardes,
+            commandes_gestion::importer_sauvegardes,
             commandes_gestion::a_propos,
             commandes_gestion::textes_complements,
             // Fin des compléments.
@@ -215,7 +224,17 @@ fn main() -> ExitCode {
             // Page des versions (À propos).
             commandes_versions::page_des_versions,
             commandes_versions::ouvrir_page_des_versions,
+            commandes_versions::verifier_telechargement,
             // Fin de la page des versions.
+            // Testeurs du PortWatch Lab (src\commandes_lab.rs).
+            commandes_lab::appliquer_protocole_lab,
+            commandes_lab::rapport_lab,
+            commandes_lab::preparation_lab,
+            // Fin des testeurs du Lab.
+            // Serveur Discord du projet (À propos et barre latérale).
+            commandes_communaute::lien_discord,
+            commandes_communaute::ouvrir_discord,
+            // Fin du serveur Discord.
         ])
         .setup(move |app| fenetre::creer(app, donnees_webview))
         .run(tauri::generate_context!());
@@ -347,6 +366,19 @@ mod tests {
                 .map(|commande| format!("allow-{}", commande.replace('_', "-"))),
         );
         // Fin de la page Dépendances et de la page des versions.
+        // Testeurs du PortWatch Lab.
+        attendues.extend(
+            commandes_lab::COMMANDES_LAB
+                .iter()
+                .map(|commande| format!("allow-{}", commande.replace('_', "-"))),
+        );
+        // Serveur Discord du projet.
+        attendues.extend(
+            commandes_communaute::COMMANDES_COMMUNAUTE
+                .iter()
+                .map(|commande| format!("allow-{}", commande.replace('_', "-"))),
+        );
+        // Fin du serveur Discord.
         // Même ordre que COMMANDES de build.rs (vérifié par une_permission_par_commande), sans doublon.
         assert_eq!(accordees, attendues, "permissions accordées");
         let mut triees = accordees.clone();

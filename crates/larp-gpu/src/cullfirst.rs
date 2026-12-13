@@ -56,6 +56,15 @@ pub(crate) fn in_chain(name: &str) -> bool {
         || n == "CS_Visibility"
 }
 
+/// (JLVI 0.6, vodka-rdna `35afbfb`, from SousaTrashBin/larp 908203b and
+/// cuddlyblanket/larp-frontier 803d9a4, GPL-3.0-or-later.) Whether a program
+/// draws the title's shadows, by its name (`CS_`/`MS_`/`VS_`/`PS_` programs of
+/// cascaded, cached, local and tiled shadows): with `LARP_SHADOW_WAIT` its
+/// pipeline is waited for, never skipped while it is made.
+pub(crate) fn shadow_container(container: &[u8]) -> bool {
+    program_name(container).is_some_and(|n| n.contains("Shadow"))
+}
+
 /// Whether a `stage` shader with `container` is part of the culling chain
 /// (compute and pixel programs only, as DILIH).
 pub(crate) fn of_container(stage: &str, container: &[u8]) -> bool {

@@ -1421,8 +1421,8 @@ mod tests {
         let e = lire_texte(&double, Path::new(FICHIER_G7)).unwrap_err();
         verifier_raison(&e, "raison.champ_double", Some("nom"));
         let double = G7.replacen(
-            "\"LARP_FRAME_RATE\": \"30\",",
-            "\"LARP_FRAME_RATE\": \"30\", \"LARP_FRAME_RATE\": \"60\",",
+            "\"LARP_FRAME_RATE\": \"60\",",
+            "\"LARP_FRAME_RATE\": \"60\", \"LARP_FRAME_RATE\": \"30\",",
             1,
         );
         let e = lire_texte(&double, Path::new(FICHIER_G7)).unwrap_err();

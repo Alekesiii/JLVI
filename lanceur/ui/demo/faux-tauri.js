@@ -80,6 +80,7 @@
       variables: [["LARP_LOG_LEVEL", "info"]],
       arguments: ["--config", "jlvi.ini"],
       code_tiers: false,
+      risques: [],
       notes: options.notes || [],
       instantanes: options.instantanes || [],
       apercu_rendu: options.apercu_rendu || apercuRendu("1280x720", "2560x1440", "0.5", "dlss", true),
@@ -179,6 +180,7 @@
         ],
         effacees: ["LARP_DEBUG_OVERLAY"],
         code_tiers: [],
+        risques: [],
         journal_prevu: RACINE + "\\journaux\\partie-2026-12-11-2104.log",
       },
       lignes: [
@@ -304,6 +306,7 @@
         "Tenue des 30 i/s : " + partie.tenue + " des blocs.",
         "Pire image : " + partie.pire_image + " ; saccades : " + partie.saccades + ".",
         "Temps mesuré : " + partie.temps_mesure + ", menus et pauses exclus.",
+        t("bilan.fin.aucune_perte"),
       ],
       vraies_ips: partie.vraies_ips,
       tenue_pct: parseInt(partie.tenue, 10),
@@ -618,9 +621,12 @@
     };
   }
 
+  // Invitation du serveur Discord du projet : dans le lanceur, la constante jlvi_core::communaute::DISCORD.
+  var ADRESSE_DISCORD = "https://discord.gg/W9fQn59dgT";
+
   var COMMANDES = {
     identite_jlvi: function () {
-      return { nom: t("app.nom"), version: "0.1.0", libelle_version: tv("a_propos.version", { version: "0.1.0 (demo)" }), langue: LANGUE, portable: VUE_PORTABLE };
+      return { nom: t("app.nom"), version: "0.2.0", libelle_version: tv("a_propos.version", { version: "0.2.0 (demo)" }), langue: LANGUE, portable: VUE_PORTABLE };
     },
     textes_jouer_profils: function () { return TEXTES; },
     textes_interface: function () { return TEXTES; },
@@ -746,6 +752,30 @@
     },
     ouvrir_page_des_versions: function () {
       return tv("versions.ouverte", { adresse: "https://github.com/exemple/JLVI/releases" });
+    },
+    verifier_telechargement: function () {
+      return {
+        titre: tv("sommes.titre_resultat", { fichier: "D:\\Téléchargements\\SHA256SUMS.txt" }),
+        lignes: [
+          { texte: tv("sommes.conforme", { fichier: "vodka-win64.zip" }), ton: "ok" },
+          { texte: tv("sommes.absent", { fichier: "VODKA-Setup.exe" }), ton: "neutre" },
+        ],
+        verdict: tv("sommes.verdict.conforme", { nombre: "1" }),
+        ton: "ok",
+      };
+    },
+    // ----- Serveur Discord du projet (commandes_communaute.rs) : À propos et bas de la barre latérale ------------
+    lien_discord: function () {
+      return {
+        titre: t("communaute.titre"),
+        texte: t("communaute.texte"),
+        bouton: t("communaute.discord"),
+        aide: tv("communaute.aide", { adresse: ADRESSE_DISCORD }),
+        adresse: ADRESSE_DISCORD,
+      };
+    },
+    ouvrir_discord: function () {
+      return tv("communaute.ouverte", { adresse: ADRESSE_DISCORD });
     },
   };
 
@@ -940,8 +970,8 @@
 
   var A_PROPOS = {
     nom: t("app.nom"),
-    version: "0.1.0",
-    libelle_version: tv("a_propos.version", { version: "0.1.0 (démo)" }),
+    version: "0.2.0",
+    libelle_version: tv("a_propos.version", { version: "0.2.0 (démo)" }),
     construction: t("a_propos.construction_dev"),
     identifiant: null,
     licence: t("a_propos.licence"),

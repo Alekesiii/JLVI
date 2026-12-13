@@ -344,6 +344,9 @@ pub(crate) fn interface() -> Result<Query, String> {
 
 fn load() -> Result<Api, String> {
     let host = crate::host::host().ok_or("no host device")?;
+    if !larp_shader::emit::host_nvidia() {
+        return Err("Reflex requires an NVIDIA adapter".to_owned());
+    }
     let query = interface()?;
     let find = |id: u32, name: &str| {
         // SAFETY: NVAPI's export ([`Query`]).
@@ -455,6 +458,8 @@ pub fn sleep_enabled() -> bool {
 /// The title's update thread is about to run a game tick: the driver's
 /// sleep, then the simulation of a new frame begins.
 pub fn tick_begin() {
+    // AMD's Anti-Lag 2 waits here too (on an AMD card, where Reflex has none).
+    crate::antilag::tick();
     let Some(api) = api() else { return };
     // Numbered first: Streamline's sleep is for the frame about to begin.
     let frame = number();
@@ -539,6 +544,7 @@ pub(crate) fn submit_begin() {
 /// The title presents: the frame its submission ends and its present
 /// begins with, for [`present_end`]; 0 without the mode.
 pub(crate) fn present_begin() -> u64 {
+    crate::antilag::end_of_frame();
     let Some(api) = api() else { return 0 };
     let (frame, ticked) = submitting().current.take().unwrap_or_else(|| (number(), false));
     if ticked { &OF_A_TICK } else { &OF_THEIR_OWN }.fetch_add(1, Relaxed);

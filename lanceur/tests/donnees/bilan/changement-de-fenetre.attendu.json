@@ -9,7 +9,8 @@
     "  tenue des 30 fps : 0 % des blocs (0 sur 12), plus longue chute 60 s",
     "  saccades : 0 bloc de 5 s sur 12 avec une image de 100 ms ou plus ; pire image 52 ms",
     "  objets dessines par image : 2577 en moyenne",
-    "  affichage : fenetre de jeu 2560x1440 (taille a la creation) ; 3 bascules Alt+Entree, fini en Plein ecran ; rendu DLSS 1280x720"
+    "  affichage : fenetre de jeu 2560x1440 (taille a la creation) ; 3 bascules Alt+Entree, fini en Plein ecran ; rendu DLSS 1280x720",
+    "  fin de partie : aucune perte de la carte graphique dans le journal"
   ],
   "resultat": {
     "world_entered_utc": "2026-12-01T20:20:15",
@@ -29,6 +30,7 @@
     "alt_enter": 3,
     "render": "1280x720",
     "window_from": "swap chain",
-    "display_last": "Plein ecran"
+    "display_last": "Plein ecran",
+    "card_lost": {}
   }
 }

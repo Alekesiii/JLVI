@@ -4,11 +4,12 @@
 //
 // La barre latérale a deux groupes : les écrans du lanceur en haut, et en bas les pages d'ordre 90 et plus (la place
 // d'une page Paramètres). Sous 60em de large, elle se replie en une colonne d'icônes, le libellé restant lu par les
-// lecteurs d'écran et donné en infobulle.
+// lecteurs d'écran et donné en infobulle. Tout en bas, hors des onglets (et donc des raccourcis Ctrl+1 à Ctrl+0), le
+// bouton qui ouvre l'invitation au serveur Discord du projet dans le navigateur.
 
 import { el, element } from "./dom.js";
 import { type NomIcone, icone } from "./icones.js";
-import { HORS_JLVI, appeler, dansJlvi } from "./tauri.js";
+import { HORS_JLVI, appeler, dansJlvi, texteErreur } from "./tauri.js";
 import { chargerTextes, t, tv } from "./textes.js";
 
 /** Une page de la fenêtre. */
@@ -45,6 +46,14 @@ interface Identite {
 /** Partie de la réponse de lister_profils (commandes_jouer.rs) lue par la barre d'état : la racine de JLVI. */
 interface RacineJlvi {
   racine: string;
+}
+
+/** Partie de la réponse de lien_discord (commandes_communaute.rs) lue par la barre latérale. */
+interface LienDiscord {
+  /** Libellé du bouton. */
+  bouton: string;
+  /** Infobulle : l'adresse ouverte. */
+  aide: string;
 }
 
 /** Ordre à partir duquel un onglet va dans le groupe du bas de la barre latérale. */
@@ -136,6 +145,7 @@ export async function demarrer(): Promise<void> {
   }
   onglets.replaceChildren(haut, bas);
   void dessinerIdentite();
+  void dessinerCommunaute();
   window.addEventListener("hashchange", () => allerA(location.hash.slice(1)));
   const demandee = pages.find((page) => page.id === location.hash.slice(1)) ?? pages[0];
   if (demandee !== undefined) {
@@ -181,4 +191,37 @@ async function dessinerIdentite(): Promise<void> {
   } catch {
     // Racine illisible : la page Profils dit pourquoi.
   }
+}
+
+/** Bas de la barre latérale : le bouton qui ouvre l'invitation au serveur Discord du projet dans le navigateur. JLVI ne
+ *  fait aucune requête, et la commande n'a aucun paramètre : la page ne donne jamais d'adresse. Un échec s'affiche sous
+ *  le bouton ; la réussite est seulement annoncée aux lecteurs d'écran (le navigateur s'ouvre). */
+async function dessinerCommunaute(): Promise<void> {
+  const zone = element("communaute");
+  let lien: LienDiscord;
+  try {
+    lien = await appeler<LienDiscord>("lien_discord");
+  } catch {
+    // Commande refusée : pas de bouton.
+    return;
+  }
+  const retour = el("p", { classe: "communaute-retour", role: "status" });
+  const ouvrir = el(
+    "button",
+    { type: "button", classe: "lien-communaute", title: lien.aide },
+    icone("discussion"),
+    el("span", "libelle", lien.bouton),
+  );
+  ouvrir.addEventListener("click", () => {
+    void appeler<string>("ouvrir_discord")
+      .then((message) => {
+        retour.className = "communaute-retour cache-visuel";
+        retour.replaceChildren(message);
+      })
+      .catch((erreur: unknown) => {
+        retour.className = "communaute-retour refus";
+        retour.replaceChildren(texteErreur(erreur));
+      });
+  });
+  zone.replaceChildren(ouvrir, retour);
 }

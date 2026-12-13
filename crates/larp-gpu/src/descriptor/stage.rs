@@ -570,8 +570,11 @@ impl Drop for Ended {
         if let Some(heap) = heap()
             && !slots.is_empty()
         {
-            for &slot in &slots {
-                heap.framed[slot as usize].store(std::ptr::null_mut(), Relaxed);
+            for f in &framed {
+                // Per-frame views describe placed memory inline. Their title object is never needed.
+                super::host::null_for(&f.view, cpu(heap, f.slot));
+                super::host::write_shift(heap.shifts.as_deref(), f.index, 0);
+                heap.framed[f.slot as usize].store(std::ptr::null_mut(), Relaxed);
             }
             heap.free.lock().unwrap_or_else(|e| e.into_inner()).extend(slots);
         }
@@ -984,11 +987,13 @@ impl Drop for Kept {
     /// resource, so a returned staging slot never retains a dangling
     /// descriptor to a destroyed host resource.
     fn drop(&mut self) {
-        if self.staged.resource.is_some()
+        if let Some(resource) = &self.staged.resource
             && let Some(heap) = heap()
         {
-            super::host::null_for(&self.view, cpu(heap, self.staged.slot));
-            super::host::write_shift(heap.shifts.as_deref(), heap.base + self.staged.slot, 0);
+            // Staged::drop publishes the slot to other threads and retires the resource.
+            // Replace the descriptor while we still own both.
+            super::host::null_for_retired(&self.view, cpu(heap, self.staged.slot), resource);
+            super::host::write_shift(heap.shifts.as_deref(), self.staged.index, 0);
         }
     }
 }
@@ -2328,17 +2333,78 @@ impl Mine {
     }
 }
 
+/// Clears entry `e`'s published key if it still answers `generation`.
+fn clear_released_key(e: &Entry, generation: u32) {
+    let key = e.key.load(Acquire);
+    if answers(key, generation) && e.key.compare_exchange(key, 0, AcqRel, Relaxed).is_ok() {
+        moved_now();
+        count(N::Cleared);
+    }
+}
+
 /// The title released a resource whose views were table entries
 /// (`super::forget`): entry `i`'s view of `generation` answers no more.
-/// Called with the view table locked.
-pub(crate) fn forgot(i: u32, generation: u32) {
+/// Called with the view table locked; returns whether entry `i`'s page is
+/// made, so that the caller may retire its kept view once `VIEWS` is let go
+/// ([`retire_released`], `LARP_RETIRE_RELEASED_VIEWS`).
+pub(crate) fn forgot(i: u32, generation: u32) -> bool {
     count(N::Releases);
-    if let Some(e) = entry_made(i) {
-        let key = e.key.load(Acquire);
-        if answers(key, generation) && e.key.compare_exchange(key, 0, AcqRel, Relaxed).is_ok() {
-            moved_now();
-            count(N::Cleared);
-        }
+    let Some(e) = entry_made(i) else {
+        return false;
+    };
+    clear_released_key(e, generation);
+    true
+}
+
+/// (JLVI 0.6, larpcity/larp#6491, ExzoTikStyle, 3384f9f0, GPL-3.0-or-later.)
+/// Takes table entry `i`'s kept view of `generation` out of its entry, once
+/// `VIEWS` is let go ([`take_kept`] holds `e.kept` while it locks `VIEWS` in
+/// `view_at`: under `VIEWS` this would invert that order). The held view's
+/// generation is checked again under `e.kept`, so that a slot made again for
+/// a newer generation meanwhile is kept; a key published between the two locks
+/// is cleared before the place. The entry's page counts one live view less
+/// ([`Page::live`], as [`sweep_table_incremental`] gives it back), and its
+/// range leaves `ranged`.
+fn forgot_in(
+    table: &Table,
+    ranged: &Mutex<Option<Ranged<u32, u32>>>,
+    i: u32,
+    generation: u32,
+) -> Option<Ended> {
+    let (page, e) = table.made_with_page(i)?;
+    let mut held = e.kept.lock().unwrap_or_else(|e| e.into_inner());
+    if (held.as_ref()?.key >> 32) as u32 != generation {
+        return None;
+    }
+    clear_released_key(e, generation);
+    e.used.store(0, Relaxed);
+    // Its key cleared, then its place: it answers no more, and ends.
+    e.view.store(std::ptr::null_mut(), Release);
+    let kept = held.take()?;
+    page.live.fetch_sub(1, AcqRel);
+    // Under the entry's lock: a making of it inserts its range so.
+    if kept.range.is_some()
+        && let Some(ranged) = ranged.lock().unwrap_or_else(|e| e.into_inner()).as_mut()
+    {
+        ranged.remove(i);
+    }
+    Some(Ended::Kept(kept))
+}
+
+/// (JLVI 0.6, larpcity/larp#6491.) Retires the kept views of the `(entry,
+/// generation)` pairs `super::forget` collected under `VIEWS`, after it let
+/// `VIEWS` go, through one [`retire_all`]: the host copy they hold goes behind
+/// the lists that may still name them, at the release, not at a later sweep.
+pub(crate) fn retire_released(entries: &[(u32, u32)]) {
+    if entries.is_empty() {
+        return;
+    }
+    let retired: Vec<Ended> = entries
+        .iter()
+        .filter_map(|&(i, generation)| forgot_in(&TABLE, &RANGED, i, generation))
+        .collect();
+    if !retired.is_empty() {
+        retire_all(retired);
     }
 }
 
@@ -2886,6 +2952,79 @@ mod tests {
     use super::*;
 
     #[test]
+    #[ignore = "requires D3D12 and an isolated staging heap; run with --ignored --exact"]
+    fn kept_drop_uses_the_retained_resource_without_title_data() {
+        use crate::descriptor::host::{LAST_NULL_UAV, write_shift};
+        use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT_R32_UINT, DXGI_SAMPLE_DESC};
+
+        let host = crate::host::host().expect("D3D12 device");
+        let views = crate::descriptor::test_view_heap();
+        views.host().expect("shader-visible view heap");
+        let heap = heap().unwrap();
+        let shifts = heap.shifts.as_deref().expect("raw view shifts");
+        let buffer = host.uav_buffer(crate::hostmem::Pool::Bind, 256).unwrap();
+        let mut texture = None;
+        // SAFETY: a single-texel, single-mip UAV on the host device.
+        unsafe {
+            host.device.CreateCommittedResource(
+                &D3D12_HEAP_PROPERTIES {
+                    Type: D3D12_HEAP_TYPE_DEFAULT,
+                    ..Default::default()
+                },
+                D3D12_HEAP_FLAG_NONE,
+                &D3D12_RESOURCE_DESC {
+                    Dimension: D3D12_RESOURCE_DIMENSION_TEXTURE2D,
+                    Width: 1,
+                    Height: 1,
+                    DepthOrArraySize: 1,
+                    MipLevels: 1,
+                    Format: DXGI_FORMAT_R32_UINT,
+                    SampleDesc: DXGI_SAMPLE_DESC {
+                        Count: 1,
+                        Quality: 0,
+                    },
+                    Flags: D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS,
+                    ..Default::default()
+                },
+                D3D12_RESOURCE_STATE_COMMON,
+                None,
+                &mut texture,
+            )
+        }
+        .unwrap();
+
+        for (resource, expected) in [
+            (buffer, D3D12_UAV_DIMENSION_BUFFER),
+            (texture.unwrap(), D3D12_UAV_DIMENSION_TEXTURE2D),
+        ] {
+            // #910: by Live::end only the staged host resource can be trusted.
+            // With neither a title object nor a dimension, null_for always writes 2D.
+            let (mut kept, _) = make_kept(View::Unordered(0, 0, None), 0).ok().unwrap();
+            let Staged { slot, index, .. } = kept.staged;
+            let at = cpu(heap, slot).ptr;
+            assert_eq!(
+                LAST_NULL_UAV.take(),
+                Some((at, D3D12_UAV_DIMENSION_TEXTURE2D))
+            );
+            Arc::get_mut(&mut kept).unwrap().staged.resource = Some(resource);
+            write_shift(Some(shifts), index, 12);
+
+            let mut live = Live::default();
+            live.begin();
+            retire(Ended::Kept(kept));
+            assert_eq!(LAST_NULL_UAV.take(), None);
+            assert_eq!(shifts.held_for_test(index), 12);
+            assert!(!heap.free.lock().unwrap().contains(&slot));
+
+            live.end();
+            assert_eq!(LAST_NULL_UAV.take(), Some((at, expected)));
+            assert_eq!(shifts.held_for_test(index), 0);
+            let free = heap.free.lock().unwrap();
+            assert_eq!(free.iter().filter(|&&s| s == slot).count(), 1);
+        }
+    }
+
+    #[test]
     fn batched_mip_index_matches_point_changes_for_sparse_and_reused_handles() {
         let base = crate::mips::HANDLE | (1 << 24);
         let next_generation = base + (1 << 24);
@@ -3336,5 +3475,59 @@ mod tests {
         let ready = order.ready();
         assert_eq!(ready.len(), 40);
         assert!(order.ended.is_empty());
+    }
+
+    // (JLVI 0.6, larpcity #6491: `forgot_in`, on a table of its own; the
+    // production table, its range index and the lists' order are left alone.)
+
+    #[test]
+    fn a_released_entry_s_kept_view_leaves_with_its_range_and_live_count() {
+        let table = Table([const { OnceLock::new() }; PAGES]);
+        let ranged = Mutex::new(None);
+        let generation = 7u32;
+        let key = u64::from(generation) << 32 | 3;
+        put_entry(&table, &ranged, 5, 10, key, Some((0x3000, 0x3040)));
+        let ended = forgot_in(&table, &ranged, 5, generation);
+        assert!(matches!(ended, Some(Ended::Kept(_))));
+        let (page, e) = table.made_with_page(5).unwrap();
+        assert!(e.kept.lock().unwrap().is_none());
+        assert_eq!(e.key.load(Acquire), 0);
+        assert_eq!(e.used.load(Relaxed), 0);
+        assert!(e.view.load(Acquire).is_null());
+        assert_eq!(page.live.load(Acquire), 0);
+        assert_eq!(ranged.lock().unwrap().as_ref().map_or(0, |r| r.by_id.len()), 0);
+        // Asked again: nothing is left to retire.
+        assert!(forgot_in(&table, &ranged, 5, generation).is_none());
+    }
+
+    #[test]
+    fn a_slot_made_again_for_a_newer_generation_is_kept() {
+        let table = Table([const { OnceLock::new() }; PAGES]);
+        let ranged = Mutex::new(None);
+        let newer = u64::from(8u32) << 32 | 3;
+        put_entry(&table, &ranged, 9, 10, newer, Some((0x4000, 0x4040)));
+        assert!(forgot_in(&table, &ranged, 9, 7).is_none());
+        let (page, e) = table.made_with_page(9).unwrap();
+        assert!(e.kept.lock().unwrap().is_some());
+        assert_eq!(e.key.load(Acquire), newer);
+        assert_eq!(e.used.load(Relaxed), 10);
+        assert_eq!(page.live.load(Acquire), 1);
+        assert_eq!(ranged.lock().unwrap().as_ref().map_or(0, |r| r.by_id.len()), 1);
+    }
+
+    #[test]
+    fn a_kept_view_whose_key_a_change_cleared_is_still_retired() {
+        let table = Table([const { OnceLock::new() }; PAGES]);
+        let ranged = Mutex::new(None);
+        let generation = 4u32;
+        put_entry(&table, &ranged, 12, 10, u64::from(generation) << 32 | 1, None);
+        let (page, e) = table.made_with_page(12).unwrap();
+        // `changed` cleared its key before the release.
+        e.key.store(0, Release);
+        assert!(forgot_in(&table, &ranged, 12, generation).is_some());
+        assert!(e.kept.lock().unwrap().is_none());
+        assert_eq!(page.live.load(Acquire), 0);
+        // An entry whose page was never made: nothing to retire.
+        assert!(forgot_in(&table, &ranged, (3 * PAGE) as u32, generation).is_none());
     }
 }

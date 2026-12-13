@@ -1022,14 +1022,18 @@
       "cible": "profil",
       "libelle": "LARP_FRAME_RATE",
       "cle_libelle": null,
-      "description": "Images par seconde visées (30, 40, 60, ou de 1 à 1000). Non posée, le jeu garde sa propre cadence.",
+      "description": "Limite d'images par seconde : 20, 30, 40 ou 60, le maximum que la couche accepte. Non posée, le jeu garde la limite enregistrée dans ses réglages.",
       "cle_description": "parametres.variable.larp_frame_rate",
       "genre": {
-        "genre": "entier",
-        "minimum": 1,
-        "maximum": 1000
+        "genre": "choix",
+        "valeurs": [
+          "20",
+          "30",
+          "40",
+          "60"
+        ]
       },
-      "texte_genre": "un entier de 1 à 1000",
+      "texte_genre": "l'une de ces valeurs : 20, 30, 40, 60",
       "obligatoire": false,
       "defaut_possible": true,
       "defaut": null,
@@ -1145,6 +1149,37 @@
         "genre": "interrupteur"
       },
       "texte_genre": "0 ou 1",
+      "obligatoire": false,
+      "defaut_possible": true,
+      "defaut": "0",
+      "texte_defaut": "0, valeur de la couche quand la variable n'est pas posée",
+      "redemarrage": "partie",
+      "texte_redemarrage": "prend effet à la prochaine partie",
+      "avance": false,
+      "modifiable": true,
+      "ecriture": false,
+      "code_tiers": false,
+      "tenue": false,
+      "connue": true,
+      "suggestion": null
+    },
+    {
+      "cle": "variables.LARP_VSYNC",
+      "cible": "profil",
+      "libelle": "LARP_VSYNC",
+      "cle_libelle": null,
+      "description": "1 attend le rafraîchissement de l'écran (VSync) : pas de déchirure, un peu plus de latence. vodka 0.7.0 et la couche JLVI.",
+      "cle_description": "parametres.variable.larp_vsync",
+      "genre": {
+        "genre": "choix",
+        "valeurs": [
+          "0",
+          "off",
+          "1",
+          "on"
+        ]
+      },
+      "texte_genre": "l'une de ces valeurs : 0, off, 1, on",
       "obligatoire": false,
       "defaut_possible": true,
       "defaut": "0",
@@ -1349,6 +1384,38 @@
       "defaut_possible": true,
       "defaut": "off",
       "texte_defaut": "off, valeur de la couche quand la variable n'est pas posée",
+      "redemarrage": "partie",
+      "texte_redemarrage": "prend effet à la prochaine partie",
+      "avance": false,
+      "modifiable": true,
+      "ecriture": false,
+      "code_tiers": false,
+      "tenue": false,
+      "connue": true,
+      "suggestion": null
+    },
+    {
+      "cle": "variables.LARP_PANEL_SCALE",
+      "cible": "profil",
+      "libelle": "LARP_PANEL_SCALE",
+      "cle_libelle": null,
+      "description": "Taille du panneau de mesures F9 : plus petit, il cache moins le HUD. vodka 0.7.0.",
+      "cle_description": "parametres.variable.larp_panel_scale",
+      "genre": {
+        "genre": "choix",
+        "valeurs": [
+          "75%",
+          "100%",
+          "125%",
+          "150%",
+          "200%"
+        ]
+      },
+      "texte_genre": "l'une de ces valeurs : 75%, 100%, 125%, 150%, 200%",
+      "obligatoire": false,
+      "defaut_possible": true,
+      "defaut": "100%",
+      "texte_defaut": "100%, valeur de la couche quand la variable n'est pas posée",
       "redemarrage": "partie",
       "texte_redemarrage": "prend effet à la prochaine partie",
       "avance": false,
@@ -1590,6 +1657,36 @@
       "suggestion": null
     },
     {
+      "cle": "variables.LARP_XESS_FG",
+      "cible": "profil",
+      "libelle": "LARP_XESS_FG",
+      "cle_libelle": null,
+      "description": "Images faites par la génération d'images XeSS (2, 3 ou 4), quand le générateur est xess.",
+      "cle_description": "parametres.variable.larp_xess_fg",
+      "genre": {
+        "genre": "choix",
+        "valeurs": [
+          "2",
+          "3",
+          "4"
+        ]
+      },
+      "texte_genre": "l'une de ces valeurs : 2, 3, 4",
+      "obligatoire": false,
+      "defaut_possible": true,
+      "defaut": null,
+      "texte_defaut": "non posé",
+      "redemarrage": "partie",
+      "texte_redemarrage": "prend effet à la prochaine partie",
+      "avance": false,
+      "modifiable": true,
+      "ecriture": false,
+      "code_tiers": false,
+      "tenue": false,
+      "connue": true,
+      "suggestion": null
+    },
+    {
       "cle": "variables.LARP_FG_BACKEND",
       "cible": "profil",
       "libelle": "LARP_FG_BACKEND",
@@ -1728,6 +1825,60 @@
       "defaut_possible": true,
       "defaut": null,
       "texte_defaut": "non posé",
+      "redemarrage": "partie",
+      "texte_redemarrage": "prend effet à la prochaine partie",
+      "avance": false,
+      "modifiable": true,
+      "ecriture": false,
+      "code_tiers": false,
+      "tenue": false,
+      "connue": true,
+      "suggestion": null
+    },
+    {
+      "cle": "variables.LARP_RT",
+      "cible": "profil",
+      "libelle": "LARP_RT",
+      "cle_libelle": null,
+      "description": "Ray tracing : hardware (valeur de la couche) ou off, qui trace contre une scène vide. Le protocole du PortWatch Lab se joue avec le ray tracing activé, ou coupé dans un mode à part.",
+      "cle_description": "parametres.variable.larp_rt",
+      "genre": {
+        "genre": "choix",
+        "valeurs": [
+          "hardware",
+          "off"
+        ]
+      },
+      "texte_genre": "l'une de ces valeurs : hardware, off",
+      "obligatoire": false,
+      "defaut_possible": true,
+      "defaut": "hardware",
+      "texte_defaut": "hardware, valeur de la couche quand la variable n'est pas posée",
+      "redemarrage": "partie",
+      "texte_redemarrage": "prend effet à la prochaine partie",
+      "avance": false,
+      "modifiable": true,
+      "ecriture": false,
+      "code_tiers": false,
+      "tenue": false,
+      "connue": true,
+      "suggestion": null
+    },
+    {
+      "cle": "variables.LARP_MEM_LOG",
+      "cible": "profil",
+      "libelle": "LARP_MEM_LOG",
+      "cle_libelle": null,
+      "description": "1 : la couche écrit son compte de la mémoire dans le journal toutes les 10 s, avec la mémoire vidéo que le système compte pour le jeu. Le rapport du Lab y lit le pic.",
+      "cle_description": "parametres.variable.larp_mem_log",
+      "genre": {
+        "genre": "interrupteur"
+      },
+      "texte_genre": "0 ou 1",
+      "obligatoire": false,
+      "defaut_possible": true,
+      "defaut": "0",
+      "texte_defaut": "0, valeur de la couche quand la variable n'est pas posée",
       "redemarrage": "partie",
       "texte_redemarrage": "prend effet à la prochaine partie",
       "avance": false,
@@ -2708,17 +2859,18 @@
       "cible": "profil",
       "libelle": "LARP_DUALSENSE",
       "cle_libelle": null,
-      "description": "Manettes PlayStation : auto les lit quand aucune manette Xbox n'est branchée, 1 les lit toujours à côté des manettes Xbox, 0 ne les lit pas.",
+      "description": "Manettes PlayStation : auto les lit quand aucune manette Xbox n'est branchée, native les lit directement, sans SDL (vodka 0.7.0), 1 les lit toujours à côté des manettes Xbox, 0 ne les lit pas.",
       "cle_description": "parametres.variable.larp_dualsense",
       "genre": {
         "genre": "choix",
         "valeurs": [
           "auto",
+          "native",
           "1",
           "0"
         ]
       },
-      "texte_genre": "l'une de ces valeurs : auto, 1, 0",
+      "texte_genre": "l'une de ces valeurs : auto, native, 1, 0",
       "obligatoire": false,
       "defaut_possible": true,
       "defaut": "auto",
@@ -4118,6 +4270,121 @@
       "suggestion": null
     },
     {
+      "cle": "variables.LARP_ASYNC_COMPUTE",
+      "cible": "profil",
+      "libelle": "LARP_ASYNC_COMPUTE",
+      "cle_libelle": null,
+      "description": "Calcul asynchrone sur la carte graphique : peut rendre l'image plus régulière ; 0 ou off si le pilote graphique plante.",
+      "cle_description": "parametres.variable.larp_async_compute",
+      "genre": {
+        "genre": "choix",
+        "valeurs": [
+          "0",
+          "off",
+          "1",
+          "on"
+        ]
+      },
+      "texte_genre": "l'une de ces valeurs : 0, off, 1, on",
+      "obligatoire": false,
+      "defaut_possible": true,
+      "defaut": null,
+      "texte_defaut": "non posé",
+      "redemarrage": "partie",
+      "texte_redemarrage": "prend effet à la prochaine partie",
+      "avance": true,
+      "modifiable": true,
+      "ecriture": false,
+      "code_tiers": false,
+      "tenue": false,
+      "connue": true,
+      "suggestion": null
+    },
+    {
+      "cle": "variables.LARP_SUBRENDER_WORKERS",
+      "cible": "profil",
+      "libelle": "LARP_SUBRENDER_WORKERS",
+      "cle_libelle": null,
+      "description": "Fils du processeur qui enregistrent le rendu, de 5 à 8 ; 5 laisse le jeu tel quel.",
+      "cle_description": "parametres.variable.larp_subrender_workers",
+      "genre": {
+        "genre": "entier",
+        "minimum": 5,
+        "maximum": 8
+      },
+      "texte_genre": "un entier de 5 à 8",
+      "obligatoire": false,
+      "defaut_possible": true,
+      "defaut": null,
+      "texte_defaut": "non posé",
+      "redemarrage": "partie",
+      "texte_redemarrage": "prend effet à la prochaine partie",
+      "avance": true,
+      "modifiable": true,
+      "ecriture": false,
+      "code_tiers": false,
+      "tenue": false,
+      "connue": true,
+      "suggestion": null
+    },
+    {
+      "cle": "variables.LARP_MIP_BIAS",
+      "cible": "profil",
+      "libelle": "LARP_MIP_BIAS",
+      "cle_libelle": null,
+      "description": "Biais de mip des textures : plus bas, plus net, mais l'image peut scintiller ; auto suit le conseil de NVIDIA pour DLSS. Sans la variable : celui du jeu.",
+      "cle_description": "parametres.variable.larp_mip_bias",
+      "genre": {
+        "genre": "choix_ou_decimal",
+        "valeurs": [
+          "auto"
+        ],
+        "minimum": -16.0,
+        "maximum": 15.99
+      },
+      "texte_genre": "l'une de ces valeurs : auto, ou un nombre de -16 à 15.99 avec un point décimal",
+      "obligatoire": false,
+      "defaut_possible": true,
+      "defaut": null,
+      "texte_defaut": "non posé",
+      "redemarrage": "partie",
+      "texte_redemarrage": "prend effet à la prochaine partie",
+      "avance": true,
+      "modifiable": true,
+      "ecriture": false,
+      "code_tiers": false,
+      "tenue": false,
+      "connue": true,
+      "suggestion": null
+    },
+    {
+      "cle": "variables.LARP_DSTORAGE_CACHE_GB",
+      "cible": "profil",
+      "libelle": "LARP_DSTORAGE_CACHE_GB",
+      "cle_libelle": null,
+      "description": "Plafond, en Go, du cache sur disque des données du jeu lues récemment (DirectStorage).",
+      "cle_description": "parametres.variable.larp_dstorage_cache_gb",
+      "genre": {
+        "genre": "entier",
+        "minimum": 0,
+        "maximum": 4096
+      },
+      "texte_genre": "un entier de 0 à 4096",
+      "obligatoire": false,
+      "defaut_possible": true,
+      "defaut": null,
+      "texte_defaut": "non posé",
+      "redemarrage": "partie",
+      "texte_redemarrage": "prend effet à la prochaine partie",
+      "avance": true,
+      "modifiable": true,
+      "ecriture": false,
+      "code_tiers": false,
+      "tenue": false,
+      "connue": true,
+      "suggestion": null
+    },
+    {
       "cle": "variables.LARP_IN_WORLD_PIPELINE_WORKERS",
       "cible": "profil",
       "libelle": "LARP_IN_WORLD_PIPELINE_WORKERS",
@@ -4439,6 +4706,31 @@
       "suggestion": null
     },
     {
+      "cle": "variables.LARP_D3D12_DRED",
+      "cible": "profil",
+      "libelle": "LARP_D3D12_DRED",
+      "cle_libelle": null,
+      "description": "1 garde les détails d'un plantage de la carte graphique (DRED) pour le journal. Peut coûter des images par seconde.",
+      "cle_description": "parametres.variable.larp_d3d12_dred",
+      "genre": {
+        "genre": "interrupteur"
+      },
+      "texte_genre": "0 ou 1",
+      "obligatoire": false,
+      "defaut_possible": true,
+      "defaut": "0",
+      "texte_defaut": "0, valeur de la couche quand la variable n'est pas posée",
+      "redemarrage": "partie",
+      "texte_redemarrage": "prend effet à la prochaine partie",
+      "avance": true,
+      "modifiable": true,
+      "ecriture": false,
+      "code_tiers": false,
+      "tenue": false,
+      "connue": true,
+      "suggestion": null
+    },
+    {
       "cle": "variables.LARP_STREAMLINE_LOG",
       "cible": "profil",
       "libelle": "LARP_STREAMLINE_LOG",
@@ -4571,7 +4863,7 @@
       "cible": "profil",
       "libelle": "LARP_WEATHER_FIX",
       "cle_libelle": null,
-      "description": "1 applique le correctif de la météo. Code tiers : seulement dans un profil qui le permet.",
+      "description": "1 applique le correctif de la météo. Code tiers : seulement dans un profil qui le permet. Risque de perte de la carte graphique (plantages 0x887A0006, d'où son retrait de MiniXS) : aucune recommandation ni aucun préréglage ne l'allume, et JLVI avertit quand il est à 1.",
       "cle_description": "parametres.variable.larp_weather_fix",
       "genre": {
         "genre": "interrupteur"

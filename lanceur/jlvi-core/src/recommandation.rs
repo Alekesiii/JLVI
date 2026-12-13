@@ -41,11 +41,16 @@ pub const DECISION_CARTE: &str = "carte";
 /// Nom donné aux refus des chemins d'une proposition, faute de profil (le paramètre `{profil}` de certains refus).
 const CONFIGURATION: &str = "jlvi.json";
 
-/// Réglages qu'une règle ne peut jamais poser (S5, S6) : les mêmes que ceux refusés dans `jlvi.json`.
+/// Réglages qu'une règle ne peut jamais poser (S5, S6) : les mêmes que ceux refusés dans `jlvi.json`, et toute
+/// variable à risque ([`crate::edition::a_risque`] : `LARP_WEATHER_FIX`, retiré par MiniXS après des pertes de la
+/// carte graphique), quelle que soit sa valeur.
 fn reglage_permis(nom: &str, valeur: &str) -> bool {
     let mut essai = Config::nouvelle(r"X:\JLVI");
     essai.reglages = vec![(nom.to_owned(), valeur.to_owned())];
-    est_nom_de_reglage(nom) && est_valeur_de_reglage(valeur) && essai.valider(Path::new("jlvi.json")).is_ok()
+    est_nom_de_reglage(nom)
+        && est_valeur_de_reglage(valeur)
+        && !crate::edition::a_risque(nom)
+        && essai.valider(Path::new("jlvi.json")).is_ok()
 }
 
 // ---------------------------------------------------------------------------------------------------------------

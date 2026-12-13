@@ -79,10 +79,11 @@ const RECORD: usize = 32;
 /// settings A/B that flipped one threw the manifest away and measured a
 /// start that translated again. Left in on purpose: `LARP_MIP_BIAS`
 /// (samplers), `LARP_DENORMALS` (the float mode of title threads, which may
-/// translate), `LARP_DATA_DIR` (not traced through; the screen effects of its
-/// `settings.ini` are in by their value, [`Parts::effects`]) and the output
-/// size, upscaler and HDR family (not traced through). The screen effects'
-/// own variables are in by their value too ([`BY_VALUE`]).
+/// translate) and the output size, upscaler and HDR family (not traced
+/// through). The screen effects' own variables are in by their value too
+/// ([`BY_VALUE`]). `LARP_DATA_DIR` was left in too until the fusion of vodka
+/// 0.7.0, which lists it: the screen effects of its `settings.ini` are in by
+/// their value ([`Parts::effects`]).
 ///
 /// vodka 0.6.0's own runtime switches (thread priorities and cores, the
 /// hitch line, direct heap and object writes, merged barriers, shed DXIL,
@@ -101,8 +102,26 @@ const RECORD: usize = 32;
 ///
 /// A slice, not an array: its length is no longer kept by hand.
 const RUNTIME_ONLY: &[&str] = &[
+    // (vodka 0.7.0, at the fusion.) Profile storage is independent of
+    // pipeline descriptions: the screen effects of its `settings.ini` are in by
+    // their value ([`Parts::effects`], JLVI jalon 212), and the folder's path
+    // never told its content (the same folder with another `settings.ini` had
+    // the same identity already). Every launcher profile has its own folder.
+    "LARP_DATA_DIR",
+    // vodka 0.7.0's own runtime switches, followed there: the host's RAM floor,
+    // the command list translators' priority, order and trace, the pipeline
+    // bind trace and prebind, and Ray Reconstruction's fresh frames.
+    "LARP_HOST_RAM_FLOOR_MB",
+    "LARP_THIN_EARLY_PRIORITY",
+    "LARP_THIN_LARGEST_FIRST",
+    "LARP_THIN_TRACE_MS",
+    "LARP_PSO_BIND_TRACE_US",
+    "LARP_PSO_PREBIND",
+    "LARP_RR_FRESH_FRAMES",
     "LARP_PRELOAD",
     "LARP_KEEP_GRAPHICS_PIPELINES",
+    "LARP_KEEP_MIN_FREE_MB",
+    "LARP_TILES_AFTER_COPIES", "LARP_COMPILER_GUARD",
     "LARP_KEEP_DRAWN_PIPELINES",
     "LARP_KEEP_WORLD_LOAD",
     "LARP_KEPT_MIPS_MB",
@@ -126,6 +145,10 @@ const RUNTIME_ONLY: &[&str] = &[
     "LARP_GAME_LANGUAGE",
     "LARP_WEATHER_FIX",
     "LARP_VSYNC",
+    // (vodka 0.7.0) The overlay panel's scale (presentation), and the
+    // DirectStorage inflate arenas kept (storage).
+    "LARP_PANEL_SCALE",
+    "LARP_ARENA_KEEP",
     "LARP_MOUSE_RAW_THREAD",
     // Where threads run and at what priority.
     // `larp_hle` `placement`: the cores title and frame threads are bound to.
@@ -609,6 +632,155 @@ const RUNTIME_ONLY: &[&str] = &[
     // workers, and the mark of its counters (larp-amd 4.7): title code, no pipeline.
     "LARP_JOIN_WAKE",
     "LARP_JOIN_WAKE_MS",
+    // (JLVI 0.6, larpcity #6324 via MiniXS v2.2.0-rc.5) `draw` `input_buffers`, `bind`: whether
+    // root views the title left unset read zeros and vertex and index views are cut to their
+    // copy: what a list binds, never a translation, a root signature, a description or a static
+    // sampler.
+    "LARP_SAFE_VIEWS",
+    // (JLVI 0.6, MiniXS v2.2.0-rc.5) `host` `submit`, `tiles_move`: on which submissions the
+    // geometry chunks move and how long their payload is held: queue work on the same bytes,
+    // never a translation, a root signature, a description or a static sampler.
+    "LARP_TILES_MOVE_GUARD",
+    // ---- vodka-rdna (VGLALALA/vodka-rdna, GPL-3.0-or-later; JLVI 0.6, 13/12) ----
+    // Each port's switches below its lot's line, each followed to where it is read.
+    // Lot M (memory, ray tracing, DirectStorage):
+    // `larp_hle` `dstorage` `read_exact_at`: whether a read Windows refused for want of a
+    // resource is made again after a wait (add5f88): the same bytes read, later.
+    "LARP_DSTORAGE_RETRY",
+    // `cardmem` `pressure_tick`, `heaps` `trim_idle_card_spare`: how far the streaming
+    // pressure rises and how soon empty card heaps go past the system's budget (9cd83d0):
+    // which mips are streamed and when memory is let go, never a description.
+    "LARP_VRAM_OVER_BUDGET",
+    // `larp_hle` `xmem` `reserve_low_4gb`, `XMemVirtualAlloc`: whether low-4GiB address space
+    // is held at launch for the title's 32-bit pools (9cd83d0): where memory is, never a
+    // description.
+    "LARP_LOW_VA_GUARD",
+    // `rt` `record_jobs`: whether the ray tracing work's UAV barriers on title writes are
+    // global or scoped (9cd83d0): queue order of the same work, never a description.
+    "LARP_RT_GLOBAL_BARRIERS",
+    // `rt` `held`: for how many first tracing frames the dispatches that trace are dropped
+    // (aa1e59c): which dispatches run, never a description.
+    "LARP_RT_HOLD_FRAMES",
+    // Lot A (shader translation on AMD hosts):
+    // `pipeline::make` `Traced`: the file a line is written to as each pipeline's making
+    // begins and ends (c469a5f): a trace, never a description, a translation or a blob's name.
+    "LARP_PIPELINE_TRACE",
+
+    // Lot B (frame generation, FSR, Anti-Lag 2, pacing):
+    // `antilag` (3844904): whether the AMD driver delays the game tick and is given the frame
+    // markers (an AMD card alone): when the title's thread runs, never what a pipeline is.
+    "LARP_ANTI_LAG",
+    // `antilag::with_fg` (1d23ea2): whether Anti-Lag 2 stays on while frame generation runs.
+    "LARP_ANTILAG_WITH_FG",
+    // `dlssfg` `Presenting::show` (c9f396f): the size FSR frame generation's pictures are drawn
+    // to and the part of the back buffer: the same pictures shown, never a pipeline of the title.
+    "LARP_FG_FIT",
+    // `dlssfg` `pictures_for`, `present` (00ca6b0): when FSR frame generation lets go of its old
+    // pictures and feature: the same generation, never a pipeline of the title.
+    "LARP_FG_LET_GO",
+    // `dlssfg` `present` (1007597): FSR frame generation's pace and which of the title's frames
+    // it generates to: the same generation, never a pipeline of the title.
+    "LARP_FG_CADENCE",
+    // `dlssfg` `present` (82f9bf4): whether a camera jump resets FSR frame generation.
+    "LARP_FG_CAMERA_CUT",
+    // `dlssfg` `Presenting::present` (feb5033): the interval and flags of FSR frame generation's
+    // own presents: when a picture is shown, never what it is.
+    "LARP_FG_PRESENT_NOW",
+    // `dlssfg` `pacer` (4bc17a6): which waiting picture a late pacer shows.
+    "LARP_FG_TAKE_DUE",
+    // `fsrfg` `Context::make` (afcc18f, lalatarkas): which FidelityFX provider interpolates (a
+    // version asked of AMD's runtime; unset or `default`, the SDK's): never a pipeline of the title.
+    "LARP_FSR_FG_VERSION",
+    // `frame::wait`, `dlssfg` `pace_anchor` (c4c4647, lalatarkas): when the title's frames start
+    // and when FSR 2x shows the title's picture: time, never a pipeline of the title.
+    "LARP_EVEN_PACING",
+    // `host` `own_buffers` (e501110): how many buffers the layer's own swap chain has (3 on AMD
+    // unless set): the same pictures, never a pipeline of the title.
+    "LARP_SWAP_BUFFERS",
+
+    // Lot C (memory and CPU performance, textures, tools):
+    // (`LARP_HEAP_DIRECT`, whose default follows the card since 5b8061e, is above.)
+    // `larp_hle` `waits`: whether the title's non-alertable single-object waits poll for a
+    // few microseconds before blocking (5b8061e, Revive #106): when a thread wakes, never
+    // what a pipeline is made of.
+    "LARP_WAIT_SPIN_US",
+    // The adaptive reads and uploads (ff63505, Revive #107): `larp_hle` `dstorage`'s staging
+    // size and default workers, `staging`'s spare arenas' idle time, `texevents`' late-read
+    // threads: when and where bytes are read and put up, never which.
+    "LARP_ADAPTIVE_IO",
+    "LARP_DSTORAGE_STAGING_MB",
+    "LARP_STAGING_IDLE_MS",
+    "LARP_TEXEVENT_THREADS",
+    // `ownedslab` `place`: whether owned copies are placed in shared heaps at all (72a4ee1's
+    // escape hatch, on), and how those heaps may grow on a card under 10 GiB (9cd83d0): where a
+    // copy's bytes live, never what a pipeline is made of.
+    "LARP_COPY_SLAB",
+    "LARP_COPY_SLAB_TIGHT",
+    // `sampler::console`: whether the title's secondary level bias is added to the samplers it
+    // makes in its heaps (abd7f39): descriptors written at run time, never a static sampler, a
+    // root signature or a description. (`LARP_ANISOTROPY`, which raises static samplers too, is
+    // not runtime-only: a blob it changes is named apart.)
+    "LARP_SECONDARY_BIAS",
+    // `pipeline::make` `lasting`: whether a shadow program's draw waits for its pipeline instead
+    // of being skipped while it is made (35afbfb): when a pipeline is used, never what it is.
+    "LARP_SHADOW_WAIT",
+    // `host` `create`: whether `LARP_D3D12_DRED=hw` leaves the auto-breadcrumbs off (4a4dec9):
+    // what the runtime records for a crash report, never a pipeline.
+    "LARP_DRED_HW_LIGHT",
+    // `frametimes`: a file every time between presents is written to (2ca7a69), a tool.
+    "LARP_FRAMETIMES",
+
+    // Lot D (title features, settings, menus):
+    // `larp_hle` `bink` `SkipMovies` (9b0b63d, MiniXS): which of the title's Bink exports are
+    // bound to the movie skipper: title code that plays movies, never a pipeline.
+    "LARP_SKIP_BINK",
+    "LARP_SKIP_INTRO",
+    // `larp_hle` `settings` `upscaler_when` (3c38fcc, lalatarkas): whether an F10 change of the
+    // upscaler waits for the next start: when the title resets its frame, never a pipeline.
+    "LARP_DEFER_UPSCALER_RESET",
+    // `pipeline` `use_pipeline_cache`, `listed_containers_wanted` (792daea): whether a shipped
+    // list of the title's creations is taken and its containers stored from the game files:
+    // which pipelines are made early, from the same descriptions, never what one is made of.
+    "LARP_PIPELINE_LIST",
+
+    // ---- end of vodka-rdna ----
+
+    // (JLVI, port-larpcity-1213; `perf_flags`, each off unless asked, `LARPCITY_1213` checked
+    // below) Followed to where each is read.
+    // `resource` `host_texture`, `placedrt`: where some render targets' memory comes from
+    // (larpcity #3285, the same name as larpcity's): a texture made with the same description,
+    // layout, clear value and formats either way, so no pipeline's description or translation.
+    "LARP_COMMITTED_RT_PLACED_TEST",
+    // `texture` `alias`: whether a cached alias copy plan is checked against the textures under
+    // the view (larpcity #1998): which copies a list records, never a pipeline.
+    "LARP_ALIAS_CHECK",
+    // (JLVI, port-minixs-amd-1213; `perf_flags`, each off unless asked) Followed to where each
+    // is read.
+    // `pipeline::make` `progress`, `wait_until_all_made`: whether the title's holds for its
+    // pipelines end after 180 s with none made (larp-amd 4.7.3): when the title goes on and a
+    // line of the log, never a translation, a root signature, a description or a blob's name.
+    "LARP_PIPELINE_HOLD_STUCK",
+    // `memcheck`: Windows' memory and page file said in the log at the start (larp-amd 4.7.3's
+    // launcher check): a read of the registry and of the memory status, nothing the host does.
+    "LARP_MEMORY_CHECK",
+    // (JLVI 0.6, maj-soir-larpcity, larpcity #6491) `descriptor` `forget`, `descriptor::stage`
+    // `retire_released`, `resource`'s drop: when a released resource's kept views are retired:
+    // the lifetime of views and host copies, never a translation, a root signature, a
+    // description or a static sampler.
+    "LARP_RETIRE_RELEASED_VIEWS",
+    // (JLVI 0.6, maj-soir-larpcity, larpcity #6555) `mips` `level_image`, `tight_upload`: how
+    // the CPU reads an unsent level from upload memory; the same bytes, never a translation, a
+    // root signature, a description or a static sampler.
+    "LARP_MIPS_UPLOAD_STREAM",
+    // (JLVI 0.6, maj-soir-larpcity, larpcity #6482 by mihalij) `pipeline` `LARP_SHADER_SAVE=<dir>`:
+    // where each shader is dumped as the title gave it and as translated; the dumped files are no
+    // input of any pipeline. Out of this list, a run that dumps read none of the warm manifest.
+    "LARP_SHADER_SAVE",
+    // (JLVI 0.6, larpcity #1450 / #4650 via MiniXS v2.2.0-rc.6) `residency_tiers`, `poolheap`:
+    // the WDDM residency priority of heaps and committed resources: where the memory stays,
+    // never a translation, a root signature, a description or a static sampler.
+    "LARP_RESIDENCY_PRIORITY",
+    "LARP_RESIDENCY_ALIAS_POOL",
 ];
 /// Nor do those with these prefixes.
 const RUNTIME_ONLY_PREFIXES: [&str; 3] = ["LARP_PRELOAD_", "LARP_LOG_", "LARP_FRAME_WARP"];
@@ -1069,7 +1241,9 @@ fn identity_now(dir: &Path) -> Option<[u8; IDENTITY]> {
             return None;
         }
     };
-    let _ = crate::host::host();
+    // Key the same active shadow variant as the pipeline workers. Without a
+    // selected adapter there is no reliable replacement identity to reuse.
+    crate::host::host()?;
     let parts = Parts {
         dir: dir.as_os_str().as_encoded_bytes().to_vec(),
         exe,
@@ -1120,6 +1294,7 @@ fn translation_settings_for(float_bits: u32) -> [u8; 32] {
     hash.update(&[u8::from(larp_shader::emit::host_uses_wave32())]);
     hash.update(&larp_shader::emit::host_max_wave().to_le_bytes());
     hash.update(&float_bits.to_le_bytes());
+    crate::shader_cache::hash_amd_settings(&mut hash);
     hash.update(&[u8::from(larp_shader::emit::host_nvidia())]);
     hash.update(&larp_shader::emit::shader_opt().to_le_bytes());
     hash.update(&(larp_shader::SWITCHES.len() as u64).to_le_bytes());
@@ -1280,7 +1455,7 @@ mod tests {
             "LARP_PIPELINE_WAIT_MS", "LARP_PIPELINE_HOLD_PRIORITY", "LARP_WORKER_STACK_MB", "LARP_LOG",
             "LARP_LOG_FILE", "LARP_CARD_TIMES", "LARP_WARM_MANIFEST", "LARP_HIDE_PIPELINE_BANNER",
             "LARP_GAME_LANGUAGE", "LARP_WEATHER_FIX", "LARP_VSYNC", "LARP_NO_TEARING", "larp_log", "PATH", "LARPX",
-            "LARP_SHADER_REPLACE", "VKD3D_CONFIG", "LARP_PRELOADX", "Larp_Pipeline_Blobs",
+            "LARP_SHADER_REPLACE", "VKD3D_CONFIG", "LARP_PRELOADX", "Larp_Pipeline_Blobs", "LARP_SHADER_SAVE",
         ];
         let env = blob_env(vars.iter().rev().map(|k| (OsString::from(k), OsString::from("v"))));
         let names: Vec<&[u8]> = env.iter().map(|(k, _)| k.as_slice()).collect();
@@ -1385,7 +1560,16 @@ mod tests {
     /// manifest as a run without it, whatever its value.
     #[test]
     fn rt_defer_unmap_switch_keeps_the_warm_manifest() {
-        for knob in ["LARP_RT_DEFER_UNMAP", "LARP_RT_WHOLE"] {
+        for knob in [
+            "LARP_RT_DEFER_UNMAP",
+            "LARP_RT_WHOLE",
+            "LARP_SAFE_VIEWS",
+            "LARP_TILES_MOVE_GUARD",
+            "LARP_RETIRE_RELEASED_VIEWS",
+            "LARP_MIPS_UPLOAD_STREAM",
+            "LARP_RESIDENCY_PRIORITY",
+            "LARP_RESIDENCY_ALIAS_POOL",
+        ] {
             assert!(RUNTIME_ONLY.contains(&knob), "{knob}");
             assert!(!affects_blobs(OsStr::new(knob)), "{knob}");
         }
@@ -1505,6 +1689,34 @@ mod tests {
         assert_eq!(entries.get(&name(1)), Some(&name(2)));
     }
 
+    /// (JLVI, port-larpcity-1213.) The switches of larpcity's main of 11 to
+    /// 13/12 (`crate::perf_flags::LARPCITY_1213`), each listed by name: a run
+    /// with any of them on or off, alone or all together, reads the same
+    /// manifest as a run without.
+    #[test]
+    fn larpcity_1213_switches_keep_the_warm_manifest() {
+        let with = |extra: &[(&str, &str)]| {
+            let mut p = parts();
+            let vars = [("LARP_SHADER_REPLACE", "1")].into_iter().chain(extra.iter().copied());
+            p.env = blob_env(vars.map(|(k, v)| (OsString::from(k), OsString::from(v))));
+            p.identity()
+        };
+        let base = with(&[]);
+        let bytes = encode(&base, vec![(name(1), name(2))]);
+        for &key in crate::perf_flags::LARPCITY_1213 {
+            assert!(RUNTIME_ONLY.contains(&key), "{key} is not listed as runtime-only");
+            assert!(!affects_blobs(OsStr::new(key)), "{key}");
+            for value in ["1", "0"] {
+                assert_eq!(with(&[(key, value)]), base, "{key}={value} changed the identity");
+            }
+        }
+        let all: Vec<(&str, &str)> = crate::perf_flags::LARPCITY_1213.iter().map(|&k| (k, "1")).collect();
+        let identity = with(&all);
+        assert_eq!(identity, base, "the switches together changed the identity");
+        let entries = decode(&bytes, &identity).expect("the switches together invalidated the manifest");
+        assert_eq!(entries.get(&name(1)), Some(&name(2)));
+    }
+
     /// (JLVI 0.5, larpcity ports of 12/12.) Hot guarded blocks, the cuts of
     /// a submission, the loader's memory queries and the size check of a
     /// table's list: an A/B of any reads the same manifest.
@@ -1538,6 +1750,33 @@ mod tests {
         let all = with(&switches);
         assert_eq!(all, base);
         let entries = decode(&bytes, &all).expect("the switches together invalidated the manifest");
+        assert_eq!(entries.get(&name(1)), Some(&name(2)));
+    }
+
+    /// (JLVI, port-minixs-amd-1213.) The branch's switches, each listed by name: an A/B of
+    /// any, on or off, alone or all together, reads the same manifest as a run without.
+    #[test]
+    fn minixs_amd_1213_switches_keep_the_warm_manifest() {
+        let switches = ["LARP_PIPELINE_HOLD_STUCK", "LARP_MEMORY_CHECK"];
+        let with = |extra: &[(&str, &str)]| {
+            let mut p = parts();
+            let vars = [("LARP_SHADER_REPLACE", "1")].into_iter().chain(extra.iter().copied());
+            p.env = blob_env(vars.map(|(k, v)| (OsString::from(k), OsString::from(v))));
+            p.identity()
+        };
+        let base = with(&[]);
+        let bytes = encode(&base, vec![(name(1), name(2))]);
+        for key in switches {
+            assert!(RUNTIME_ONLY.contains(&key), "{key} is not listed as runtime-only");
+            assert!(!affects_blobs(OsStr::new(key)), "{key}");
+            for value in ["1", "0"] {
+                assert_eq!(with(&[(key, value)]), base, "{key}={value} changed the identity");
+            }
+        }
+        let all: Vec<(&str, &str)> = switches.iter().map(|&k| (k, "1")).collect();
+        let identity = with(&all);
+        assert_eq!(identity, base, "the switches together changed the identity");
+        let entries = decode(&bytes, &identity).expect("the switches together invalidated the manifest");
         assert_eq!(entries.get(&name(1)), Some(&name(2)));
     }
 
@@ -1594,11 +1833,15 @@ mod tests {
             decode(&bytes, &changed.identity())
         };
         for key in [
-            "LARP_NO_TEARING", "LARP_PERF_OVERLAY", "LARP_OVERLAY_THEME", "LARP_DLSS_PRESET",
+            "LARP_NO_TEARING", "LARP_PERF_OVERLAY", "LARP_PANEL_SCALE", "LARP_OVERLAY_THEME", "LARP_DLSS_PRESET",
             "LARP_XESS_FG", "Larp_Input_Script", "LARP_PROMPTS", "LARP_MNK_BINDINGS", "LARP_DS_TRIGGERS",
             "LARP_DS_TRIGGER_STRENGTH", "LARP_DS_TRIGGER_RUMBLE", "LARP_DS_HAPTICS", "LARP_DS_LIGHTBAR",
             "LARP_DS_TOUCHPAD", "LARP_DS_SDL", "LARP_OWNED", "LARP_DSTORAGE_CACHE_GB", "LARP_SUBRENDER_WORKERS",
-            "LARP_ASYNC_COMPUTE",
+            "LARP_ASYNC_COMPUTE", "LARP_HOST_RAM_FLOOR_MB",
+            "LARP_DATA_DIR", "LARP_TILES_AFTER_COPIES", "LARP_COMPILER_GUARD",
+            "LARP_THIN_THREADS", "LARP_THIN_EARLY_PRIORITY", "LARP_THIN_LARGEST_FIRST", "LARP_THIN_TRACE_MS",
+            "LARP_DRIVER_CACHE_TRIM", "LARP_KEEP_MIN_FREE_MB", "LARP_INFLATE_CACHE_MB", "LARP_INFLATE_STATS", "LARP_ARENA_KEEP",
+            "LARP_RR_FRESH_FRAMES", "LARP_PSO_BIND_TRACE_US", "LARP_PSO_PREBIND",
             // (JLVI 0.5.) vodka 0.6.2 kept `LARP_MFG_UNLOCKER` in the identity
             // (in the list below); MiniXS v2.2.0-rc.1 #626 followed it to
             // `streamline::load_mfg_unlocker` (a library loaded by its path
@@ -1610,7 +1853,7 @@ mod tests {
         }
         for key in [
             "LARP_INPUT_SCRIPT_2", "LARP_DS_UNKNOWN", "LARP_MIP_BIAS", "LARP_SHADER_REPLACE", "LARP_DLSS_INT8",
-            "LARP_RT", "VKD3D_CONFIG",
+            "LARP_RT", "LARP_AMD_GLASS_PREPASS", "VKD3D_CONFIG",
         ] {
             assert!(with(key).is_none(), "{key} must stay in the identity");
         }
@@ -1677,7 +1920,7 @@ mod tests {
     /// Variables a description is made from, or not shown to reach none:
     /// never runtime-only (JLVI, jalon 208). The screen effects' are in by
     /// their value ([`BY_VALUE`], jalon 212).
-    const KEPT: [&str; 17] = [
+    const KEPT: [&str; 16] = [
         // Translation as on another host (`apps/larp` `translate`, `emit`).
         "LARP_VIEW_LIMIT",
         "LARP_HOST_FLOAT",
@@ -1689,10 +1932,10 @@ mod tests {
         "LARP_MIP_BIAS",
         // The float mode of title threads, which may translate.
         "LARP_DENORMALS",
-        // The title, and the data folder (not traced through; the screen
-        // effects of its `settings.ini` are in by their value).
+        // The title (not traced through). (The data folder is runtime-only
+        // since the fusion of vodka 0.7.0: the screen effects of its
+        // `settings.ini` are in by their value.)
         "LARP_GAME_DIR",
-        "LARP_DATA_DIR",
         // Output size, upscaling, ray reconstruction and HDR: not traced.
         "LARP_RESOLUTION",
         "LARP_ULTRAWIDE",
@@ -1738,6 +1981,8 @@ mod tests {
             ("LARP_FRAME_GENERATION", "2x"),
             ("LARP_PIPELINE_WORKERS", "4"),
             ("LARP_AUTO_STREAM_FIT", "0"),
+            // (vodka 0.7.0, at the fusion.) Another launcher profile's folder.
+            ("LARP_DATA_DIR", "C:/runs/b/data"),
         ];
         for &(key, value) in &runtime {
             let identity = with(&[(key, value)]);
@@ -1756,7 +2001,6 @@ mod tests {
             ("LARP_MIP_BIAS", "auto"),
             ("LARP_DENORMALS", "keep"),
             ("LARP_RESOLUTION", "3840x2160"),
-            ("LARP_DATA_DIR", "C:/runs/b/data"),
         ] {
             let identity = with(&[(key, value)]);
             assert_ne!(identity, base, "{key}={value} left the identity as it was");

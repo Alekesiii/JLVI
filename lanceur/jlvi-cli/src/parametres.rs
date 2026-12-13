@@ -90,17 +90,23 @@ pub(crate) enum Action {
 // Lecture de la ligne de commande
 // ---------------------------------------------------------------------------------------------------------------
 
+/// `parametres …` : les réglages du lanceur (`jlvi.json`).
+const COMMANDE_PARAMETRES: &str = "parametres";
+/// `profil …` : un profil.
+const COMMANDE_PROFIL: &str = "profil";
+/// Les deux commandes de ce module, dans l'ordre de l'aide.
+pub(crate) const COMMANDES: [&str; 2] = [COMMANDE_PARAMETRES, COMMANDE_PROFIL];
+
 /// Lit `parametres …` ou `profil …` ; `None` pour toute autre commande. `config` : `--config` donné avant la commande.
 pub(crate) fn analyser(
     commande: &str,
     reste: &[String],
     config: Option<PathBuf>,
 ) -> Option<Result<LigneDeCommande, Arret>> {
-    let profil = match commande {
-        "parametres" => false,
-        "profil" => true,
-        _ => return None,
-    };
+    if !COMMANDES.contains(&commande) {
+        return None;
+    }
+    let profil = commande == COMMANDE_PROFIL;
     Some(analyser_reglages(commande, profil, reste, config))
 }
 

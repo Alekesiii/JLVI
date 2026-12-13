@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-lien-discord"
+description = "Enables the lien_discord command without any pre-configured scope."
+commands.allow = ["lien_discord"]
+
+[[permission]]
+identifier = "deny-lien-discord"
+description = "Denies the lien_discord command without any pre-configured scope."
+commands.deny = ["lien_discord"]

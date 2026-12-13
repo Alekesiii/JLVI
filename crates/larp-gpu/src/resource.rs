@@ -505,6 +505,7 @@ fn twin_texture(
         return None;
     };
     crate::hostmem::committed(crate::hostmem::Pool::Textures, &heap, &texture);
+    crate::residency_tiers::set_resource(&host.device, &texture, crate::residency_tiers::Priority::Critical);
     crate::host::name(&texture, || {
         format!("depth twin {}x{} f{}", d.width, d.height, d.format)
     });
@@ -564,6 +565,7 @@ fn twin_texture(
         }
         texture.map(|texture| {
             crate::hostmem::committed(crate::hostmem::Pool::Textures, &heap, &texture);
+            crate::residency_tiers::set_resource(&host.device, &texture, crate::residency_tiers::Priority::Critical);
             crate::host::name(&texture, || {
                 format!("depth plane twin {}x{} f{}", d.width, d.height, d.format)
             });
@@ -2393,7 +2395,11 @@ fn host_texture(
     } else {
         D3D12_HEAP_FLAG_NONE
     });
+    // (JLVI, larpcity #3285) One placed in a heap of its own instead of
+    // committed (`crate::placedrt`, `LARP_COMMITTED_RT_PLACED_TEST`): that heap.
+    let own_heap: std::cell::Cell<Option<ID3D12Heap>> = std::cell::Cell::new(None);
     let make = |casts: &[u32]| {
+        own_heap.set(None);
         let formats: Vec<windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT> =
             casts.iter().map(|&f| windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT(f as i32)).collect();
         let mut texture: Option<ID3D12Resource> = None;
@@ -2476,6 +2482,19 @@ fn host_texture(
                 }
             }
         }
+        // (JLVI, larpcity #3285, `LARP_COMMITTED_RT_PLACED_TEST`, off unless asked) A render
+        // target of one sample in a measured format placed at offset 0 of a heap of its own,
+        // which it holds, and initialised (`crate::placedrt`); a refused step falls through to
+        // the committed creation below. Not a 4K depth target made at half size (`half_depth`:
+        // its `desc1` is not `plain`).
+        if crate::placedrt::wanted(crate::placedrt::enabled(), half_depth, &plain) {
+            let _zone = larp_tracy::zone!("host texture: placed in a heap of its own");
+            let clear = clear_value.as_ref().map(|v| std::ptr::from_ref(v).cast());
+            if let Some(p) = crate::placedrt::make(host, device, &plain, &desc1, state, clear, casts) {
+                own_heap.set(Some(p.heap));
+                return Ok(Some(p.texture));
+            }
+        }
         let _zone = larp_tracy::zone!("host texture: CreateCommittedResource3");
         // SAFETY: a description of the host's layout, a clear value of the
         // same (format, then color or depth and stencil), the formats as
@@ -2530,7 +2549,26 @@ fn host_texture(
         Ok(Some(t)) => {
             // (One placed in the alias pool's heap is counted with the heap.)
             if !pooled.get() {
-                crate::hostmem::committed(crate::hostmem::Pool::Textures, &heap, &t);
+                // (JLVI, larpcity #3285) One placed in a heap of its own: the heap is its
+                // memory, freed with it.
+                match own_heap.take() {
+                    Some(own) => {
+                        crate::hostmem::heap(crate::hostmem::Pool::Textures, &own);
+                        // (`LARP_RESIDENCY_PRIORITY` with `LARP_COMMITTED_RT_PLACED_TEST`) A placed
+                        // target's priority is its heap's: set on the heap of its own.
+                        if let Some(priority) = crate::residency_tiers::for_texture_flags(d.flags) {
+                            crate::residency_tiers::set_heap(&host.device, &own, priority);
+                        }
+                    }
+                    None => {
+                        crate::hostmem::committed(crate::hostmem::Pool::Textures, &heap, &t);
+                        // (`LARP_RESIDENCY_PRIORITY`, off by default: targets and depth at HIGH,
+                        // unordered access above NORMAL, read-only textures left alone.)
+                        if let Some(priority) = crate::residency_tiers::for_texture_flags(d.flags) {
+                            crate::residency_tiers::set_resource(&host.device, &t, priority);
+                        }
+                    }
+                }
             }
             name(&t, !casts.is_empty());
             crate::host::note_texture(what, &t);
@@ -2717,6 +2755,14 @@ impl Drop for Resource {
                 crate::host::retire(twin);
             }
         }
+        // (JLVI 0.6, larpcity #6491, `LARP_RETIRE_RELEASED_VIEWS`, off unless
+        // asked.) The staged views of it retired before its host copy is
+        // taken: the kept views hold a clone of that copy, let go first.
+        // Off: below, after the copy, as JLVI 0.6.0.
+        let views_forgotten_first = crate::perf_flags::retire_released_views();
+        if views_forgotten_first {
+            crate::descriptor::forget(std::ptr::from_ref::<Resource>(self) as usize);
+        }
         let made = self.host.made.take();
         #[cfg(feature = "diagnostics")]
         if made
@@ -2750,7 +2796,9 @@ impl Drop for Resource {
             crate::poolheap::gone(std::ptr::from_ref::<Resource>(self) as usize, at as usize);
         }
         crate::texture::forget(std::ptr::from_ref::<Resource>(self) as usize);
-        crate::descriptor::forget(std::ptr::from_ref::<Resource>(self) as usize);
+        if !views_forgotten_first {
+            crate::descriptor::forget(std::ptr::from_ref::<Resource>(self) as usize);
+        }
         crate::copyback::buffers::forget(std::ptr::from_ref::<Resource>(self) as usize);
         if self.desc.dimension == BUFFER {
             crate::shadow::unregister(

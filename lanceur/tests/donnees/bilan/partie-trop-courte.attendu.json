@@ -3,9 +3,11 @@
   "description": "Entrée dans le monde à 20:40:20, partie fermée environ 31 s plus tard : une seule ligne de rythme après le début de la mesure (30 s après l'entrée), donc aucun bloc. Résultat attendu : entrée notée, mais rien à mesurer (« moins de 40 s dans le monde »).",
   "code_sortie": 0,
   "sortie": [
-    "Bilan de la partie (partie-trop-courte.log) : moins de 40 s dans le monde, rien a mesurer."
+    "Bilan de la partie (partie-trop-courte.log) : moins de 40 s dans le monde, rien a mesurer.",
+    "  fin de partie : aucune perte de la carte graphique dans le journal"
   ],
   "resultat": {
-    "world_entered_utc": "2026-12-01T20:40:20"
+    "world_entered_utc": "2026-12-01T20:40:20",
+    "card_lost": {}
   }
 }

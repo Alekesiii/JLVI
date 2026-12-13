@@ -8,7 +8,10 @@
 //!   fin) est écarté et compté à part ;
 //! - vraies images/s = images des blocs gardés / secondes des blocs gardés ; tenue des 30 (29,5 i/s ou plus),
 //!   plus longue chute, blocs avec une image de 100 ms ou plus, pire image, objets par image, fenêtre, rendu DLSS
-//!   et bascules Alt+Entrée.
+//!   et bascules Alt+Entrée ;
+//! - fin de la partie (`card_lost` et `end_text`, ajoutés au script le 13/12) : la carte graphique perdue, d'après
+//!   la règle unique du banc ([`REGLE_PERTE_CARTE`]), avec son code, le nombre de lignes et l'heure de la première ;
+//!   le texte du bilan finit toujours par cette ligne.
 //!
 //! Comportements du script repris tels quels (relevés à T03) :
 //! 1. une partie de plus de 2 min sans ligne de rythme donne « moins de 40 s dans le monde » ;
@@ -186,6 +189,18 @@ pub struct Mesure {
     pub affichage: Affichage,
 }
 
+/// Perte de la carte graphique nommée par le journal (`card_loss` du script, 13/12) : la règle unique du banc
+/// ([`REGLE_PERTE_CARTE`]) trouvée dans au moins une ligne.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PerteCarte {
+    /// `code` : le texte que la règle reconnaît dans la première de ces lignes (`0x887A0005`, `DEVICE_REMOVED`…).
+    pub code: String,
+    /// `at` : heure UTC `HH:MM:SS` en tête de cette première ligne, ou vide si elle n'en a pas (une panique).
+    pub heure_utc: String,
+    /// `lines` : lignes du journal qui nomment la perte.
+    pub lignes: usize,
+}
+
 /// Résultat de [`resumer`] : le dictionnaire de `summarize`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Resultat {
@@ -194,6 +209,9 @@ pub struct Resultat {
     pub entree_monde_utc: Option<String>,
     /// Les chiffres, ou `None` (pas d'entrée dans le monde, ou aucun bloc à mesurer après le début de la mesure).
     pub mesure: Option<Mesure>,
+    /// `card_lost` : la perte de la carte graphique, ou `None` (`{}`) si le journal n'en nomme aucune. Le script rend
+    /// aussi `None` quand il ne peut pas lire sa règle dans `card-lost.sh` ; ici elle est fixée dans le code.
+    pub perte_carte: Option<PerteCarte>,
 }
 
 impl Resultat {
@@ -228,6 +246,14 @@ impl Resultat {
                 objet.insert("display_last".into(), Value::from(mode.as_str()));
             }
         }
+        // Ajouté par summarize dans tous les cas, après les chiffres : {} sans perte.
+        let mut perte = Map::new();
+        if let Some(p) = &self.perte_carte {
+            perte.insert("code".into(), Value::from(p.code.as_str()));
+            perte.insert("at".into(), Value::from(p.heure_utc.as_str()));
+            perte.insert("lines".into(), Value::from(p.lignes));
+        }
+        objet.insert("card_lost".into(), Value::Object(perte));
         Value::Object(objet)
     }
 }
@@ -364,10 +390,13 @@ struct Bloc {
 /// Le bilan d'une partie (`summarize`) d'après les lignes de son journal (chacune avec sa fin de ligne, comme
 /// [`lire_journal`] les rend).
 pub fn resumer<S: AsRef<str>>(lignes: &[S]) -> Result<Resultat, ErreurBilan> {
+    // summarize = _measure, plus card_lost dans tous les cas.
+    let perte_carte = perte_de_carte(lignes);
     let Some((indice_entree, entree)) = entree_monde(lignes) else {
         return Ok(Resultat {
             entree_monde_utc: None,
             mesure: None,
+            perte_carte,
         });
     };
     let secondes_entree = lire_horodatage(&entree)
@@ -397,6 +426,7 @@ pub fn resumer<S: AsRef<str>>(lignes: &[S]) -> Result<Resultat, ErreurBilan> {
     let sans_mesure = Resultat {
         entree_monde_utc: Some(entree),
         mesure: None,
+        perte_carte,
     };
     if gardes.is_empty() {
         return Ok(sans_mesure);
@@ -471,6 +501,64 @@ pub fn resumer<S: AsRef<str>>(lignes: &[S]) -> Result<Resultat, ErreurBilan> {
         mesure: Some(mesure),
         ..sans_mesure
     })
+}
+
+/// Règle unique « la carte graphique a été perdue » du banc (`CARD_LOST_RE` de `bench\card-lost.sh`, relue par
+/// `play-summary.py` du 13/12) : `0x887A000[4-7]|DEVICE_(REMOVED|HUNG|RESET)`, sensible à la casse. Réécrite à la main
+/// dans [`perte_dans_la_ligne`] (aucune crate regex) ; ce texte sert aux tests et à la documentation.
+pub const REGLE_PERTE_CARTE: &str = "0x887A000[4-7]|DEVICE_(REMOVED|HUNG|RESET)";
+
+/// `card_loss` : la perte de la carte graphique d'après toutes les lignes du journal (codes de couleur compris, comme
+/// le script les cherche), ou `None` si aucune ne la nomme.
+fn perte_de_carte<S: AsRef<str>>(lignes: &[S]) -> Option<PerteCarte> {
+    let mut premiere: Option<(&str, String)> = None;
+    let mut nombre = 0;
+    for brute in lignes {
+        let ligne = brute.as_ref();
+        if let Some(code) = perte_dans_la_ligne(ligne) {
+            nombre += 1;
+            if premiere.is_none() {
+                premiere = Some((ligne, code.to_owned()));
+            }
+        }
+    }
+    let (ligne, code) = premiere?;
+    Some(PerteCarte {
+        code,
+        heure_utc: heure_en_tete(&sans_ansi(ligne)).unwrap_or_default().to_owned(),
+        lignes: nombre,
+    })
+}
+
+/// `LOST.search(ligne).group(0)` : le premier texte, de gauche à droite, que reconnaît [`REGLE_PERTE_CARTE`]. Les deux
+/// branches commencent par des caractères ASCII différents (`0` et `D`) : à une position donnée, une seule peut
+/// convenir, et la recherche octet par octet trouve la même position que celle du script, caractère par caractère.
+fn perte_dans_la_ligne(ligne: &str) -> Option<&str> {
+    let octets = ligne.as_bytes();
+    (0..octets.len()).find_map(|i| {
+        let reste = &octets[i..];
+        let longueur = if reste.starts_with(b"0x887A000") && matches!(reste.get(9), Some(b'4'..=b'7')) {
+            10
+        } else if let Some(suite) = reste.strip_prefix(b"DEVICE_") {
+            7 + [&b"REMOVED"[..], b"HUNG", b"RESET"]
+                .iter()
+                .find(|mot| suite.starts_with(mot))?
+                .len()
+        } else {
+            return None;
+        };
+        // Seuls des octets ASCII ont été reconnus : les bornes tombent entre deux caractères.
+        ligne.get(i..i + longueur)
+    })
+}
+
+/// `re.match(r"\s*\d{4}-\d\d-\d\dT(\d\d:\d\d:\d\d)", texte)` : l'heure `HH:MM:SS` de l'horodatage en tête de la
+/// ligne (espaces de tête sautés), ou `None`.
+fn heure_en_tete(texte: &str) -> Option<&str> {
+    let debut = sauter(texte, 0, est_espace);
+    let fin = debut + horodatage(&texte[debut..])?;
+    // La date n'a que des chiffres et des tirets : le premier « T » est celui qui la sépare de l'heure.
+    texte[debut..fin].split_once('T').map(|(_, heure)| heure)
 }
 
 /// Clé d'une heure dans `by_end` : les bits du flottant, -0,0 confondu avec 0,0 comme dans un dictionnaire Python.
@@ -774,17 +862,55 @@ fn entete_info(t: &str, apres_heure: usize, suite: &str) -> Option<usize> {
     bon.then_some(fin_jeton + 1)
 }
 
-/// Une ligne d'images/s (`lf.LINE`) : son heure (groupe 1) et ses objets par image (groupe 4).
+/// Une ligne d'images/s (`lf.LINE`) : son heure (groupe 1), ses images/s (groupe 2) et ses objets par image (groupe 4).
 struct LigneIps<'a> {
     horodatage: &'a str,
+    ips: &'a str,
     objets: &'a str,
+}
+
+/// Une ligne d'images/s de la couche, relue pour le rapport du Lab ([`crate::rapport_lab`]).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct LigneParSeconde {
+    /// Heure de la ligne en secondes depuis le 01/01/2000, fraction gardée.
+    pub secondes: f64,
+    /// Images par seconde.
+    pub ips: f64,
+    /// Objets dessinés par image.
+    pub objets: u64,
+}
+
+/// La ligne d'images/s de la couche (`… INFO larp_gpu::host: 30.0 fps, 33.3 ms/frame (…), 2400 draws/frame…`), codes
+/// ANSI retirés ; `None` pour toute autre ligne ou une ligne dont un nombre ne se lit pas.
+pub fn ligne_par_seconde(ligne: &str) -> Option<LigneParSeconde> {
+    let texte = sans_ansi(ligne);
+    let m = ligne_ips(&texte)?;
+    let fraction = match fraction_apres_horodatage(&texte) {
+        Some(f) => flottant_python(f)?,
+        None => 0.0,
+    };
+    Some(LigneParSeconde {
+        secondes: lire_horodatage(m.horodatage)? as f64 + fraction,
+        ips: flottant_python(m.ips).filter(|ips| ips.is_finite())?,
+        objets: m.objets.parse().unwrap_or(u64::MAX),
+    })
+}
+
+/// Secondes depuis le 01/01/2000 d'une heure `AAAA-MM-JJTHH:MM:SS` (suivie ou non d'une fraction et de `Z`), comme les
+/// lignes de la couche et les marques de JLVI l'écrivent ; `None` si elle ne se lit pas.
+pub fn secondes_de_l_horodatage(texte: &str) -> Option<i64> {
+    let texte = sans_ansi(texte.trim());
+    let fin = horodatage(&texte)?;
+    lire_horodatage(&texte[..fin])
 }
 
 /// `lf.LINE.match` : `^(heure)\S*\s+INFO\s+\S+::host: ([\d.]+) fps, ([\d.]+) ms/frame \(.*?\), (\d+) draws/frame`.
 fn ligne_ips(t: &str) -> Option<LigneIps<'_>> {
     let fin_heure = horodatage(t)?;
     let mut i = entete_info(t, fin_heure, "::host: ")?;
+    let debut_ips = i;
     i = au_moins_un(t, i, nombre_ou_point)?;
+    let ips = &t[debut_ips..i];
     i = litteral(t, i, " fps, ")?;
     i = au_moins_un(t, i, nombre_ou_point)?;
     i = litteral(t, i, " ms/frame (")?;
@@ -799,6 +925,7 @@ fn ligne_ips(t: &str) -> Option<LigneIps<'_>> {
         {
             return Some(LigneIps {
                 horodatage: &t[..fin_heure],
+                ips,
                 objets: &t[debut..fin],
             });
         }
@@ -1336,24 +1463,32 @@ pub const CLES_TEXTE: &[&str] = &[
     "bilan.menu_ecartes.plusieurs",
     "bilan.pas_de_monde",
     "bilan.trop_court",
+    "bilan.fin.aucune_perte",
+    "bilan.fin.carte_perdue.un",
+    "bilan.fin.carte_perdue.plusieurs",
+    "bilan.fin.carte_perdue.un_heure",
+    "bilan.fin.carte_perdue.plusieurs_heure",
     "bilan.journal_illisible",
     "unite.minutes_secondes",
 ];
 
 /// Texte français du bilan (`text` du script), une entrée par ligne : le titre, puis les détails (sans retrait :
-/// l'interface les met en forme). `journal` est le chemin ou le nom du journal ; seul son nom est cité. Le
-/// singulier vaut pour 0 et 1, comme dans le script.
+/// l'interface les met en forme), et toujours en dernier la fin de la partie ([`texte_fin`]). `journal` est le
+/// chemin ou le nom du journal ; seul son nom est cité. Le singulier vaut pour 0 et 1, comme dans le script.
 pub fn texte_bilan(journal: &str, r: &Resultat) -> Vec<String> {
     let nom = nom_de_base(journal);
     if r.entree_monde_utc.as_deref().is_none_or(str::is_empty) {
-        return vec![textes::texte_avec("bilan.pas_de_monde", &[("journal", nom)])];
+        return vec![
+            textes::texte_avec("bilan.pas_de_monde", &[("journal", nom)]),
+            texte_fin(r),
+        ];
     }
     let Some(m) = &r.mesure else {
         let min_s = (MESURE_APRES_S + 10).to_string();
-        return vec![textes::texte_avec(
-            "bilan.trop_court",
-            &[("journal", nom), ("min_s", &min_s)],
-        )];
+        return vec![
+            textes::texte_avec("bilan.trop_court", &[("journal", nom), ("min_s", &min_s)]),
+            texte_fin(r),
+        ];
     };
     let duree = textes::texte_avec(
         "unite.minutes_secondes",
@@ -1417,7 +1552,30 @@ pub fn texte_bilan(journal: &str, r: &Resultat) -> Vec<String> {
             ],
         ));
     }
+    lignes.push(texte_fin(r));
     lignes
+}
+
+/// `end_text` (13/12) : la dernière ligne du bilan, comment la partie a fini. Une carte graphique perdue est nommée,
+/// avec son code, le nombre de lignes et l'heure UTC de la première quand elle est connue.
+pub fn texte_fin(r: &Resultat) -> String {
+    let Some(perte) = &r.perte_carte else {
+        return textes::texte("bilan.fin.aucune_perte");
+    };
+    let cle = match (perte.lignes <= 1, perte.heure_utc.is_empty()) {
+        (true, true) => "bilan.fin.carte_perdue.un",
+        (false, true) => "bilan.fin.carte_perdue.plusieurs",
+        (true, false) => "bilan.fin.carte_perdue.un_heure",
+        (false, false) => "bilan.fin.carte_perdue.plusieurs_heure",
+    };
+    textes::texte_avec(
+        cle,
+        &[
+            ("code_perte", perte.code.as_str()),
+            ("lignes", &entier_usize_fr(perte.lignes)),
+            ("heure_utc", perte.heure_utc.as_str()),
+        ],
+    )
 }
 
 /// `display_text` : fenêtre, bascules Alt+Entrée et rendu DLSS.

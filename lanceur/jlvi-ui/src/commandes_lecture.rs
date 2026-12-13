@@ -99,6 +99,12 @@ pub const CLES_INTERFACE: &[&str] = &[
     "bilan.libelle.fenetre",
     "bilan.libelle.shaders_prets",
     "bilan.shaders_non_prets",
+    // Rapport du PortWatch Lab d'une partie (page Bilans).
+    "rapport_lab.bouton",
+    "rapport_lab.fenetre_titre",
+    "rapport_lab.aide_copie",
+    "commun.copier",
+    "commun.copie_faite",
     "bilans.titre",
     "bilans.vue_partie",
     "bilans.vue_historique",
@@ -498,7 +504,7 @@ fn moyennes(parties: &[Partie]) -> Vec<MoyenneProfil> {
 pub struct DetailBilan {
     pub journal: String,
     /// Texte du bilan (`bilan::texte_bilan`) : le titre, puis une phrase par chiffre ; une seule phrase pour une
-    /// partie non mesurée.
+    /// partie non mesurée ; toujours en dernier, la fin de la partie (carte graphique perdue ou non).
     pub lignes: Vec<String>,
     /// Vraies images/s mises en forme, absent pour une partie non mesurée.
     pub vraies_ips: Option<String>,

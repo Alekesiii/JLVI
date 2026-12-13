@@ -114,6 +114,10 @@ export function detailsEssai(essai: EssaiVue): HTMLElement {
         encadre("avert", null, el("p", null, tv("avertissement.code_tiers", { variable: lancement.code_tiers.join(", ") }))),
       );
     }
+    // Variable à risque allumée (LARP_WEATHER_FIX=1) : perte de la carte graphique possible.
+    for (const risque of lancement.risques) {
+      section.append(encadre("avert", null, el("p", null, risque)));
+    }
     const commande = el("div", "section commande-essai");
     commande.append(
       el("p", null, tv("essai.commande", { commande: lancement.commande })),

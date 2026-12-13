@@ -37,6 +37,127 @@ const MIB: usize = 1 << 20;
 /// Standard memory the title has handed to the system.
 static TRANSFERRED: AtomicUsize = AtomicUsize::new(0);
 
+/// (JLVI 0.6, vodka-rdna `9cd83d0` by VGLALALA, v1.4.1-pre.1, issues #86, #75,
+/// GPL-3.0-or-later.) A reservation below 4 GiB made at launch, before the mods,
+/// D3D12, the driver and its shader caches can scatter the low 4 GiB, held until
+/// a 32-bit `XMemVirtualAlloc` fails: it is let go then and the allocation made
+/// again (warm starts that ended at frame 0 on `0x80000003`, `STATUS_NO_MEMORY`).
+/// `MEM_RESERVE`, `PAGE_NOACCESS`: no commit charge.
+static LOW_GUARD: Mutex<Option<(usize, usize)>> = Mutex::new(None);
+
+/// Whether the guard is made (`LARP_LOW_VA_GUARD`, OFF unless `1`, `on`,
+/// `true` or `yes`, on every card: it is made before the host GPU is known).
+/// Read once, at launch; its state is said in the log then.
+fn low_va_guard_on() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| {
+        let on = std::env::var("LARP_LOW_VA_GUARD").is_ok_and(|v| {
+            ["1", "on", "true", "yes"].iter().any(|asked| v.trim().eq_ignore_ascii_case(asked))
+        });
+        tracing::info!(
+            on,
+            "stabilite : reserve d'adresses sous 4 Gio pour les pools 32 bits du titre (vodka-rdna 9cd83d0) : {} \
+             (LARP_LOW_VA_GUARD, eteint sauf 1, on, true ou yes)",
+            if on { "ACTIVE" } else { "eteint" }
+        );
+        on
+    })
+}
+
+/// Reserves the largest of 512, 256, 128 and 64 MiB that fits below 4 GiB:
+/// its address and size.
+fn reserve_low() -> Option<(usize, usize)> {
+    let mut requirements = MEM_ADDRESS_REQUIREMENTS {
+        LowestStartingAddress: std::ptr::null_mut(),
+        HighestEndingAddress: u32::MAX as *mut c_void,
+        Alignment: 0,
+    };
+    let mut parameter = MEM_EXTENDED_PARAMETER::default();
+    parameter.Anonymous1._bitfield = MemExtendedParameterAddressRequirements as u64;
+    parameter.Anonymous2.Pointer = (&raw mut requirements).cast();
+    for size in [512 * MIB, 256 * MIB, 128 * MIB, 64 * MIB] {
+        // SAFETY: an unmapped `PAGE_NOACCESS` reservation below 4 GiB;
+        // `parameter` points at `requirements`, which outlives the call.
+        let at = unsafe {
+            VirtualAlloc2(GetCurrentProcess(), std::ptr::null(), size, MEM_RESERVE, PAGE_NOACCESS, &mut parameter, 1)
+        };
+        if !at.is_null() {
+            return Some((at as usize, size));
+        }
+    }
+    None
+}
+
+/// Makes the guard ([`LOW_GUARD`]) when `LARP_LOW_VA_GUARD` asks for it; at
+/// launch, before the mods are loaded and the title is mapped.
+pub fn reserve_low_4gb() {
+    if !low_va_guard_on() {
+        return;
+    }
+    let mut guard = LOW_GUARD.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    if guard.is_some() {
+        return;
+    }
+    match reserve_low() {
+        Some((at, size)) => {
+            *guard = Some((at, size));
+            tracing::info!(
+                at = format_args!("{at:#x}"),
+                size_mb = size >> 20,
+                "xmem: reserved low-4GiB virtual address guard for 32-bit title pools"
+            );
+        }
+        None => tracing::warn!(
+            error = %std::io::Error::last_os_error(),
+            "xmem: could not reserve low-4GiB virtual address guard"
+        ),
+    }
+}
+
+/// Lets the guard go if it is held: whether it was.
+fn release_low_4gb() -> bool {
+    let held = LOW_GUARD.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take();
+    let Some((at, size)) = held else {
+        return false;
+    };
+    // SAFETY: `at` was reserved by `reserve_low` with `MEM_RESERVE`.
+    let freed = unsafe { VirtualFree(at as *mut c_void, 0, MEM_RELEASE) };
+    tracing::info!(
+        at = format_args!("{at:#x}"),
+        size_mb = size >> 20,
+        freed = freed != 0,
+        "xmem: released low-4GiB virtual address guard for 32-bit title allocation"
+    );
+    freed != 0
+}
+
+/// The layout of every live `XMemAllocDefault` block, by the user pointer
+/// handed out: the trusted record a free is checked against (the header
+/// below the pointer is the title's to corrupt and proves nothing).
+static REGISTRY: LazyLock<Mutex<HashMap<usize, Layout>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
+
+/// Records `user`'s layout in `registry`, reserving room for the entry
+/// first, under the same lock acquisition: `false` (nothing recorded) when
+/// the reserve fails. Reserving fallibly matters because this runs inside
+/// `XMemAllocDefault`, an `extern "system"` allocator: an infallible
+/// `insert` that had to grow the map under memory pressure would abort
+/// across that boundary instead of letting the caller return null.
+fn register_block(
+    registry: &Mutex<HashMap<usize, Layout>>,
+    user: usize,
+    layout: Layout,
+    reserve: impl FnOnce(&mut HashMap<usize, Layout>) -> Result<(), std::collections::TryReserveError>,
+) -> bool {
+    let mut registry = registry.lock().unwrap_or_else(|e| e.into_inner());
+    if reserve(&mut registry).is_err() {
+        return false;
+    }
+    // Cannot allocate: the reserve above made room for this entry while
+    // holding this same lock.
+    registry.insert(user, layout);
+    true
+}
+
 // Console additions to the host's flags.
 /// 2 MiB pages; the host reads this bit as large pages, which need a
 /// privilege.
@@ -136,7 +257,7 @@ pub extern "system" fn XMemVirtualAlloc(
     }
     // SAFETY: the title's own arguments, cleaned of console bits; the
     // parameter points at `requirements`, which outlives the call.
-    let at = unsafe {
+    let mut at = unsafe {
         VirtualAlloc2(
             GetCurrentProcess(),
             base,
@@ -151,6 +272,22 @@ pub extern "system" fn XMemVirtualAlloc(
             constrained.into(),
         )
     };
+    // (JLVI 0.6, vodka-rdna 9cd83d0) A 32-bit reservation that failed while the
+    // low-4GiB guard is held (`LARP_LOW_VA_GUARD`): the guard goes and the
+    // reservation is made again, once. Without the guard nothing is held here.
+    if at.is_null() && constrained && flags & ADDRESS_32BIT != 0 && release_low_4gb() {
+        // SAFETY: the same arguments; `parameter` still points at `requirements`.
+        at = unsafe { VirtualAlloc2(GetCurrentProcess(), base, size, kind, protect, &mut parameter, 1) };
+        if at.is_null() {
+            tracing::warn!(
+                size,
+                kind = format_args!("{kind:#x}"),
+                flags = format_args!("{flags:#x}"),
+                error = %std::io::Error::last_os_error(),
+                "XMemVirtualAlloc: a 32-bit allocation failed even with the low-4GiB guard let go"
+            );
+        }
+    }
     if base.is_null() {
         tracing::debug!(
             size,
@@ -295,6 +432,19 @@ pub extern "system" fn XMemAllocDefault(size: usize, attributes: u64) -> *mut c_
             PAGE_READWRITE,
         );
     }
+    alloc_default(size, attributes, |user, layout| {
+        register_block(&REGISTRY, user, layout, |registry| registry.try_reserve(1))
+    })
+}
+
+/// Allocates one non-32-bit block and records it through `register`
+/// (injected so a registration failure is testable without forcing a real
+/// one). When registration fails, the block is given back and null returned.
+fn alloc_default(
+    size: usize,
+    attributes: u64,
+    register: impl FnOnce(usize, Layout) -> bool,
+) -> *mut c_void {
     let Some(layout) = layout(size, attributes) else {
         return std::ptr::null_mut();
     };
@@ -309,13 +459,21 @@ pub extern "system" fn XMemAllocDefault(size: usize, attributes: u64) -> *mut c_
     }
     // SAFETY: the block holds the alignment (at least the header) and then
     // `size` bytes.
+    let user = unsafe { block.add(layout.align()) };
+    // SAFETY: the aligned prefix has room for both words. Initialize it
+    // before making the block visible to a concurrent free.
     unsafe {
-        let user = block.add(layout.align());
         user.sub(HEADER)
             .cast::<[usize; 2]>()
             .write([layout.size(), layout.align()]);
-        user.cast()
     }
+    if !register(user as usize, layout) {
+        // SAFETY: `block` came from `alloc(layout)` above and was never
+        // published.
+        unsafe { dealloc(block, layout) };
+        return std::ptr::null_mut();
+    }
+    user.cast()
 }
 
 /// Frees what [`XMemAllocDefault`] returned, given the same attributes.
@@ -323,20 +481,20 @@ pub extern "system" fn XMemFreeDefault(address: *mut c_void, attributes: u64) {
     if address.is_null() {
         return;
     }
-    // SAFETY: the address came from `XMemAlloc` with these attributes: a
-    // whole reservation, or a header-prefixed block.
-    unsafe {
-        if attributes & ALLOC_32BIT != 0 {
-            VirtualFree(address, 0, MEM_RELEASE);
-            return;
-        }
-        let user = address.cast::<u8>();
-        let [size, align] = user.sub(HEADER).cast::<[usize; 2]>().read();
-        dealloc(
-            user.sub(align),
-            Layout::from_size_align_unchecked(size, align),
-        );
+    if attributes & ALLOC_32BIT != 0 {
+        // SAFETY: the 32-bit path allocates a whole virtual reservation.
+        unsafe { VirtualFree(address, 0, MEM_RELEASE) };
+        return;
     }
+    // A plausible but altered header could select the wrong base. Only
+    // the exact pointer registered at allocation can claim the layout.
+    let layout = REGISTRY.lock().unwrap_or_else(|e| e.into_inner()).remove(&(address as usize));
+    let Some(layout) = layout else {
+        tracing::warn!("xmem: ignoring free of unknown block {address:p}");
+        return;
+    };
+    // SAFETY: removing the live entry claims this allocation exactly once.
+    unsafe { dealloc(address.cast::<u8>().sub(layout.align()), layout) };
 }
 
 /// A retail console has no tools memory.
@@ -1657,5 +1815,94 @@ mod placeholder_tests {
         assert!(!known.ends(4 * PAGE) && !known.ends(5 * PAGE) && !known.ends(7 * PAGE));
         known.one(6 * PAGE, PAGE);
         assert!(known.starts(6 * PAGE) && known.ends(6 * PAGE) && known.ends(7 * PAGE));
+    }
+}
+
+#[cfg(test)]
+mod default_allocator_tests {
+    use super::*;
+
+    // After a free the heap may immediately reuse that address in another test.
+    static ALLOC_TEST: Mutex<()> = Mutex::new(());
+
+    #[test]
+    fn a_free_that_names_no_live_block_frees_nothing() {
+        let _guard = ALLOC_TEST.lock().unwrap();
+        let block = XMemAllocDefault(1000, 0);
+        assert!(!block.is_null());
+        assert!(REGISTRY.lock().unwrap().contains_key(&(block as usize)));
+        // Interior and foreign pointers free nothing and keep the live entry.
+        XMemFreeDefault((block as *const u8).wrapping_add(8) as *mut _, 0);
+        XMemFreeDefault(0x1_0000usize as *mut _, 0);
+        assert!(REGISTRY.lock().unwrap().contains_key(&(block as usize)));
+        // The real free removes it; a second free is a no-op.
+        XMemFreeDefault(block, 0);
+        assert!(!REGISTRY.lock().unwrap().contains_key(&(block as usize)));
+        XMemFreeDefault(block, 0);
+    }
+
+    #[test]
+    fn a_forged_header_does_not_change_the_free() {
+        let _guard = ALLOC_TEST.lock().unwrap();
+        let block = XMemAllocDefault(1000, 0);
+        assert!(!block.is_null());
+        // SAFETY: this test owns the block and its two-word prefix.
+        unsafe {
+            (block as *mut u8)
+                .sub(HEADER)
+                .cast::<[usize; 2]>()
+                .write([2048, 32]);
+        }
+        XMemFreeDefault(block, 0);
+        assert!(!REGISTRY.lock().unwrap().contains_key(&(block as usize)));
+    }
+
+    #[test]
+    fn a_failed_registry_reserve_records_nothing() {
+        let registry = Mutex::new(HashMap::new());
+        let layout = layout(1000, 0).expect("a plain block's layout");
+        let failed = register_block(&registry, 42, layout, |map| map.try_reserve(usize::MAX));
+        assert!(!failed, "an impossible reserve fails");
+        assert!(registry.lock().unwrap().is_empty(), "nothing is recorded on failure");
+        let recorded = register_block(&registry, 42, layout, |map| map.try_reserve(1));
+        assert!(recorded);
+        assert_eq!(registry.lock().unwrap().get(&42), Some(&layout));
+    }
+
+    #[test]
+    fn an_allocation_whose_registration_fails_is_null() {
+        let block = alloc_default(1000, 0, |_, _| false);
+        assert!(block.is_null());
+    }
+}
+
+// (JLVI 0.6, vodka-rdna 9cd83d0.)
+#[cfg(test)]
+mod low_guard_tests {
+    use super::*;
+
+    /// The guard's reservation lies below 4 GiB, is at least 64 MiB and is let
+    /// go cleanly. Made and freed here, never through [`LOW_GUARD`]: a test
+    /// that allocates 32-bit memory at the same time would take a guard held
+    /// there.
+    #[test]
+    fn low_4gb_guard_reserves_below_4gib_and_releases_cleanly() {
+        let (at, size) = reserve_low().expect("a low-4GiB reservation");
+        assert!(at > 0 && size >= 64 * MIB);
+        assert!(at.checked_add(size).is_some_and(|end| end <= (u32::MAX as usize) + 1));
+        // SAFETY: reserved just above with `MEM_RESERVE`.
+        assert_ne!(unsafe { VirtualFree(at as *mut c_void, 0, MEM_RELEASE) }, 0);
+    }
+
+    /// Unasked (every card's default), nothing is reserved at launch and a
+    /// failed 32-bit allocation has no guard to let go: JLVI 0.6.0's path.
+    #[test]
+    fn no_guard_is_held_unless_asked() {
+        if std::env::var_os("LARP_LOW_VA_GUARD").is_some() {
+            return;
+        }
+        reserve_low_4gb();
+        assert!(LOW_GUARD.lock().unwrap_or_else(std::sync::PoisonError::into_inner).is_none());
+        assert!(!release_low_4gb());
     }
 }

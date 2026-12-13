@@ -90,13 +90,16 @@ pub(crate) struct Demande {
     pub(crate) disposition: Option<String>,
 }
 
-/// Lit `touches …` ; `None` si la commande n'est pas `touches`.
+/// Nom de la commande de ce module.
+pub(crate) const COMMANDE: &str = "touches";
+
+/// Lit `touches …` ; `None` si la commande n'est pas `touches` ([`COMMANDE`]).
 pub(crate) fn analyser(
     premier: &str,
     arguments: &[String],
     config: Option<PathBuf>,
 ) -> Option<Result<LigneDeCommande, Arret>> {
-    (premier == "touches").then(|| analyser_touches(arguments, config))
+    (premier == COMMANDE).then(|| analyser_touches(arguments, config))
 }
 
 fn analyser_touches(arguments: &[String], mut config: Option<PathBuf>) -> Result<LigneDeCommande, Arret> {

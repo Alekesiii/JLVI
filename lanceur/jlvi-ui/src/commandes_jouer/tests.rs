@@ -585,6 +585,7 @@ fn fermeture_confirmee_pendant_le_travail_du_lanceur() {
         code: "0".to_owned(),
         normale: true,
         diagnostic: Vec::new(),
+        raccourci: None,
     });
     assert!(fermeture_a_confirmer(Some(&partie)), "bilan et relevés après la fin");
     partie.en_cours = false;
@@ -596,4 +597,45 @@ fn fermeture_confirmee_pendant_le_travail_du_lanceur() {
         assert!(existe(cle), "clé absente de fr.json : {cle}");
     }
     assert!(include_str!("../main.rs").contains(".on_window_event(commandes_jouer::evenement_fenetre)"));
+}
+
+/// Raccourcis de réparation (repris de vodka 0.7.0) : chaque page citée existe dans l'interface, son libellé est dans
+/// fr.json, et la page Jouer l'ouvre par `allerA`.
+#[test]
+fn raccourcis_de_reparation_vers_des_pages_existantes() {
+    use jlvi_core::lancement::Cause;
+    let pages = [
+        include_str!("../../../ui/src/pages/dependances.ts"),
+        include_str!("../../../ui/src/pages/parametres.ts"),
+        include_str!("../../../ui/src/pages/diagnostic.ts"),
+    ];
+    for (cause, page) in [
+        (Cause::RuntimeD3d12Invalide, "dependances"),
+        (Cause::VersionDuJeu, "parametres"),
+        (Cause::FichierEchange, "diagnostic"),
+    ] {
+        let raccourci = raccourci_de_reparation(cause).expect("raccourci attendu");
+        assert_eq!(raccourci.page, page);
+        let identifiant = format!("id: \"{page}\"");
+        assert!(pages.iter().any(|source| source.contains(&identifiant)), "{page}");
+        assert!(!raccourci.libelle.contains("[texte manquant"), "{}", raccourci.libelle);
+    }
+    for cause in [
+        Cause::Normale,
+        Cause::ArretForce,
+        Cause::ViolationAcces,
+        Cause::ImportNonResolu,
+        Cause::CodeInconnu,
+    ] {
+        assert_eq!(raccourci_de_reparation(cause), None, "{cause:?}");
+    }
+    for cle in [
+        "sortie.raccourci.dependances",
+        "sortie.raccourci.parametres",
+        "sortie.raccourci.diagnostic",
+    ] {
+        assert!(existe(cle), "clé absente de fr.json : {cle}");
+    }
+    assert!(include_str!("../../../ui/src/pages/jouer.ts").contains("allerA(raccourci.page)"));
+    assert!(include_str!("../../../ui/src/pages/lanceur.ts").contains("raccourci: RaccourciVue | null;"));
 }

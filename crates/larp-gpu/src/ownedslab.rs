@@ -42,6 +42,10 @@ const LARGEST: u64 = 1 << 20;
 const ALIGN: u64 = 1 << 16;
 /// What the heaps kept may hold past twice the copies alive.
 const SLACK: u64 = 64 << 20;
+/// (JLVI 0.6, vodka-rdna `9cd83d0`, v1.4.1-pre.1.) The slack on a card under
+/// 10 GiB with `LARP_COPY_SLAB_TIGHT` (`crate::perf_flags::copy_slab_tight`):
+/// fewer 16 MiB heaps kept where the card's memory is tight.
+const TIGHT_SLACK: u64 = 16 << 20;
 
 /// The bytes of copies placed and alive, and of the heaps that hold them
 /// (with the one placed in now).
@@ -91,13 +95,27 @@ fn fit(next: u64, size: u64) -> Option<(u64, u64)> {
 }
 
 /// Whether one more heap may be made for a copy of `size` bytes, with
-/// `live` bytes of copies alive and `kept` bytes of heaps kept.
-fn may_grow(live: u64, kept: u64, size: u64) -> bool {
+/// `live` bytes of copies alive, `kept` bytes of heaps kept, and `slack` past
+/// twice the copies alive ([`SLACK`], or [`TIGHT_SLACK`]).
+fn may_grow(live: u64, kept: u64, size: u64, slack: u64) -> bool {
     kept.saturating_add(HEAP)
         <= live
             .saturating_add(size)
             .saturating_mul(2)
-            .saturating_add(SLACK)
+            .saturating_add(slack)
+}
+
+/// How placements in the card's heaps may grow: whether a new heap may be made
+/// at all, and the slack. JLVI 0.6.0's (`true`, [`SLACK`]) unless
+/// `LARP_COPY_SLAB_TIGHT` (`tight_switch`) on a card under 10 GiB (`tight`):
+/// [`TIGHT_SLACK`], and no new heap while the card's use is at its target
+/// (`at_target`). (vodka-rdna `9cd83d0`.)
+fn growth(tight_switch: bool, tight: bool, at_target: bool) -> (bool, u64) {
+    if tight_switch && tight {
+        (!at_target, TIGHT_SLACK)
+    } else {
+        (true, SLACK)
+    }
 }
 
 /// The heap placed in now, and its next free offset.
@@ -129,6 +147,12 @@ impl<H: Clone> Slabs<H> {
     /// `size` bytes, made by `make` if the last does not hold it; no
     /// placement for a copy to commit on its own.
     fn place(&mut self, size: u64, make: impl FnOnce() -> Option<H>) -> Placing<H> {
+        self.place_with(size, (true, SLACK), make)
+    }
+
+    /// [`Slabs::place`] with how it may grow ([`growth`]): with `allow_grow`
+    /// false a copy fits the heap placed in now or is committed on its own.
+    fn place_with(&mut self, size: u64, (allow_grow, slack): (bool, u64), make: impl FnOnce() -> Option<H>) -> Placing<H> {
         let mut out = Placing { placed: None, gone: None };
         if size == 0 || size > LARGEST {
             return out;
@@ -150,7 +174,7 @@ impl<H: Clone> Slabs<H> {
         // The last heap is let go here: the copies in it hold it. Its book
         // goes now (an atomic); the heap after the lock (`place_in`).
         out.gone = self.now.take().map(|n| n.heap);
-        if !may_grow(counts.live.load(Relaxed), counts.kept.load(Relaxed), bytes) {
+        if !allow_grow || !may_grow(counts.live.load(Relaxed), counts.kept.load(Relaxed), bytes, slack) {
             return out;
         }
         let Some(heap) = make() else { return out };
@@ -183,8 +207,26 @@ static SLABS: Mutex<Slabs<ID3D12Heap>> = Mutex::new(Slabs { counts: &COUNTS, now
 static SHARED: Mutex<Slabs<ID3D12Heap>> = Mutex::new(Slabs { counts: &SHARED_COUNTS, now: None });
 
 /// A fresh range for an owned copy, or None to commit on its own.
+/// (JLVI 0.6, vodka-rdna `72a4ee1`.) `LARP_COPY_SLAB=0` (or `off`) commits
+/// every owned copy on its own; on otherwise, as JLVI 0.6.0.
 pub(crate) fn place(size: u64) -> Option<(ID3D12Heap, u64, Placed)> {
-    place_in(&SLABS, size, false)
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    if !crate::perf_flags::env_bool(&ON, "LARP_COPY_SLAB", "owned-copy slab heaps (vodka-rdna 72a4ee1)") {
+        return None;
+    }
+    // (The card's figures are asked for only with the switch: off, a placement
+    // takes no lock more than in JLVI 0.6.0.)
+    let how = if crate::perf_flags::copy_slab_tight() {
+        let tight = crate::cardmem::tight_budget();
+        let at_target = tight && crate::cardmem::figures().is_some_and(|f| f.used >= f.target());
+        growth(true, tight, at_target)
+    } else {
+        growth(false, false, false)
+    };
+    let p = SLABS.lock().unwrap_or_else(|e| e.into_inner()).place_with(size, how, || make(false));
+    // After the lock, as `place_in`.
+    drop(p.gone);
+    p.placed
 }
 
 /// A placement in `slabs` (a heap made by `make(shared)` if need be). The
@@ -364,6 +406,34 @@ mod tests {
         let refused = slabs.place(LARGEST, || unreachable!());
         assert!(refused.placed.is_none());
         assert_eq!(refused.gone, Some(2));
+    }
+
+    /// (JLVI 0.6, vodka-rdna 9cd83d0.) Without the switch, or on a card of
+    /// 10 GiB or more, placements grow as in JLVI 0.6.0; with it on a tight
+    /// card the slack is 16 MiB, and at the card's target a copy fits the heap
+    /// placed in now or is committed on its own, no new heap made.
+    #[test]
+    fn tight_cards_grow_less_only_when_asked() {
+        for (switch, tight, at) in [(false, false, false), (false, true, true), (true, false, true)] {
+            assert_eq!(growth(switch, tight, at), (true, SLACK), "{switch} {tight} {at}");
+        }
+        assert_eq!(growth(true, true, false), (true, TIGHT_SLACK));
+        assert_eq!(growth(true, true, true), (false, TIGHT_SLACK));
+        let c = counts();
+        let mut slabs = Slabs::<u32> { counts: c, now: None };
+        let a = slabs.place_with(LARGEST, growth(true, true, false), || Some(1)).placed.unwrap();
+        // The heap placed in now still takes copies with growth refused.
+        let mut rest = vec![a];
+        while slabs.now.as_ref().is_some_and(|n| fit(n.next, LARGEST).is_some()) {
+            rest.push(slabs.place_with(LARGEST, growth(true, true, true), || unreachable!()).placed.unwrap());
+        }
+        let refused = slabs.place_with(LARGEST, growth(true, true, true), || unreachable!());
+        assert!(refused.placed.is_none());
+        assert_eq!(refused.gone, Some(1));
+        // The full heap is held by its copies alone; no other was made.
+        assert_eq!(c.kept.load(Relaxed), HEAP);
+        drop((rest, refused));
+        assert_eq!(c.kept.load(Relaxed), 0);
     }
 
     /// Places 200,000 copies of 64 KiB, the `n`th let go `life(n)` copies

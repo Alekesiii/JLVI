@@ -235,7 +235,47 @@ function detailBilan(partie: Partie, detail: DetailBilan): HTMLElement[] {
   }
   encadres.append(encadre("neutre", t("bilans.methode_titre"), methode));
   blocs.push(encadres);
+  blocs.push(rapportLab(partie));
   return blocs;
+}
+
+/** Réponse de rapport_lab : le bloc de texte en anglais, prêt à copier. */
+interface RapportLab {
+  journal: string;
+  texte: string;
+}
+
+/** Rapport du PortWatch Lab de la partie : calculé à la demande, montré en texte, copié par le bouton. Rien n'est envoyé. */
+function rapportLab(partie: Partie): HTMLElement {
+  const zone = el("div", { "aria-live": "polite" });
+  const section = el(
+    "section",
+    { classe: "panneau section" },
+    el("h3", {}, t("rapport_lab.fenetre_titre")),
+    el("p", { classe: "sous" }, t("rapport_lab.aide_copie")),
+  );
+  const ouvrir = bouton(t("rapport_lab.bouton"), () => {
+    zone.replaceChildren(attente());
+    appeler<RapportLab>("rapport_lab", { journal: partie.journal }).then(
+      (rapport) => {
+        const retour = el("p", { classe: "sous", role: "status" });
+        const copier = bouton(t("commun.copier"), () => {
+          void navigator.clipboard
+            .writeText(rapport.texte)
+            .then(() => retour.replaceChildren(t("commun.copie_faite")))
+            .catch((erreur: unknown) => retour.replaceChildren(messageErreur(erreur)));
+        });
+        zone.replaceChildren(
+          el("pre", { classe: "pre" }, el("code", {}, rapport.texte)),
+          el("div", { classe: "actions" }, copier),
+          retour,
+        );
+      },
+      (erreur: unknown) => zone.replaceChildren(erreurBloc(messageErreur(erreur))),
+    );
+  });
+  section.append(el("div", { classe: "actions" }, ouvrir), zone);
+  return section;
 }
 
 // ----- toutes les parties -----------------------------------------------------------------------------------------

@@ -69,6 +69,31 @@ struct Clock {
 
 static CLOCK: Mutex<Option<Clock>> = Mutex::new(None);
 static FRAME: AtomicU64 = AtomicU64::new(0);
+// (JLVI 0.6, vodka-rdna c4c4647 by lalatarkas and 72a4ee1, `LARP_EVEN_PACING`.)
+// Port of LarpCity d61fde2856d0 / Zelbrad VIda-LARP 6426a77.
+static LAST_BEGIN: Mutex<Option<Instant>> = Mutex::new(None);
+
+/// Even frame starts after a missed tick, and FSR 2x paced from the first
+/// generated picture's GPU completion (`crate::dlssfg` `pace_anchor`):
+/// `crate::perf_flags::even_pacing` (on for AMD as vodka-rdna 1.4.0, off
+/// elsewhere unless asked: the title's frame waits as JLVI 0.6.0).
+pub(crate) fn even_pacing() -> bool {
+    crate::perf_flags::even_pacing()
+}
+
+/// Whether this wait starts the title's frame evenly ([`paced_start`]): a wait
+/// of the frame's origin, long enough for a tick, with `on` (asked only then:
+/// [`even_pacing`]). Off, every wait is JLVI 0.6.0's.
+fn paced_evenly(origin: bool, limit: Duration, interval: Duration, on: impl FnOnce() -> bool) -> bool {
+    origin && on() && limit >= interval
+}
+
+fn paced_start(previous: Option<Instant>, interval: Duration, now: Instant) -> Instant {
+    let target = previous.map_or(now, |t| t + interval);
+    // Keep tiny wake-up errors off the next tick, but rebase on real stalls.
+    if now.saturating_duration_since(target) < Duration::from_millis(2) { target } else { now }
+}
+
 /// Live `frame_rate` override from F10 (`larp_hle::settings::asking`, issue #219):
 /// `(interval_us, until_frame)`. When the title commits a live `frame_rate` change,
 /// its `frame_settings_apply_display_q` reads the previous value and calls
@@ -211,8 +236,9 @@ pub(crate) extern "system" fn wait(
     let origin = kind == ORIGIN;
     let (mut tick, mut wait) = next_tick(kind);
     let limit = Duration::from_millis(u64::from(timeout_ms));
+    let interval = clock_interval();
     // A poll: its time is up before the clock's next tick can come.
-    let _timed = crate::framewaits::call(if limit < clock_interval() {
+    let _timed = crate::framewaits::call(if limit < interval {
         crate::framewaits::Call::EventPoll
     } else {
         crate::framewaits::Call::EventWait
@@ -222,7 +248,12 @@ pub(crate) extern "system" fn wait(
     // tick that passed: sleeping on to the next one cost 17 ms of every
     // 730 ms frame (one run: "2.0 frame waits sleeping 16.8 ms"). Polls (a
     // time-out shorter than a tick) answer as before.
-    if limit >= wait
+    let even = paced_evenly(origin, limit, interval, even_pacing);
+    if even {
+        let last = *LAST_BEGIN.lock().unwrap_or_else(|e| e.into_inner());
+        let now = Instant::now();
+        wait = paced_start(last, interval, now).saturating_duration_since(now);
+    } else if limit >= wait
         && tick > last(kind).load(Ordering::Relaxed) + 1
     {
         tick -= 1;
@@ -237,6 +268,10 @@ pub(crate) extern "system" fn wait(
     } else {
         sleep_then_spin(wait);
         last(kind).fetch_max(tick, Ordering::Relaxed);
+        if even {
+            let mut last = LAST_BEGIN.lock().unwrap_or_else(|e| e.into_inner());
+            *last = Some(paced_start(*last, interval, Instant::now()));
+        }
         S_OK
     };
     #[cfg(feature = "diagnostics")]
@@ -292,6 +327,30 @@ pub(crate) extern "system" fn statistics(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// (JLVI 0.6, vodka-rdna c4c4647.) `LARP_EVEN_PACING` off (NVIDIA's
+    /// default): no wait is paced evenly, the title's waits are JLVI 0.6.0's.
+    #[test]
+    fn no_wait_is_paced_evenly_unless_asked() {
+        for origin in [false, true] {
+            for limit in [Duration::ZERO, SIXTIETH, Duration::from_secs(1)] {
+                assert!(!paced_evenly(origin, limit, SIXTIETH, || false));
+            }
+        }
+        assert!(paced_evenly(true, SIXTIETH, SIXTIETH, || true));
+        assert!(!paced_evenly(false, SIXTIETH, SIXTIETH, || true));
+        assert!(!paced_evenly(true, Duration::ZERO, SIXTIETH, || true));
+    }
+
+    #[test]
+    fn late_origin_resets_deadline_without_a_short_catchup_frame() {
+        let t = Instant::now();
+        let late = t + Duration::from_millis(24);
+        assert_eq!(paced_start(None, SIXTIETH, t), t);
+        assert_eq!(paced_start(Some(t), SIXTIETH, t + Duration::from_millis(17)), t + SIXTIETH);
+        assert_eq!(paced_start(Some(t), SIXTIETH, late), late);
+        assert_eq!(paced_start(Some(late), SIXTIETH, late), late + SIXTIETH);
+    }
 
     #[test]
     fn sleep_spin_split_keeps_zero_overhead_and_caps_spin_tail_at_1500us() {

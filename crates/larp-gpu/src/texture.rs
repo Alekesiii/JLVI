@@ -160,8 +160,26 @@ unsafe impl Send for Through {}
 // SAFETY: as above.
 unsafe impl Sync for Through {}
 
-/// The copy plans of [`alias`], by the placed view's texture.
-static THROUGH: Mutex<Option<HashMap<usize, Arc<AliasPlan>>>> = Mutex::new(None);
+/// The copy plans of [`alias`], by the placed view's texture, each with the
+/// descriptions of the source and view textures it was made for (written,
+/// read; checked with `LARP_ALIAS_CHECK`, [`plan_fits`]).
+static THROUGH: Mutex<Option<HashMap<usize, (Arc<AliasPlan>, [D3D12_RESOURCE_DESC; 2])>>> = Mutex::new(None);
+
+/// (JLVI, larpcity #1998, `5345a1c960`, `LARP_ALIAS_CHECK`.) Whether a plan
+/// made for the descriptions `cached` (written, read) still holds for the
+/// source (`written`) and view (`read`) textures as they are now. A plan is
+/// kept by the view's object until the title releases it ([`forget`]); the
+/// texture under the view may change before that (another source in the
+/// memory it lies in, a host texture made again), and a plan of other sizes or
+/// formats is then an invalid copy: `CopyResource` between unlike textures
+/// (`AliasPlan::Direct`), or footprints past the textures' (`Through`).
+fn plan_fits(cached: &[D3D12_RESOURCE_DESC; 2], written: &D3D12_RESOURCE_DESC, read: &D3D12_RESOURCE_DESC) -> bool {
+    cached[0] == *written && cached[1] == *read
+}
+
+/// (JLVI, larpcity #1998.) Since the start: alias plans made again because
+/// the textures they were made for changed ([`plan_fits`]).
+static ALIAS_STALE: AtomicU64 = AtomicU64::new(0);
 
 /// Brings `placed`, the texture of a view the title placed in the memory
 /// of `source` in another format (`crate::resource::alias_of`), up to date
@@ -183,14 +201,38 @@ pub(crate) fn alias(list: &HostList, placed: This, source: This) -> bool {
         return false;
     };
     let Some(host) = host() else { return false };
+    // SAFETY: live textures.
+    let descs = || unsafe { (from.GetDesc(), to.GetDesc()) };
     let plan = {
         let mut map = THROUGH.lock().unwrap_or_else(|e| e.into_inner());
         let map = map.get_or_insert_with(HashMap::new);
+        // (JLVI, larpcity #1998, `LARP_ALIAS_CHECK`) A plan made for other
+        // textures than those under the view now is made again. Off: kept until
+        // the title releases the view, as JLVI 0.5.4 (the descriptions are then
+        // asked only to make a plan).
+        let now = crate::perf_flags::alias_check().then(descs);
+        if let Some((of_from, of_to)) = &now
+            && map.get(&(placed as usize)).is_some_and(|(_, made_for)| !plan_fits(made_for, of_from, of_to))
+            && let Some((stale, made_for)) = map.remove(&(placed as usize))
+        {
+            let n = ALIAS_STALE.fetch_add(1, Ordering::Relaxed) + 1;
+            if n <= 8 || n.is_power_of_two() {
+                tracing::debug!(
+                    times = n,
+                    view = ?placed,
+                    texture = ?source,
+                    direct = matches!(stale.as_ref(), AliasPlan::Direct),
+                    made_for = ?(made_for[0].Format.0, made_for[0].Width, made_for[0].Height, made_for[1].Format.0),
+                    now = ?(of_from.Format.0, of_from.Width, of_from.Height, of_to.Format.0),
+                    "alias copies: a plan made for other textures than those under the view now; made again \
+                     (LARP_ALIAS_CHECK)"
+                );
+            }
+        }
         match map.get(&(placed as usize)) {
-            Some(plan) => plan.clone(),
+            Some((plan, _)) => plan.clone(),
             None => {
-                // SAFETY: live textures.
-                let (of_from, of_to) = unsafe { (from.GetDesc(), to.GetDesc()) };
+                let (of_from, of_to) = now.unwrap_or_else(descs);
                 if alias_direct_enabled() && direct_copy_compatible(&of_from, &of_to) {
                     tracing::debug!(
                         view = ?placed,
@@ -202,7 +244,7 @@ pub(crate) fn alias(list: &HostList, placed: This, source: This) -> bool {
                         "alias copies: using direct CopyResource (LARP_ALIAS_DIRECT)"
                     );
                     let plan = Arc::new(AliasPlan::Direct);
-                    map.insert(placed as usize, plan.clone());
+                    map.insert(placed as usize, (plan.clone(), [of_from, of_to]));
                     plan
                 } else {
                     // Levels times layers (a volume's slices are one part).
@@ -278,7 +320,7 @@ pub(crate) fn alias(list: &HostList, placed: This, source: This) -> bool {
                         buffer,
                         parts: of_written.into_iter().zip(of_read).collect(),
                     }));
-                    map.insert(placed as usize, plan.clone());
+                    map.insert(placed as usize, (plan.clone(), [of_from, of_to]));
                     plan
                 }
             }
@@ -691,4 +733,74 @@ pub(crate) fn mapped_bytes(at: *const u8, len: usize) -> u64 {
         block += n;
     }
     there
+}
+
+/// (JLVI, larpcity #1998, `LARP_ALIAS_CHECK`.) The check of a cached alias
+/// plan against the textures under the view now.
+#[cfg(test)]
+mod alias_check_tests {
+    use super::{direct_copy_compatible, plan_fits};
+    use windows::Win32::Graphics::Direct3D12::*;
+    use windows::Win32::Graphics::Dxgi::Common::*;
+
+    fn texture(format: DXGI_FORMAT, levels: u16, layers: u16, width: u64, height: u32) -> D3D12_RESOURCE_DESC {
+        D3D12_RESOURCE_DESC {
+            Dimension: D3D12_RESOURCE_DIMENSION_TEXTURE2D,
+            Width: width,
+            Height: height,
+            DepthOrArraySize: layers,
+            MipLevels: levels,
+            Format: format,
+            SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+            Layout: D3D12_TEXTURE_LAYOUT_UNKNOWN,
+            ..Default::default()
+        }
+    }
+
+    /// (larpcity #1998.) A plan holds only for the very descriptions it was
+    /// made for: another size, format, level count, layer count or flags of
+    /// either texture makes it again.
+    #[test]
+    fn a_plan_holds_only_for_the_textures_it_was_made_for() {
+        let written = texture(DXGI_FORMAT_R32_UINT, 1, 1, 1024, 1024);
+        let read = texture(DXGI_FORMAT_R9G9B9E5_SHAREDEXP, 1, 1, 1024, 1024);
+        let made_for = [written, read];
+        assert!(plan_fits(&made_for, &written, &read));
+        let wider = texture(DXGI_FORMAT_R32_UINT, 1, 1, 2048, 1024);
+        assert!(!plan_fits(&made_for, &wider, &read), "a larger source");
+        let taller = texture(DXGI_FORMAT_R9G9B9E5_SHAREDEXP, 1, 1, 1024, 512);
+        assert!(!plan_fits(&made_for, &written, &taller), "a smaller view");
+        let other = texture(DXGI_FORMAT_R32_FLOAT, 1, 1, 1024, 1024);
+        assert!(!plan_fits(&made_for, &other, &read), "another format");
+        let levels = texture(DXGI_FORMAT_R32_UINT, 4, 1, 1024, 1024);
+        assert!(!plan_fits(&made_for, &levels, &read), "more levels");
+        let layers = texture(DXGI_FORMAT_R9G9B9E5_SHAREDEXP, 1, 6, 1024, 1024);
+        assert!(!plan_fits(&made_for, &written, &layers), "more layers");
+        let mut flagged = written;
+        flagged.Flags = D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
+        assert!(!plan_fits(&made_for, &flagged, &read), "other flags");
+    }
+
+    /// (JLVI.) The case the check is for: a direct plan made for two textures
+    /// of one size is no copy for a source of another size (`CopyResource`
+    /// between unlike textures is invalid).
+    #[test]
+    fn a_direct_plan_of_other_sizes_is_made_again() {
+        let a = texture(DXGI_FORMAT_R8G8B8A8_UNORM, 1, 1, 1920, 1080);
+        let b = texture(DXGI_FORMAT_R8G8B8A8_UNORM_SRGB, 1, 1, 1920, 1080);
+        assert!(direct_copy_compatible(&a, &b));
+        let made_for = [a, b];
+        let now = texture(DXGI_FORMAT_R8G8B8A8_UNORM, 1, 1, 960, 540);
+        assert!(!direct_copy_compatible(&now, &b));
+        assert!(!plan_fits(&made_for, &now, &b));
+    }
+
+    /// (JLVI.) Nothing asked, `LARP_ALIAS_CHECK` is off: plans kept until the
+    /// title releases the view, as JLVI 0.5.4.
+    #[test]
+    fn the_alias_check_is_off_by_default() {
+        if std::env::var_os("LARP_ALIAS_CHECK").is_none() {
+            assert!(!crate::perf_flags::alias_check());
+        }
+    }
 }

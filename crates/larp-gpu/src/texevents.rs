@@ -1542,9 +1542,111 @@ fn read_late(late: &Late, by_drain: bool) {
     }
 }
 
-/// Hands `late` to the texture thread, started at the first one. Without
-/// the thread the drain reads it.
+/// (JLVI 0.6, vodka-rdna `ff63505` by Sting Zhang, from MrEikka/jaxe and
+/// VictoryX-dev/Revive PR #107, GPL-3.0-or-later.) Whether the adaptive reads
+/// and uploads are on (`LARP_ADAPTIVE_IO`, `crate::perf_flags::adaptive_io`),
+/// for `larp_hle`'s DirectStorage: on an AMD card unless set otherwise,
+/// elsewhere only when asked; before the host device is made, a non-AMD
+/// card's answer.
+pub fn adaptive_io() -> bool {
+    crate::perf_flags::adaptive_io()
+}
+
+/// How many threads read late textures: `LARP_TEXEVENT_THREADS=<n>` (1 to 8)
+/// on every card; else, with the group ([`adaptive_io`]), 4 from 8 logical
+/// processors, 2 from 4, else 1; else 1, JLVI 0.6.0's one thread.
+fn texevent_threads_for(logical: usize, raw: Option<&str>, adaptive: bool) -> usize {
+    if let Some(n) = raw.and_then(|v| v.trim().parse::<usize>().ok()) {
+        return n.clamp(1, 8);
+    }
+    match logical {
+        _ if !adaptive => 1,
+        8.. => 4,
+        4.. => 2,
+        _ => 1,
+    }
+}
+
+/// The thread of a pool of `shards` that reads the late reads of the texture
+/// at `address`: always the same one, so a texture's reads keep their order.
+fn texevent_shard_for(address: u64, shards: usize) -> usize {
+    if shards <= 1 {
+        return 0;
+    }
+    let mixed = (address >> 12) ^ (address >> 24);
+    (mixed as usize) % shards
+}
+
+/// Hands `late` to a texture thread. One thread, started at the first late
+/// read (JLVI 0.6.0's); with more ([`texevent_threads_for`]), a pool sharded
+/// by texture, so distinct textures are read on several cores while a
+/// texture's reads stay in order. Without a thread the drain reads it.
 fn send_late(late: &Arc<Late>) {
+    static POOL: OnceLock<usize> = OnceLock::new();
+    let threads = *POOL.get_or_init(|| {
+        let logical = std::thread::available_parallelism().map_or(4, |n| n.get());
+        let raw = std::env::var("LARP_TEXEVENT_THREADS").ok();
+        texevent_threads_for(logical, raw.as_deref(), crate::perf_flags::adaptive_io())
+    });
+    if threads > 1 {
+        send_late_sharded(late, threads);
+        return;
+    }
+    send_late_one(late);
+}
+
+/// [`send_late`] on a pool of `count` threads (`larp-textures-<i>`), started
+/// at the first late read; fewer if some cannot start, none: the drains read.
+fn send_late_sharded(late: &Arc<Late>, count: usize) {
+    struct Shard {
+        queue: Mutex<std::collections::VecDeque<Arc<Late>>>,
+        more: std::sync::Condvar,
+    }
+    static SHARDS: OnceLock<Vec<Arc<Shard>>> = OnceLock::new();
+    let shards = SHARDS.get_or_init(|| {
+        let mut shards = Vec::with_capacity(count);
+        for i in 0..count {
+            let shard = Arc::new(Shard { queue: Mutex::new(std::collections::VecDeque::new()), more: std::sync::Condvar::new() });
+            let s = shard.clone();
+            let work = move || {
+                crate::host::frame_thread();
+                loop {
+                    let next = {
+                        let mut q = s.queue.lock().unwrap_or_else(|e| e.into_inner());
+                        loop {
+                            if let Some(item) = q.pop_front() {
+                                break item;
+                            }
+                            q = s.more.wait(q).unwrap_or_else(|e| e.into_inner());
+                        }
+                    };
+                    read_late(&next, false);
+                }
+            };
+            match std::thread::Builder::new().name(format!("larp-textures-{i}")).spawn(work) {
+                Ok(_) => shards.push(shard),
+                Err(e) if shards.is_empty() => {
+                    tracing::warn!("texture events: no texture thread, the drains read the textures' bytes: {e}");
+                    return Vec::new();
+                }
+                Err(_) => break,
+            }
+        }
+        tracing::info!(
+            workers = shards.len(),
+            "texture events: late reads on a pool of threads by texture (LARP_ADAPTIVE_IO / LARP_TEXEVENT_THREADS)"
+        );
+        shards
+    });
+    if !shards.is_empty() {
+        let shard = &shards[texevent_shard_for(late.address, shards.len())];
+        shard.queue.lock().unwrap_or_else(|e| e.into_inner()).push_back(late.clone());
+        shard.more.notify_one();
+    }
+}
+
+/// [`send_late`] on the one texture thread, started at the first one.
+fn send_late_one(late: &Arc<Late>) {
     static THREAD: OnceLock<Option<Mutex<std::sync::mpsc::Sender<Arc<Late>>>>> = OnceLock::new();
     let thread = THREAD.get_or_init(|| {
         let (send, receive) = std::sync::mpsc::channel::<Arc<Late>>();
@@ -6247,6 +6349,16 @@ mod arena_tests {
     use super::{ARENA, SPARES, Short, ahead, short};
 
     #[test]
+    fn dedicated_uploads_bypass_an_in_progress_arena() {
+        use super::{OWN_UPLOAD, Queue, Want};
+        let mut q = Queue { making: true, ..Queue::default() };
+        assert!(matches!(q.cut(OWN_UPLOAD, None), Err(Want::Arena)));
+        let len = OWN_UPLOAD + 1;
+        assert!(matches!(q.cut(len, None), Err(Want::Own(n)) if n == len));
+        assert!(q.making);
+    }
+
+    #[test]
     fn a_cut_short_of_room_takes_a_spare_then_waits_then_makes() {
         // A spare first, whoever is making.
         assert_eq!(short(1, false, false), Short::Spare);
@@ -6376,5 +6488,31 @@ mod unreserve_tests {
         assert_eq!(drop_for_release(&state, &settled), Some(0));
         assert!(matches!(*state.lock().unwrap(), Bytes::Dropped));
         assert_eq!(drop_for_release(&state, &settled), None);
+    }
+}
+
+#[cfg(test)]
+mod adaptive_io_tests {
+    use super::{texevent_shard_for, texevent_threads_for};
+
+    // (JLVI 0.6, vodka-rdna ff63505.) Without the group or the variable, one
+    // texture thread, as JLVI 0.6.0; a texture's reads always go to the same
+    // thread of a pool.
+    #[test]
+    fn late_reads_keep_one_thread_unless_asked() {
+        for logical in [1, 4, 8, 12, 32] {
+            assert_eq!(texevent_threads_for(logical, None, false), 1);
+        }
+        assert_eq!(texevent_threads_for(2, None, true), 1);
+        assert_eq!(texevent_threads_for(4, None, true), 2);
+        assert_eq!(texevent_threads_for(12, None, true), 4);
+        assert_eq!(texevent_threads_for(12, Some("3"), false), 3);
+        assert_eq!(texevent_threads_for(12, Some("99"), false), 8);
+        assert_eq!(texevent_threads_for(12, Some("0"), true), 1);
+        assert_eq!(texevent_threads_for(12, Some("x"), false), 1);
+        let a = texevent_shard_for(0x1234_5000, 4);
+        assert_eq!(a, texevent_shard_for(0x1234_5000, 4));
+        assert!(a < 4);
+        assert_eq!(texevent_shard_for(0x1234_5000, 1), 0);
     }
 }

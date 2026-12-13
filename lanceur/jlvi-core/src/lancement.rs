@@ -122,6 +122,31 @@ const ASSERTIONS_CONNUES: [(u64, &str); 8] = [
     (0x0221_5C35, "sortie.assertion.chien_de_garde"),
     (0x023C_F683, "sortie.assertion.chien_de_garde"),
 ];
+// Messages de réparation repris du lanceur vodka 0.7.0 (`launcher\src-tauri\src\process.rs`, `Diagnostics`,
+// `diagnose_run`) et de sa proposition #1327 ; code réécrit, textes de fr.json.
+
+/// Décalages du chien de garde de 30 s du jeu dans son image, relevés par vodka : en 0x80000003 comme en 0xC0000005.
+const DECALAGES_CHIEN_DE_GARDE: [u64; 2] = [0x0221_5C35, 0x023C_F683];
+/// Début et fin de la ligne d'arrêt du jeu après des lectures impossibles de `packs.rpf` (vodka 0.7.0, #927), en
+/// minuscules : `larp: unhandled exception 0x80000003 at larp-image-<16 hexadécimaux>.dll+0x4da6315`.
+const ARRET_PACKS_DEBUT: &str = "larp: unhandled exception 0x80000003 at larp-image-";
+const ARRET_PACKS_FIN: &str = ".dll+0x4da6315";
+/// Lignes de la couche au plus entre le premier de deux échecs de lecture de `packs.rpf` et l'arrêt du jeu (vodka 0.7.0 :
+/// la pile d'une exception « first-chance » peut compter 40 lignes).
+const LIGNES_PACKS_MAX: u64 = 64;
+/// Erreur finale de la couche quand elle ne connaît pas la version de l'exe du jeu (vodka 0.7.0, `StartupError::
+/// GameBuild`), en minuscules.
+const ERREUR_VERSION_DU_JEU: &str =
+    "error: no table of the pieces' functions for this build (pieces): streamed buffers cannot be bound";
+/// Message de D3D12 quand la configuration du runtime demandé par l'exe est refusée, en minuscules : la couche l'écrit
+/// parfois sans le code 0x887E0003 (vodka 0.7.0, `StartupError::Agility`).
+const MESSAGE_RUNTIME_D3D12: &str = "the d3d12 sdk version configuration of the host exe is invalid";
+/// `STATUS_STACK_BUFFER_OVERRUN` (`ntstatus.h`), l'arrêt rapide (`__fastfail`) : la couche s'arrête ainsi, entre autres,
+/// sur un import qu'elle ne fournit pas (vodka #1327).
+pub const CODE_ARRET_RAPIDE: u32 = 0xC000_0409;
+/// Longueur au plus de `DLL!fonction` relu dans le piège d'un import (comme vodka #1327).
+const LONGUEUR_IMPORT_MAX: usize = 240;
+
 /// Début d'une ligne de rapport de plantage de la couche, après `larp: ` (`crates\larp-loader\src\crash.rs`). Une
 /// exception « first-chance » ou une ligne de pile (`#1  module+0x…`) n'en est pas une.
 const EXCEPTION_NON_GEREE: &str = "unhandled exception ";
@@ -250,6 +275,12 @@ pub enum Cause {
     InstructionIllegale,
     /// 0x80000003 ([`CODE_POINT_D_ARRET`]) : une assertion du jeu, avec un conseil si son adresse est connue.
     AssertionJeu,
+    /// Code 1, et pour dernière ligne de la couche l'erreur de démarrage d'une version de l'exe du jeu qu'elle ne
+    /// connaît pas (vodka 0.7.0) : il faut un autre dossier du jeu, ou une autre version du paquet.
+    VersionDuJeu,
+    /// 0xC0000409 ([`CODE_ARRET_RAPIDE`]) juste après le piège d'un import que la couche ne fournit pas
+    /// (`larp: unimplemented import DLL!fonction called`, vodka #1327).
+    ImportNonResolu,
     /// Tout autre code.
     CodeInconnu,
 }
@@ -299,6 +330,15 @@ pub struct Traces {
     pub carte_reinitialisee: Option<Trace>,
     /// Première ligne `host device: unsupported GPU` (refus de la carte, code 78).
     pub carte_refusee: Option<Trace>,
+    /// Dernière ligne de la couche quand c'est l'erreur d'une version de l'exe du jeu qu'elle ne connaît pas
+    /// ([`Cause::VersionDuJeu`]).
+    pub version_du_jeu: Option<Trace>,
+    /// Dernier piège d'un import non fourni, `larp: unimplemented import DLL!fonction called`, sans exception non gérée
+    /// après lui ([`Cause::ImportNonResolu`]).
+    pub import_non_resolu: Option<Trace>,
+    /// Dernière exception non gérée quand c'est l'arrêt du jeu qui suit deux lectures impossibles de `packs.rpf`
+    /// (vodka 0.7.0, #927) : le conseil devient « vérifie les fichiers du jeu ».
+    pub packs_rpf: Option<Trace>,
 }
 
 /// Lieu d'une exception non gérée, relu dans sa ligne de rapport : `unhandled exception 0x80000003 at
@@ -410,7 +450,13 @@ impl Partie {
             &nom_de_fichier(&self.journal),
             self.commande_tas_shaders.as_deref(),
         );
-        let mut lignes = lignes_jlvi(&diagnostic.lignes);
+        // Pic de mémoire vive du processus du jeu, relu sur son handle encore ouvert (le processus est fini : seuls
+        // ses compteurs se lisent), avant le diagnostic : le rapport du Lab le reprend (`rapport_lab`).
+        let mut lignes: Vec<String> = memoire_du_processus(&self.enfant)
+            .map(|memoire| memoire.ligne())
+            .into_iter()
+            .collect();
+        lignes.extend(lignes_jlvi(&diagnostic.lignes));
         lignes.push(marque_fin(&code_affiche(code)));
         let journal_clos = ajouter_au_journal(&self.journal, &lignes).is_ok();
         let fin = Fin {
@@ -424,6 +470,71 @@ impl Partie {
         self.fin = Some(fin.clone());
         fin
     }
+}
+
+/// Début de la ligne du pic de mémoire vive du processus du jeu, écrite par JLVI à la fin de la partie, avant le
+/// diagnostic : `[jlvi:memoire] pic_ram_mo=<Mo> pic_engage_mo=<Mo>` (Mo de 2^20 octets).
+pub const MARQUE_MEMOIRE: &str = "[jlvi:memoire]";
+
+/// Pic de mémoire vive du processus du jeu (l'exe de la couche, `jlvi.exe` ou `larp.exe`, où le jeu tourne), lu par
+/// `K32GetProcessMemoryInfo` sur le handle de l'enfant à la fin de la partie : rien n'est ouvert ni écrit dans le
+/// processus.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MemoireProcessus {
+    /// Plus grand ensemble de travail (mémoire vive physique utilisée), en octets.
+    pub pic_travail_octets: u64,
+    /// Plus grande mémoire engagée (privée), en octets.
+    pub pic_engage_octets: u64,
+}
+
+impl MemoireProcessus {
+    /// La ligne `[jlvi:memoire] …` du journal.
+    pub fn ligne(&self) -> String {
+        format!(
+            "{MARQUE_MEMOIRE} pic_ram_mo={} pic_engage_mo={}",
+            self.pic_travail_octets >> 20,
+            self.pic_engage_octets >> 20
+        )
+    }
+}
+
+/// Relit une ligne `[jlvi:memoire]` : (pic de mémoire vive, pic de mémoire engagée) en Mo ; `None` si ce n'en est pas
+/// une.
+pub fn lire_ligne_memoire(ligne: &str) -> Option<(u64, Option<u64>)> {
+    let reste = ligne.trim_end().strip_prefix(MARQUE_MEMOIRE)?;
+    let mut ram = None;
+    let mut engage = None;
+    for mot in reste.split_whitespace() {
+        if let Some(valeur) = mot.strip_prefix("pic_ram_mo=") {
+            ram = valeur.parse().ok();
+        } else if let Some(valeur) = mot.strip_prefix("pic_engage_mo=") {
+            engage = valeur.parse().ok();
+        }
+    }
+    ram.map(|ram| (ram, engage))
+}
+
+/// Pic de mémoire du processus de l'enfant ; `None` si Windows ne le donne pas.
+#[cfg(windows)]
+fn memoire_du_processus(enfant: &Child) -> Option<MemoireProcessus> {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::System::ProcessStatus::{K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS};
+
+    let taille = u32::try_from(std::mem::size_of::<PROCESS_MEMORY_COUNTERS>()).ok()?;
+    // SAFETY: structure de données simple, remplie de zéros avant l'appel.
+    let mut compteurs: PROCESS_MEMORY_COUNTERS = unsafe { std::mem::zeroed() };
+    compteurs.cb = taille;
+    // SAFETY: le handle de l'enfant reste ouvert tant que `enfant` vit ; la structure et sa taille sont les nôtres.
+    let lu = unsafe { K32GetProcessMemoryInfo(enfant.as_raw_handle(), &mut compteurs, taille) } != 0;
+    (lu && compteurs.PeakWorkingSetSize > 0).then(|| MemoireProcessus {
+        pic_travail_octets: compteurs.PeakWorkingSetSize as u64,
+        pic_engage_octets: compteurs.PeakPagefileUsage as u64, // jlvi-securite: lecture seule (compteur du processus)
+    })
+}
+
+#[cfg(not(windows))]
+fn memoire_du_processus(_enfant: &Child) -> Option<MemoireProcessus> {
+    None
 }
 
 /// Demande d'arrêt forcé en attente de confirmation (`confirmation.arreter_jeu.*`).
@@ -670,7 +781,11 @@ pub fn diagnostiquer(
         )
     } else {
         match code {
-            0xC000_0005 => (Cause::ViolationAcces, vec![texte("sortie.violation_acces")]),
+            0xC000_0005 => {
+                let mut lignes = vec![texte("sortie.violation_acces")];
+                lignes.extend(conseil_violation_acces(traces));
+                (Cause::ViolationAcces, lignes)
+            }
             0xE06D_7363 => (
                 Cause::ExceptionCpp,
                 vec![texte_avec("sortie.exception_cpp", &[("code", &code_texte)])],
@@ -691,11 +806,42 @@ pub fn diagnostiquer(
     Diagnostic { cause, lignes }
 }
 
-/// Causes dites par le code de sortie ou par le journal, qui l'emportent sur une panique (vodka 0.6.1 à 0.6.3), dans
-/// l'ordre : carte graphique (0x887A0005 à 0x887A0007), fichier d'échange (1455), mémoire de LLVM, carte refusée (78),
-/// instruction illégale (0xC000001D) et assertion du jeu (0x80000003). Ces deux dernières se reconnaissent aussi à la
-/// dernière exception non gérée du journal, sauf si le code de sortie est une autre exception connue.
+/// Causes dites par le code de sortie ou par le journal, qui l'emportent sur une panique (vodka 0.6.1 à 0.7.0), dans
+/// l'ordre : version de l'exe du jeu inconnue de la couche (code 1, sans panique ni exception, erreur finale de la
+/// couche), import non fourni (0xC0000409 juste après son piège, vodka #1327), carte graphique (0x887A0005 à
+/// 0x887A0007), fichier d'échange (1455), mémoire de LLVM, carte refusée (78), instruction illégale (0xC000001D) et
+/// assertion du jeu (0x80000003). Ces deux dernières se reconnaissent aussi à la dernière exception non gérée du
+/// journal, sauf si le code de sortie est une autre exception connue. Une assertion précédée de deux lectures
+/// impossibles de `packs.rpf` conseille de vérifier les fichiers du jeu (vodka 0.7.0, #927).
 fn cause_explicite(code: u32, traces: &Traces, commande_tas_shaders: Option<&str>) -> Option<(Cause, Vec<String>)> {
+    if code == 1
+        && traces.panique.is_none()
+        && traces.derniere_exception.is_none()
+        && let Some(trace) = &traces.version_du_jeu
+    {
+        let message = abreger(&trace.texte, LONGUEUR_PANIQUE);
+        return Some((
+            Cause::VersionDuJeu,
+            vec![
+                texte_avec("sortie.version_du_jeu", &[("message", &message)]),
+                texte("sortie.version_du_jeu_aide"),
+            ],
+        ));
+    }
+    if code == CODE_ARRET_RAPIDE
+        && let Some(import) = traces
+            .import_non_resolu
+            .as_ref()
+            .and_then(|trace| import_non_resolu(&trace.texte))
+    {
+        return Some((
+            Cause::ImportNonResolu,
+            vec![
+                texte_avec("sortie.import_non_resolu", &[("detail", import)]),
+                texte("sortie.import_non_resolu_aide"),
+            ],
+        ));
+    }
     let site = traces
         .derniere_exception
         .as_ref()
@@ -734,21 +880,127 @@ fn cause_explicite(code: u32, traces: &Traces, commande_tas_shaders: Option<&str
         return Some((Cause::InstructionIllegale, lignes));
     }
     if exception(CODE_POINT_D_ARRET) {
-        let conseil = site
-            .as_ref()
-            .filter(|site| site.code == CODE_POINT_D_ARRET && site.dans_l_image_du_jeu())
-            .and_then(|site| {
-                ASSERTIONS_CONNUES
-                    .iter()
-                    .find(|(decalage, _)| *decalage == site.decalage)
-            })
-            .map_or("sortie.assertion.autre", |(_, cle)| *cle);
+        let conseil = if code == CODE_POINT_D_ARRET && traces.packs_rpf.is_some() {
+            "sortie.assertion.packs_rpf"
+        } else {
+            site.as_ref()
+                .filter(|site| site.code == CODE_POINT_D_ARRET && site.dans_l_image_du_jeu())
+                .and_then(|site| {
+                    ASSERTIONS_CONNUES
+                        .iter()
+                        .find(|(decalage, _)| *decalage == site.decalage)
+                })
+                .map_or("sortie.assertion.autre", |(_, cle)| *cle)
+        };
         let mut lignes = vec![texte("sortie.assertion_jeu")];
         lignes.extend(lieu(CODE_POINT_D_ARRET));
         lignes.push(texte(conseil));
         return Some((Cause::AssertionJeu, lignes));
     }
     None
+}
+
+/// Lieu et conseil d'une violation d'accès (0xC0000005) selon le module où le jeu s'est arrêté, repris de
+/// `diagnose_run` de vodka 0.6.3 et 0.7.0 : chien de garde de 30 s du jeu, compilateur de shaders d'AMD, pilote NVIDIA
+/// ou génération d'images, code du jeu lui-même. Rien pour un autre module (la couche elle-même, par exemple).
+fn conseil_violation_acces(traces: &Traces) -> Vec<String> {
+    let Some(site) = traces
+        .derniere_exception
+        .as_ref()
+        .and_then(|trace| site_exception(&trace.texte))
+        .filter(|site| site.code == 0xC000_0005)
+    else {
+        return Vec::new();
+    };
+    let module = site.module.to_ascii_lowercase();
+    let cle = if site.dans_l_image_du_jeu() && DECALAGES_CHIEN_DE_GARDE.contains(&site.decalage) {
+        "sortie.assertion.chien_de_garde"
+    } else if module == "amdxc64.dll" {
+        "sortie.violation.compilateur_amd"
+    } else if module == "nvwgf2umx.dll" || module == "sl.interposer.dll" || module.contains("mfgunlocker") {
+        "sortie.violation.pilote_nvidia"
+    } else if site.dans_l_image_du_jeu() {
+        "sortie.violation.code_du_jeu"
+    } else {
+        return Vec::new();
+    };
+    vec![texte_avec("sortie.lieu", &[("site", &site.texte())]), texte(cle)]
+}
+
+/// `DLL!fonction` d'une ligne de piège d'import de la couche, exactement `larp: unimplemented import DLL!fonction
+/// called` (vodka #1327) ; `None` pour toute autre ligne, un avertissement de la couche ou une ligne citée par le jeu.
+fn import_non_resolu(ligne: &str) -> Option<&str> {
+    let import = ligne
+        .trim()
+        .strip_prefix("larp: unimplemented import ")?
+        .strip_suffix(" called")?;
+    let (dll, fonction) = import.split_once('!')?;
+    let valide = !dll.is_empty()
+        && !fonction.is_empty()
+        && !fonction.contains('!')
+        && import.len() <= LONGUEUR_IMPORT_MAX
+        && import.bytes().all(|octet| octet.is_ascii_graphic());
+    valide.then_some(import)
+}
+
+/// Une lecture de `packs.rpf` dite par la couche (vodka 0.7.0, #927).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum LecturePacks {
+    /// Échec définitif d'une lecture compressée de `packs.rpf`, à ce décalage dans l'archive.
+    Echec(u64),
+    /// Autre requête en échec : les échecs relevés avant elle ne comptent plus.
+    AutreEchec,
+    /// Lecture reprise avec succès, au décalage dit s'il se lit.
+    Reprise(Option<u64>),
+}
+
+/// Lit une ligne de la couche (en minuscules, sans espaces autour) : `dstorage: request failed: zlib (…) options=0x1
+/// archive="packs.rpf" offset=<n> … hr=0x8007000d`, ou `dstorage: retried archive read with zlib-rs
+/// archive="packs.rpf" offset=<n> … recovered=true`. L'horodatage de tête du journal de la couche est retiré d'abord.
+fn lecture_packs(minuscules: &str) -> Option<LecturePacks> {
+    let ligne = minuscules
+        .split_once(' ')
+        .filter(|(horodatage, _)| horodatage.ends_with('z') && horodatage.starts_with(|c: char| c.is_ascii_digit()))
+        .map_or(minuscules, |(_, reste)| reste.trim_start());
+    if let Some(raison) = ligne.strip_prefix("warn larp_hle::modules::dstorage: dstorage: request failed: ") {
+        let decalage = raison
+            .strip_prefix("zlib (")
+            .and_then(|suite| suite.split_once(") options="))
+            .and_then(|(_, champs)| champs.strip_prefix("0x1 archive=\"packs.rpf\" offset="))
+            .and_then(|champs| champs.strip_suffix(" hr=0x8007000d"))
+            .and_then(|champs| champs.split_once(' '))
+            .and_then(|(decalage, _)| decalage.parse::<u64>().ok());
+        return Some(decalage.map_or(LecturePacks::AutreEchec, LecturePacks::Echec));
+    }
+    let champs = ligne.strip_prefix(
+        "warn larp_hle::modules::dstorage::inflate_cache: dstorage: retried archive read with zlib-rs \
+         archive=\"packs.rpf\" offset=",
+    )?;
+    champs.ends_with(" recovered=true").then(|| {
+        LecturePacks::Reprise(
+            champs
+                .split_once(' ')
+                .and_then(|(decalage, _)| decalage.parse::<u64>().ok()),
+        )
+    })
+}
+
+/// Ligne d'arrêt du jeu sur `packs.rpf` illisible (en minuscules, sans espaces autour) : le point d'arrêt
+/// `0x80000003` à `larp-image-<16 hexadécimaux>.dll+0x4da6315`, rien après.
+fn est_arret_packs(minuscules: &str) -> bool {
+    minuscules
+        .strip_prefix(ARRET_PACKS_DEBUT)
+        .and_then(|site| site.strip_suffix(ARRET_PACKS_FIN))
+        .is_some_and(|empreinte| empreinte.len() == 16 && empreinte.bytes().all(|octet| octet.is_ascii_hexdigit()))
+}
+
+/// Début d'un rapport de plantage de la couche (en minuscules, sans espaces autour), comme vodka 0.7.0 les compte :
+/// exception non gérée, panne de la carte, limite de mémoire de Windows, mémoire de LLVM.
+fn est_debut_de_plantage(minuscules: &str) -> bool {
+    minuscules.starts_with("larp: unhandled exception ")
+        || minuscules.starts_with("larp: host gpu failure:")
+        || minuscules.starts_with("larp: windows commit limit reached")
+        || minuscules.starts_with("llvm error: out of memory")
 }
 
 /// Garde les `longueur` premiers caractères, avec « … » si le texte est coupé.
@@ -763,12 +1015,23 @@ fn abreger(texte: &str, longueur: usize) -> String {
 /// Lit tout le journal, ligne par ligne, et relève la première panique, le rapport de plantage de la couche et la
 /// première ligne qui cite 0x887E0003. Les lignes écrites par JLVI sont ignorées ; les octets invalides en UTF-8 sont
 /// remplacés.
+///
+/// Repris de vodka 0.7.0 : la dernière ligne de la couche si c'est l'erreur d'une version du jeu inconnue, le dernier
+/// piège d'un import non fourni (#1327), et l'arrêt du jeu qui suit de près deux lectures impossibles de `packs.rpf`
+/// (#927). vodka mesure ce « de près » en temps, pendant la partie ; le journal relu ensuite n'a pas toujours d'heure :
+/// JLVI le mesure en lignes de la couche ([`LIGNES_PACKS_MAX`]).
 pub fn lire_traces(journal: &Path) -> io::Result<Traces> {
     let mut lecteur = BufReader::new(File::open(journal)?);
     let mut traces = Traces::default();
     let mut octets = Vec::new();
     let mut numero = 0u64;
     let mut message_de_panique_a_suivre = false;
+    // Lectures de packs.rpf : les deux derniers échecs (rang parmi les lignes de la couche, décalage dans l'archive),
+    // relevés jusqu'au premier rapport de plantage, comme vodka 0.7.0.
+    let mut echecs_packs: [Option<(u64, u64)>; 2] = [None; 2];
+    let mut lignes_de_la_couche = 0u64;
+    let mut plantage_vu = false;
+    let mut derniere_ligne: Option<Trace> = None;
     loop {
         octets.clear();
         if lecteur.read_until(b'\n', &mut octets)? == 0 {
@@ -817,6 +1080,41 @@ pub fn lire_traces(journal: &Path) -> io::Result<Traces> {
         // Codes repris de vodka 0.6.1 à 0.6.3 : la dernière exception non gérée, puis la première ligne de chaque cause.
         if est_exception_non_geree(ligne) {
             traces.derniere_exception = trace();
+            // Une exception non gérée après le piège d'un import : c'est elle qui a arrêté le jeu (vodka #1327).
+            traces.import_non_resolu = None;
+        } else if import_non_resolu(ligne).is_some() {
+            traces.import_non_resolu = trace();
+        }
+        // vodka 0.7.0 : lectures de packs.rpf avant le premier rapport de plantage, et la dernière ligne de la couche.
+        let nette = minuscules.trim();
+        if !nette.is_empty() {
+            derniere_ligne = trace();
+            if est_debut_de_plantage(nette) {
+                let [ancien, _] = std::mem::take(&mut echecs_packs);
+                let proche = ancien.is_some_and(|(rang, _)| lignes_de_la_couche - rang < LIGNES_PACKS_MAX);
+                traces.packs_rpf = if proche && est_arret_packs(nette) {
+                    trace()
+                } else {
+                    None
+                };
+                plantage_vu = true;
+            } else if !plantage_vu {
+                lignes_de_la_couche += 1;
+                match lecture_packs(nette) {
+                    Some(LecturePacks::Echec(decalage)) => {
+                        echecs_packs = [echecs_packs[1], Some((lignes_de_la_couche, decalage))];
+                    }
+                    Some(LecturePacks::AutreEchec) => echecs_packs = [None; 2],
+                    Some(LecturePacks::Reprise(decalage)) => {
+                        // Plusieurs lectures du même fichier peuvent être en cours : seule la reprise d'un des échecs
+                        // relevés (ou d'un décalage illisible) les efface.
+                        if decalage.is_none() || echecs_packs.iter().flatten().any(|echec| Some(echec.1) == decalage) {
+                            echecs_packs = [None; 2];
+                        }
+                    }
+                    None => {}
+                }
+            }
         }
         if traces.fichier_echange.is_none() && cite_fichier_echange(&minuscules) {
             traces.fichier_echange = trace();
@@ -831,17 +1129,20 @@ pub fn lire_traces(journal: &Path) -> io::Result<Traces> {
             traces.carte_refusee = trace();
         }
     }
+    traces.version_du_jeu = derniere_ligne.filter(|trace| trace.texte.to_ascii_lowercase() == ERREUR_VERSION_DU_JEU);
     Ok(traces)
 }
 
 /// La ligne (en minuscules) cite 0x887E0003 : en hexadécimal (`0x887E0003`, `HRESULT(0x887e0003)`, `887E0003`), en
 /// entier signé (`-2005008381`) ou non signé (`2289958915`). Le nombre doit être isolé : `0x1887E0003` ou
-/// `22899589150` ne comptent pas.
+/// `22899589150` ne comptent pas. Le message de D3D12 seul (`The D3D12 SDK version configuration of the host exe is
+/// invalid`), que la couche écrit parfois sans le code, compte aussi (vodka 0.7.0).
 fn cite_runtime_d3d12_invalide(minuscules: &str) -> bool {
     let decimal = |c: char| c.is_ascii_digit();
     contient_isole(minuscules, RUNTIME_D3D12_HEXADECIMAL, |c| c.is_ascii_hexdigit())
         || contient_isole(minuscules, RUNTIME_D3D12_SIGNE, decimal)
         || contient_isole(minuscules, RUNTIME_D3D12_NON_SIGNE, |c| decimal(c) || c == '-')
+        || minuscules.contains(MESSAGE_RUNTIME_D3D12)
 }
 
 /// La ligne (en minuscules) dit le fichier d'échange trop petit : `os error 1455` (le nombre isolé), le message de
@@ -1320,6 +1621,14 @@ mod tests {
             "sortie.assertion.chien_de_garde",
             "sortie.assertion.autre",
             "sortie.lieu",
+            "sortie.version_du_jeu",
+            "sortie.version_du_jeu_aide",
+            "sortie.import_non_resolu",
+            "sortie.import_non_resolu_aide",
+            "sortie.assertion.packs_rpf",
+            "sortie.violation.compilateur_amd",
+            "sortie.violation.pilote_nvidia",
+            "sortie.violation.code_du_jeu",
             "confirmation.arreter_jeu.titre",
             "confirmation.arreter_jeu.texte",
             "confirmation.arreter_jeu.bouton",
@@ -1357,8 +1666,29 @@ mod tests {
         verifier_journal_complet(&fs::read_to_string(&journal).unwrap(), &chemin_scenario);
         assert_eq!(lignes[lignes.len() - 2], format!("[jlvi] {}", texte("sortie.normale")));
         assert!(lignes[lignes.len() - 1].starts_with("[jlvi:fin] code=0 20"));
+        // Pic de mémoire du processus, lu sur son handle après sa fin, juste avant le diagnostic (rapport du Lab).
+        #[cfg(windows)]
+        {
+            let memoire = &lignes[lignes.len() - 3];
+            let (ram, engage) = lire_ligne_memoire(memoire).unwrap_or_else(|| panic!("ligne mémoire : {memoire}"));
+            assert!(engage.is_some(), "{memoire}");
+            assert!(ram < 64 * 1024, "{memoire}");
+        }
         assert_eq!(etat_journal(&journal).unwrap(), EtatJournal::Termine { code: Some(0) });
         assert!(parties_sans_bilan(&dossier.0.join("journaux")).unwrap().is_empty());
+    }
+
+    #[test]
+    fn ligne_memoire_ecrite_puis_relue() {
+        let memoire = MemoireProcessus {
+            pic_travail_octets: 11_534_336_000,
+            pic_engage_octets: 13 << 30,
+        };
+        assert_eq!(memoire.ligne(), "[jlvi:memoire] pic_ram_mo=11000 pic_engage_mo=13312");
+        assert_eq!(lire_ligne_memoire(&memoire.ligne()), Some((11_000, Some(13_312))));
+        assert_eq!(lire_ligne_memoire("[jlvi:memoire] pic_ram_mo=12\r\n"), Some((12, None)));
+        assert_eq!(lire_ligne_memoire("[jlvi] [jlvi:memoire] pic_ram_mo=12"), None);
+        assert_eq!(lire_ligne_memoire("[jlvi:memoire] pic_ram_mo=x"), None);
     }
 
     #[test]
@@ -2272,5 +2602,263 @@ mod tests {
         );
         assert!(parties_sans_bilan(&dossier.0.join("absent")).unwrap().is_empty());
         assert!(!clore_journal(&dossier.0.join("jlvi.log"), "11/12/2026").unwrap());
+    }
+
+    /// Traces d'un journal fait de ces lignes de la couche, après la marque de début et une ligne de JLVI.
+    fn traces_du_journal(nom: &str, lignes: &[&str]) -> Traces {
+        let dossier = Temporaire::nouveau(nom);
+        let journal = dossier.0.join("j.log");
+        let mut contenu = String::from("[jlvi:debut] 2026-12-13T10:00:00Z\n[jlvi] En-tête de la partie\n");
+        for ligne in lignes {
+            contenu.push_str(ligne);
+            contenu.push('\n');
+        }
+        fs::write(&journal, contenu).unwrap();
+        lire_traces(&journal).unwrap()
+    }
+
+    /// vodka 0.7.0 (`StartupError::GameBuild`) : code 1, et pour dernière ligne de la couche l'erreur d'une version de
+    /// l'exe du jeu qu'elle ne connaît pas. Le diagnostic dit de choisir un autre dossier du jeu.
+    #[test]
+    fn version_du_jeu_inconnue_de_la_couche() {
+        const ERREUR: &str =
+            "Error: no table of the pieces' functions for this build (pieces): streamed buffers cannot be bound";
+        let traces = traces_du_journal("version-jeu", &["2026-12-13T10:00:01Z  INFO larp: démarrage", ERREUR]);
+        assert_eq!(traces.version_du_jeu.as_ref().map(|t| t.texte.as_str()), Some(ERREUR));
+        let d = diagnostiquer(1, false, &traces, &[], "j.log", None);
+        assert_eq!(d.cause, Cause::VersionDuJeu);
+        assert_eq!(
+            d.lignes,
+            vec![
+                texte_avec("sortie.version_du_jeu", &[("message", ERREUR)]),
+                texte("sortie.version_du_jeu_aide"),
+            ]
+        );
+        assert!(texte("sortie.version_du_jeu_aide").contains("jeu"));
+
+        // Pas la dernière ligne de la couche, un autre code, une panique ou une exception : pas ce diagnostic.
+        let suivie = traces_du_journal("version-suivie", &[ERREUR, "Error: missing file"]);
+        assert_eq!(suivie.version_du_jeu, None);
+        assert_ne!(
+            diagnostiquer(101, false, &traces, &[], "j.log", None).cause,
+            Cause::VersionDuJeu
+        );
+        let avec_panique = Traces {
+            panique: trace("panicked at host.rs:1:1: boom"),
+            ..traces.clone()
+        };
+        assert_eq!(
+            diagnostiquer(1, false, &avec_panique, &[], "j.log", None).cause,
+            Cause::Panique
+        );
+        let exception = Traces {
+            derniere_exception: trace("larp: unhandled exception 0xc0000005 at larp.exe+0x20"),
+            ..traces.clone()
+        };
+        assert_ne!(
+            diagnostiquer(1, false, &exception, &[], "j.log", None).cause,
+            Cause::VersionDuJeu
+        );
+        // L'arrêt forcé (code 1 aussi) reste ce qu'il est.
+        assert_eq!(
+            diagnostiquer(1, true, &traces, &[], "j.log", None).cause,
+            Cause::ArretForce
+        );
+    }
+
+    /// vodka 0.7.0 (`StartupError::Agility`) : le message de D3D12 sans le code 0x887E0003 compte aussi.
+    #[test]
+    fn runtime_d3d12_dit_sans_son_code() {
+        let traces = traces_du_journal(
+            "agility",
+            &["Error: The D3D12 SDK version configuration of the host exe is invalid."],
+        );
+        assert!(traces.runtime_d3d12.is_some());
+        let d = diagnostiquer(1, false, &traces, &[], "j.log", None);
+        assert_eq!(d.cause, Cause::RuntimeD3d12Invalide);
+        assert!(!cite_runtime_d3d12_invalide("error: the d3d12 sdk version is fine"));
+    }
+
+    /// vodka #1327 : 0xC0000409 juste après le piège d'un import non fourni nomme la DLL et la fonction, même après une
+    /// panique rattrapée.
+    #[test]
+    fn import_non_resolu_nomme_la_dll_et_la_fonction() {
+        const PIEGE: &str = "larp: unimplemented import libHttpClient.GDK.dll!HCInitialize called";
+        let traces = traces_du_journal("import", &["panicked at mips.rs:42:1:", "message rattrapé", PIEGE]);
+        let d = diagnostiquer(CODE_ARRET_RAPIDE, false, &traces, &[], "j.log", None);
+        assert_eq!(d.cause, Cause::ImportNonResolu);
+        assert_eq!(
+            d.lignes[..2],
+            [
+                texte_avec(
+                    "sortie.import_non_resolu",
+                    &[("detail", "libHttpClient.GDK.dll!HCInitialize")]
+                ),
+                texte("sortie.import_non_resolu_aide"),
+            ]
+        );
+        // Un autre code ne vient pas du piège.
+        assert_ne!(
+            diagnostiquer(101, false, &traces, &[], "j.log", None).cause,
+            Cause::ImportNonResolu
+        );
+        // Une exception non gérée après le piège : c'est elle qui a arrêté le jeu.
+        let suivie = traces_du_journal(
+            "import-suivi",
+            &[PIEGE, "larp: unhandled exception 0xc0000409 at other.dll+0x1234"],
+        );
+        assert_eq!(suivie.import_non_resolu, None);
+        assert_eq!(
+            diagnostiquer(CODE_ARRET_RAPIDE, false, &suivie, &[], "j.log", None).cause,
+            Cause::CodeInconnu
+        );
+        // Un avertissement, une ligne citée par le jeu ou mal formée ne sont pas un piège.
+        for ligne in [
+            "WARN larp_loader::thunks: unimplemented import: called, returning 0 dll=x.dll symbol=f",
+            "title said: larp: unimplemented import x.dll!f called",
+            "larp: unimplemented import x.dll! called",
+            "larp: unimplemented import !f called",
+            "larp: unimplemented import x.dll!f!g called",
+            "larp: unimplemented import x dll!f called",
+        ] {
+            assert_eq!(import_non_resolu(ligne), None, "{ligne}");
+        }
+        assert_eq!(import_non_resolu(PIEGE), Some("libHttpClient.GDK.dll!HCInitialize"));
+    }
+
+    /// vodka 0.7.0 (#927) : deux lectures impossibles de packs.rpf juste avant l'arrêt du jeu à +0x4da6315 conseillent
+    /// de vérifier les fichiers du jeu. Cas repris des tests de `process.rs`, réécrits.
+    #[test]
+    fn packs_rpf_illisible_avant_l_arret_du_jeu() {
+        const ECHEC: &str = "2026-12-12T12:06:13.169408Z  WARN larp_hle::modules::dstorage: dstorage: request failed: \
+            zlib (invalid stored block lengths) options=0x1 archive=\"packs.rpf\" offset=4166680592 source_size=426 \
+            read=426 destination_size=672 intermediate_size=0 tag=0 name=\"\" hr=0x8007000d";
+        const REPRISE: &str = "WARN larp_hle::modules::dstorage::inflate_cache: dstorage: retried archive read with \
+            zlib-rs archive=\"packs.rpf\" offset=4166680592 requested=426 read=426 trailer_read=0 digest=abcd \
+            changed=false written=672 recovered=true";
+        const ARRET: &str = "larp: unhandled exception 0x80000003 at larp-image-b99f876b74d4a77f.dll+0x4da6315";
+        let autre = ECHEC.replace("4166680592", "4166681024");
+        let reprise_ratee = REPRISE.replace(
+            "written=672 recovered=true",
+            "recovered=false reason=\"invalid stored block lengths\"",
+        );
+        let premiere_chance = ARRET.replace("unhandled", "first-chance");
+
+        // Dix échecs comme dans #927, une exception « first-chance » et sa pile de 40 lignes, puis l'arrêt.
+        let mut lignes: Vec<&str> = [reprise_ratee.as_str(), ECHEC, reprise_ratee.as_str(), autre.as_str()].repeat(5);
+        lignes.push(&premiere_chance);
+        lignes.extend(["  #0  larp-image-b99f876b74d4a77f.dll+0x4da6315"; 40]);
+        lignes.extend([ARRET, "INFO title: BacktraceBreakpad"]);
+        let traces = traces_du_journal("packs", &lignes);
+        assert!(traces.packs_rpf.is_some());
+        let d = diagnostiquer(CODE_POINT_D_ARRET, false, &traces, &[], "j.log", None);
+        assert_eq!(d.cause, Cause::AssertionJeu);
+        assert_eq!(
+            d.lignes,
+            vec![
+                texte("sortie.assertion_jeu"),
+                texte_avec("sortie.lieu", &[("site", "larp-image-b99f876b74d4a77f.dll+0x4da6315")]),
+                texte("sortie.assertion.packs_rpf"),
+            ]
+        );
+        // Un autre code de sortie ne prend pas ce conseil.
+        let violation = diagnostiquer(0xC000_0005, false, &traces, &[], "j.log", None);
+        assert!(!violation.lignes.contains(&texte("sortie.assertion.packs_rpf")));
+
+        let packs = |nom: &str, lignes: &[&str]| traces_du_journal(nom, lignes).packs_rpf.is_some();
+        assert!(packs("packs-deux", &[ECHEC, &autre, ARRET]));
+        let autre_reprise = REPRISE.replace("4166680592", "4166668784");
+        assert!(packs("packs-autre-reprise", &[ECHEC, &autre, &autre_reprise, ARRET]));
+        let loin: Vec<&str> = [ECHEC, autre.as_str()]
+            .into_iter()
+            .chain(["INFO title: running"; 64])
+            .chain([ARRET])
+            .collect();
+        let decale = ARRET.replace("4da6315", "4da63150");
+        let refuses: [(&str, Vec<&str>); 8] = [
+            ("packs-seul", vec![ARRET]),
+            ("packs-un", vec![ECHEC, ARRET]),
+            ("packs-repris", vec![ECHEC, &autre, REPRISE, ARRET]),
+            ("packs-premiere", vec![ECHEC, &autre, &premiere_chance]),
+            ("packs-apres", vec![ARRET, ECHEC, &autre]),
+            ("packs-autre-adresse", vec![ECHEC, &autre, &decale, ARRET]),
+            ("packs-suivi", vec![ECHEC, &autre, ARRET, &decale]),
+            ("packs-loin", loin),
+        ];
+        for (nom, lignes) in refuses {
+            assert!(!packs(nom, &lignes), "{nom}");
+        }
+        // Un autre échec ou une autre archive ne compte pas.
+        for echec in [
+            ECHEC.replace("archive=\"packs.rpf\" ", ""),
+            ECHEC.replace("packs.rpf", "other.rpf"),
+            ECHEC.replace("options=0x1", "options=0x400001"),
+            ECHEC.replace("0x8007000d", "0x80070057"),
+            format!("INFO title: {ECHEC}"),
+        ] {
+            assert!(!packs("packs-variante", &[ECHEC, &echec, ARRET]), "{echec}");
+        }
+    }
+
+    /// vodka 0.6.3 et 0.7.0 : une violation d'accès dit son lieu et un conseil selon le module ; rien de plus pour la
+    /// couche elle-même.
+    #[test]
+    fn violation_d_acces_selon_le_module() {
+        let diagnostic = |ligne: &str| diagnostiquer(0xC000_0005, false, &avec_exception(ligne), &[], "j.log", None);
+        for (ligne, site, cle) in [
+            (
+                "larp: unhandled exception 0xc0000005 at amdxc64.dll+0x1a2b (read 0x0)",
+                "amdxc64.dll+0x1a2b",
+                "sortie.violation.compilateur_amd",
+            ),
+            (
+                "larp: unhandled exception 0xc0000005 at nvwgf2umx.dll+0x10",
+                "nvwgf2umx.dll+0x10",
+                "sortie.violation.pilote_nvidia",
+            ),
+            (
+                "larp: unhandled exception 0xc0000005 at sl.interposer.dll+0x20",
+                "sl.interposer.dll+0x20",
+                "sortie.violation.pilote_nvidia",
+            ),
+            (
+                "larp: unhandled exception 0xc0000005 at MFGUnlocker.dll+0x30",
+                "MFGUnlocker.dll+0x30",
+                "sortie.violation.pilote_nvidia",
+            ),
+            (
+                "larp: unhandled exception 0xc0000005 at larp-image-0123456789abcdef.dll+0x2215c35",
+                "larp-image-0123456789abcdef.dll+0x2215c35",
+                "sortie.assertion.chien_de_garde",
+            ),
+            (
+                "larp: unhandled exception 0xc0000005 at larp-image-0123456789abcdef.dll+0x1234",
+                "larp-image-0123456789abcdef.dll+0x1234",
+                "sortie.violation.code_du_jeu",
+            ),
+        ] {
+            let d = diagnostic(ligne);
+            assert_eq!(d.cause, Cause::ViolationAcces);
+            assert_eq!(
+                d.lignes,
+                vec![
+                    texte("sortie.violation_acces"),
+                    texte_avec("sortie.lieu", &[("site", site)]),
+                    texte(cle),
+                ],
+                "{ligne}"
+            );
+        }
+        // La couche elle-même, ou une autre exception que celle du code : le texte d'avant, seul.
+        for ligne in [
+            "larp: unhandled exception 0xc0000005 at larp.exe+0x1f3a2c0 (read 0x18: nothing mapped there)",
+            "larp: unhandled exception 0xc000001d at amdxc64.dll+0x10",
+        ] {
+            assert_eq!(
+                diagnostic(ligne).lignes,
+                vec![texte("sortie.violation_acces")],
+                "{ligne}"
+            );
+        }
     }
 }

@@ -82,9 +82,17 @@ pub(crate) enum Commande {
     EnregistrerPaquet {
         profil: Option<String>,
     },
+    /// `verifier-sommes <liste>` ou `verifier-sommes <fichier> --sha256 <empreinte>` : vérification d'un
+    /// téléchargement par ses empreintes SHA-256, en lecture seule (idée de la proposition vodka #1347).
+    VerifierSommes {
+        chemin: PathBuf,
+        sha256: Option<String>,
+    },
     Parametres(crate::parametres::Demande),
     /// `touches …` : touches du clavier et de la souris d'un profil (module `touches`).
     Touches(crate::touches::Demande),
+    /// `protocole-lab`, `rapport-lab`, `preparation-lab` : testeurs du PortWatch Lab (module `lab`).
+    Lab(crate::lab::Demande),
 }
 
 /// La commande et l'option commune `--config`.
@@ -107,11 +115,37 @@ enum Genre {
     Machine,
     Configurer,
     EnregistrerPaquet,
+    VerifierSommes,
+}
+
+/// Commandes lues par ce module, avec leur genre, dans l'ordre de l'aide : les seules qu'[`analyser`] accepte en plus
+/// de celles des modules `parametres`, `touches` et `lab` (test `chaque_commande_acceptee_est_annoncee_dans_l_aide`).
+const COMMANDES: [(&str, Genre); 11] = [
+    ("jouer", Genre::Jouer),
+    ("essai", Genre::Essai),
+    ("bilan", Genre::Bilan),
+    ("diagnostic", Genre::Diagnostic),
+    ("profils", Genre::Profils),
+    ("importer-sauvegardes", Genre::Importer),
+    ("preparer-shaders", Genre::PreparerShaders),
+    ("enregistrer-paquet", Genre::EnregistrerPaquet),
+    ("machine", Genre::Machine),
+    ("configurer", Genre::Configurer),
+    ("verifier-sommes", Genre::VerifierSommes),
+];
+
+/// Noms des commandes lues par ce module ([`COMMANDES`]).
+#[cfg(test)]
+pub(crate) fn noms_des_commandes() -> impl Iterator<Item = &'static str> {
+    COMMANDES.iter().map(|(nom, _)| *nom)
 }
 
 impl Genre {
     fn accepte_profil(self) -> bool {
-        !matches!(self, Genre::Profils | Genre::Bilan | Genre::Machine | Genre::Configurer)
+        !matches!(
+            self,
+            Genre::Profils | Genre::Bilan | Genre::Machine | Genre::Configurer | Genre::VerifierSommes
+        )
     }
 }
 
@@ -160,23 +194,19 @@ pub(crate) fn analyser(arguments: &[String]) -> Result<LigneDeCommande, Arret> {
     if let Some(ligne) = crate::touches::analyser(premier, &arguments[1..], config.clone()) {
         return ligne;
     }
-    let genre = match premier {
-        "profils" => Genre::Profils,
-        "essai" => Genre::Essai,
-        "jouer" => Genre::Jouer,
-        "bilan" => Genre::Bilan,
-        "diagnostic" => Genre::Diagnostic,
-        "importer-sauvegardes" => Genre::Importer,
-        "preparer-shaders" => Genre::PreparerShaders,
-        "machine" => Genre::Machine,
-        "configurer" => Genre::Configurer,
-        "enregistrer-paquet" => Genre::EnregistrerPaquet,
-        _ => {
-            return Err(Arret::ligne(texte_avec(
-                "cli.commande_inconnue",
-                &[("commande", premier)],
-            )));
-        }
+    // `protocole-lab`, `rapport-lab`, `preparation-lab` : module `lab`.
+    if let Some(ligne) = crate::lab::analyser(premier, &arguments[1..], config.clone()) {
+        return ligne;
+    }
+    let Some(genre) = COMMANDES
+        .iter()
+        .find(|(nom, _)| *nom == premier)
+        .map(|(_, genre)| *genre)
+    else {
+        return Err(Arret::ligne(texte_avec(
+            "cli.commande_inconnue",
+            &[("commande", premier)],
+        )));
     };
 
     let mut profil = None;
@@ -188,6 +218,7 @@ pub(crate) fn analyser(arguments: &[String]) -> Result<LigneDeCommande, Arret> {
     let mut oui = false;
     let mut remplacer = false;
     let mut rattraper = false;
+    let mut sha256 = None;
     let mut positionnels = Vec::new();
     let mut reste = arguments[1..].iter();
     while let Some(argument) = reste.next() {
@@ -220,6 +251,7 @@ pub(crate) fn analyser(arguments: &[String]) -> Result<LigneDeCommande, Arret> {
             "--oui" if genre == Genre::Configurer && collee.is_none() => oui = true,
             "--remplacer" if genre == Genre::Configurer && collee.is_none() => remplacer = true,
             "--rattraper" if genre == Genre::Bilan && collee.is_none() => rattraper = true,
+            "--sha256" if genre == Genre::VerifierSommes => sha256 = Some(valeur()?),
             _ if option.starts_with('-') && option.len() > 1 => {
                 return Err(Arret::ligne(texte_avec(
                     "cli.option_inconnue",
@@ -248,6 +280,14 @@ pub(crate) fn analyser(arguments: &[String]) -> Result<LigneDeCommande, Arret> {
             [journal] => Commande::Bilan {
                 journal: PathBuf::from(journal),
                 json,
+            },
+            [_, suivant, ..] => return Err(en_trop(suivant)),
+        },
+        Genre::VerifierSommes => match positionnels.as_slice() {
+            [] => return Err(Arret::ligne(texte("cli.liste_manquante"))),
+            [chemin] => Commande::VerifierSommes {
+                chemin: PathBuf::from(chemin),
+                sha256,
             },
             [_, suivant, ..] => return Err(en_trop(suivant)),
         },
@@ -548,6 +588,31 @@ mod tests {
     }
 
     #[test]
+    fn verifier_sommes_d_une_liste_ou_d_un_fichier() {
+        assert_eq!(
+            commande(&["verifier-sommes", r"X:\Telechargements\SHA256SUMS.txt"]),
+            Commande::VerifierSommes {
+                chemin: PathBuf::from(r"X:\Telechargements\SHA256SUMS.txt"),
+                sha256: None,
+            }
+        );
+        let empreinte = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+        assert_eq!(
+            commande(&["verifier-sommes", "--sha256", empreinte, "JLVI-setup.exe"]),
+            Commande::VerifierSommes {
+                chemin: PathBuf::from("JLVI-setup.exe"),
+                sha256: Some(empreinte.to_owned()),
+            }
+        );
+        assert_eq!(refus(&["verifier-sommes"]), texte("cli.liste_manquante"));
+        assert!(refus(&["verifier-sommes", "a.txt", "b.txt"]).contains("b.txt"));
+        assert!(refus(&["verifier-sommes", "a.txt", "--profil", "G7"]).contains("--profil"));
+        assert!(refus(&["verifier-sommes", "a.txt", "--sha256"]).contains("--sha256"));
+        assert!(refus(&["diagnostic", "--sha256", empreinte]).contains("--sha256"));
+        assert!(existe("cli.liste_manquante"));
+    }
+
+    #[test]
     fn chaque_commande_annoncee_est_connue() {
         let annonce = texte("cli.commandes");
         let annoncees: Vec<&str> = annonce
@@ -557,7 +622,12 @@ mod tests {
             .split(',')
             .map(str::trim)
             .collect();
-        assert_eq!(annoncees.len(), 11, "{annonce}");
+        // Celles de ce module, `touches` et les trois du Lab (`parametres` et `profil` sont dans cli.commandes_reglages).
+        assert_eq!(
+            annoncees.len(),
+            COMMANDES.len() + 1 + crate::lab::COMMANDES.len(),
+            "{annonce}"
+        );
         for nom in annoncees {
             let arret = lire(&[nom]);
             let inconnue = matches!(&arret, Err(arret) if arret.message.starts_with("Commande inconnue"));

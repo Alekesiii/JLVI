@@ -20,6 +20,8 @@
 //! | `preparer-shaders [--profil X]` | dit honnêtement que ce jeu ne se prépare pas hors partie (archives RPF) et que la première partie fait la chauffe, avec l'état mémorisé du paquet ([`jlvi_core::chauffe`]) et le verdict de la garde des shaders ; rien n'est lancé ni écrit. Code 0 si la garde des shaders laisse jouer, 3 sinon |
 //! | `machine [--json]` | relevé de ce PC en lecture seule ([`jlvi_core::machine`]) : processeur, cartes graphiques, mémoire, écrans, Windows, disques, dossier du jeu et paquets trouvés ; en JSON avec `--json` |
 //! | `touches lister\|lire\|modifier\|defaut\|exporter\|importer\|adapter --profil X` | touches du clavier et de la souris du profil, dans `<racine>\touches\<PROFIL>.ini`, jamais dans le paquet ni le jeu ([`jlvi_core::touches`], module `touches` : options et codes de sortie) ; au lancement, `LARP_MNK_BINDINGS` pointe vers ce fichier s'il existe |
+//! | `verifier-sommes <liste>` ou `verifier-sommes <fichier> --sha256 <empreinte>` | vérifie un téléchargement par ses empreintes SHA-256 ([`jlvi_core::sommes`], idée de la proposition vodka #1347), en lecture seule ; ne lit pas les réglages et n'écrit rien. Code 0 si chaque fichier présent est conforme, 3 sinon |
+//! | `protocole-lab`, `rapport-lab`, `preparation-lab` | testeurs du PortWatch Lab (module `lab`) : préréglage et vérification du protocole, rapport à copier après une partie, vérification avant de tester ; rien n'est envoyé nulle part |
 //! | `configurer [--oui] [--remplacer]` | premier lancement : relevé, configuration recommandée avec ses raisons ([`jlvi_core::recommandation`]) et le `jlvi.json` qui en découle, écrit après confirmation (`--oui` : sans question) ; un `jlvi.json` existant n'est remplacé qu'avec `--remplacer` |
 //!
 //! `--config <fichier ou dossier>`, avant ou après la commande, choisit `jlvi.json` (par défaut
@@ -45,7 +47,7 @@
 //! | 0 | [`CODE_SUCCES`] | réussite (pour `jouer` : partie finie avec le code 0, dossiers intacts) |
 //! | 1 | [`CODE_ERREUR`] | erreur : fichier illisible ou impossible à écrire, lancement impossible, journal illisible, bilan impossible ; pour `bilan --rattraper`, un journal ignoré ou pas rattrapé |
 //! | 2 | [`CODE_LIGNE_DE_COMMANDE`] | ligne de commande incorrecte : commande ou option inconnue, valeur manquante, profil inconnu |
-//! | 3 | [`CODE_REFUS`] | refus : JLVI lancé en administrateur ou élévation illisible (pour toute commande, avant toute lecture ou écriture), une garde, un profil invalide, une copie inachevée, d'une autre famille ou sans marque et sans la forme d'une copie de ce jeu, une copie déjà présente ; pour `preparer-shaders`, préparation hors partie impossible et paquet pas (ou plus) mémorisé chaud ; pour `configurer`, `jlvi.json` déjà présent sans `--remplacer` ou écriture non confirmée ; rien n'a été lancé ni copié |
+//! | 3 | [`CODE_REFUS`] | refus : JLVI lancé en administrateur ou élévation illisible (pour toute commande, avant toute lecture ou écriture), une garde, un profil invalide, une copie inachevée, d'une autre famille ou sans marque et sans la forme d'une copie de ce jeu, une copie déjà présente ; pour `preparer-shaders`, préparation hors partie impossible et paquet pas (ou plus) mémorisé chaud ; pour `configurer`, `jlvi.json` déjà présent sans `--remplacer` ou écriture non confirmée ; pour `importer-sauvegardes`, un conteneur de sauvegarde de la source que la couche ne pourrait pas ouvrir ; pour `verifier-sommes`, un fichier différent, un fichier présent non vérifié, ou rien à vérifier ; rien n'a été lancé ni copié |
 //! | 4 | [`CODE_PARTIE_EN_ERREUR`] | partie finie sur un code de sortie du jeu différent de 0 (son diagnostic est affiché) |
 //! | 5 | [`CODE_DOSSIERS_MODIFIES`] | le dossier du jeu ou du paquet a changé pendant la partie (S7), ou la copie, le cache ou le dossier de travail ne mène plus au chemin final donné au jeu (une jonction a changé), quel que soit le code du jeu |
 //!
@@ -71,6 +73,7 @@ mod commandes;
 mod configurer;
 mod enregistrer;
 mod jouer;
+mod lab;
 mod parametres;
 mod rattrapage;
 mod touches;
@@ -327,6 +330,10 @@ pub fn executer_avec_poste(
             }
             Commande::Parametres(demande) => parametres::executer(&demande, config, systeme, &mut sorties),
             Commande::Touches(demande) => touches::executer(&demande, config, systeme, &mut sorties),
+            Commande::VerifierSommes { chemin, sha256 } => {
+                commandes::verifier_sommes(&chemin, sha256.as_deref(), &mut sorties)
+            }
+            Commande::Lab(demande) => lab::executer(&demande, config, systeme, &mut sorties),
         }
     });
     sorties.conclure(resultat)
@@ -393,7 +400,11 @@ pub fn texte_aide() -> String {
         format!("{RETRAIT}{}", texte("cli.aide.machine")),
         format!("{RETRAIT}{}", texte("cli.aide.configurer")),
         format!("{RETRAIT}{}", texte("cli.aide.enregistrer_paquet")),
+        format!("{RETRAIT}{}", texte("cli.aide.verifier_sommes")),
         format!("{RETRAIT}{}", texte("cli.aide.touches")),
+        format!("{RETRAIT}{}", texte("cli.aide.protocole_lab")),
+        format!("{RETRAIT}{}", texte("cli.aide.rapport_lab")),
+        format!("{RETRAIT}{}", texte("cli.aide.preparation_lab")),
         texte("cli.options_generales"),
         format!("{RETRAIT}{}", texte("cli.aide.config")),
         format!("{RETRAIT}{}", texte("cli.aide.langue")),
@@ -684,8 +695,15 @@ mod tests {
         assert!(message.starts_with("Refus : la racine de JLVI"), "{message}");
         assert!(message.contains(portable::MARQUEUR), "l'aide suit le refus : {message}");
         assert!(refus_du_mode_portable(&ligne(&[]), &portable).is_some());
-        for avec_config in [&["--config", r"D:\JLVI", "profils"][..], &["profils", "--config=D:\\JLVI"]] {
-            assert_eq!(refus_du_mode_portable(&ligne(avec_config), &portable), None, "{avec_config:?}");
+        for avec_config in [
+            &["--config", r"D:\JLVI", "profils"][..],
+            &["profils", "--config=D:\\JLVI"],
+        ] {
+            assert_eq!(
+                refus_du_mode_portable(&ligne(avec_config), &portable),
+                None,
+                "{avec_config:?}"
+            );
         }
         // %LOCALAPPDATA% illisible : pas un refus du mode portable (la commande demande --config, comme avant).
         let habituel = Err(refus(Some("aide.racine")));
@@ -723,6 +741,7 @@ mod tests {
             "cli.aide.configurer",
             "cli.aide.touches",
             "cli.aide.enregistrer_paquet",
+            "cli.aide.verifier_sommes",
             "cli.aide.config",
             "cli.aide.langue",
             "cli.langue_inconnue",
@@ -779,6 +798,65 @@ mod tests {
                 assert!(
                     codes.contains(&attendu),
                     "code {code} absent de cli.aide.codes ({langue:?}) : {codes}"
+                );
+            }
+        }
+    }
+
+    /// Les commandes que la ligne de commande accepte : celles d'`analyse`, puis `touches`, celles du Lab, et les
+    /// commandes des réglages (`parametres`, `profil`). Chaque module les tire de la même liste que son analyse.
+    fn commandes_acceptees() -> Vec<&'static str> {
+        let mut commandes: Vec<&'static str> = analyse::noms_des_commandes().collect();
+        commandes.push(touches::COMMANDE);
+        commandes.extend(lab::COMMANDES);
+        commandes.extend(parametres::COMMANDES);
+        commandes
+    }
+
+    /// Chaque commande réellement acceptée est annoncée dans l'aide, dans chaque langue : dans la liste du début
+    /// (`cli.commandes`, ou `cli.commandes_reglages`), et par une ligne d'aide à son nom. Et rien n'y est annoncé que
+    /// l'analyse refuserait.
+    #[test]
+    fn chaque_commande_acceptee_est_annoncee_dans_l_aide() {
+        use jlvi_core::textes::{dans_la_langue, texte_dans};
+        let commandes = commandes_acceptees();
+        let inconnue = |commande: &str| match analyse::analyser(&[commande.to_owned()]) {
+            Err(arret) => arret.message == texte_avec("cli.commande_inconnue", &[("commande", commande)]),
+            Ok(_) => false,
+        };
+        assert!(inconnue("commande-inventee"), "une commande inventée est refusée");
+        for commande in &commandes {
+            assert!(!inconnue(commande), "{commande} : refusée par l'analyse");
+        }
+        for langue in Langue::TOUTES {
+            let annoncees: Vec<String> = ["cli.commandes", "cli.commandes_reglages"]
+                .iter()
+                .flat_map(|cle| {
+                    let liste = texte_dans(langue, cle);
+                    let (_, noms) = liste
+                        .split_once(':')
+                        .unwrap_or_else(|| panic!("{cle} ({langue:?}) sans « : » : {liste}"));
+                    noms.split(',').map(|nom| nom.trim().to_owned()).collect::<Vec<_>>()
+                })
+                .collect();
+            let aide = dans_la_langue(langue, texte_aide);
+            for commande in &commandes {
+                assert!(
+                    annoncees.iter().any(|annoncee| annoncee == commande),
+                    "{commande} absente de cli.commandes et de cli.commandes_reglages ({langue:?}) : {annoncees:?}"
+                );
+                let decrite = aide.lines().any(|ligne| {
+                    ligne
+                        .strip_prefix(RETRAIT)
+                        .and_then(|reste| reste.strip_prefix(commande))
+                        .is_some_and(|suite| suite.starts_with([' ', ':', '\u{a0}']))
+                });
+                assert!(decrite, "{commande} sans ligne d'aide ({langue:?})");
+            }
+            for annoncee in &annoncees {
+                assert!(
+                    commandes.contains(&annoncee.as_str()),
+                    "{annoncee} annoncée dans l'aide ({langue:?}) mais refusée par l'analyse"
                 );
             }
         }

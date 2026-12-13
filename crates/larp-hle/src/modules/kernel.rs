@@ -235,11 +235,15 @@ pub extern "system" fn OutputDebugStringW(text: *const u16) {
 
 /// The CRT's `exit`, through which the title's entry point returns: logs
 /// the code and the caller, then ends the process with the code by
-/// `TerminateProcess`, its pad, pipelines and log seen to first
+/// `TerminateProcess`, its queued saves, pad, pipelines and log seen to first
 /// (`lifecycle::end_process_cleanly`; JLVI 0.5.2, A8, after MiniXS
 /// v2.2.0-rc.3 f24d23b: the host CRT's `exit` ran its `atexit` handlers).
 pub extern "C" fn exit(code: i32) -> ! {
     tracing::info!(code, from = %host::callers(), "title: exits");
+    // (vodka 0.7.0) The saves still queued for the background writer are
+    // written before the process ends; `end_process_cleanly` then lets the
+    // pad go and saves the pipelines, as 0.7.0's `exit` did.
+    super::lifecycle::drain_saves();
     super::lifecycle::end_process_cleanly(code)
 }
 
@@ -253,6 +257,7 @@ pub fn save_pipelines_on_console_close() {
     extern "system" fn on_console_event(event: u32) -> i32 {
         // CTRL_C_EVENT, CTRL_BREAK_EVENT, or CTRL_CLOSE_EVENT.
         if event <= 2 {
+            super::xgamesave::flush_on_console_event();
             larp_gpu::pipeline::save_pipeline_cache();
             larp_core::logging::flush();
         }
@@ -342,6 +347,7 @@ extern "system" fn report_unhandled(info: *const c_void) -> i32 {
 pub extern "system" fn TerminateProcess(process: *mut c_void, code: u32) -> i32 {
     if process as isize == -1 {
         tracing::info!(code, from = %host::callers(), "title: terminates the process");
+        super::lifecycle::drain_saves();
         super::gameinput::shutdown();
         // The log's queued lines, before the process ends without a word.
         larp_core::logging::flush();

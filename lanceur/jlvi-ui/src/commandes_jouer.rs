@@ -39,6 +39,7 @@ use jlvi_core::journal::{self, EtatChauffe, Horodatage};
 use jlvi_core::lancement::{self, EtatJournal, Fin};
 use jlvi_core::machine::recherche;
 use jlvi_core::profils::{self, LectureProfils, Profil};
+use jlvi_core::protocole_lab;
 use jlvi_core::reglages;
 use jlvi_core::sauvegardes;
 use jlvi_core::textes::{texte, texte_avec};
@@ -157,6 +158,15 @@ pub const CLES_PAGES: &[&str] = &[
     "profils.libelle.seuil",
     "profils.libelle.notes",
     "profils.dll_aide",
+    // Testeurs du PortWatch Lab (fiche du profil).
+    "protocole_lab.titre",
+    "protocole_lab.aide",
+    "protocole_lab.choix_upscaler",
+    "protocole_lab.bouton_rt_active",
+    "protocole_lab.bouton_rt_coupe",
+    "preparation_lab.titre",
+    "preparation_lab.aide",
+    "preparation_lab.bouton",
     "profils.dll_non_relevees",
     "profils.jeu_game_dir",
     "profils.seuil",
@@ -256,7 +266,8 @@ impl Fenetre for FenetreTauri {
 
 /// État gardé par Tauri : le contexte, et la partie de cette session (en cours, ou la dernière).
 pub struct EtatJouer {
-    contexte: Contexte,
+    /// Lu aussi par les commandes des testeurs du Lab (`commandes_lab`).
+    pub(crate) contexte: Contexte,
     partie: Arc<Mutex<Option<EtatPartie>>>,
     /// Poignée du processus du jeu, prise à son lancement et rendue à sa fin : seul ce processus peut être arrêté
     /// par « Arrêter le jeu… » ([`crate::commandes_partie`]).
@@ -342,6 +353,9 @@ pub struct LancementVue {
     pub variables: Vec<VariableVue>,
     pub effacees: Vec<String>,
     pub code_tiers: Vec<String>,
+    /// Avertissements des variables à risque allumées (`LARP_WEATHER_FIX=1` : perte de la carte graphique), déjà dans
+    /// la langue des textes ; vide d'ordinaire.
+    pub risques: Vec<String>,
     pub journal_prevu: Option<String>,
 }
 
@@ -377,6 +391,35 @@ pub struct FinVue {
     pub code: String,
     pub normale: bool,
     pub diagnostic: Vec<String>,
+    /// Raccourci de réparation de la cause ([`raccourci_de_reparation`]) ; `None` s'il n'y en a pas.
+    pub raccourci: Option<RaccourciVue>,
+}
+
+/// Raccourci de réparation montré sous le diagnostic de fin (repris de vodka 0.7.0, qui propose de réparer Direct3D 12
+/// ou de choisir un dossier du jeu pris en charge quand le démarrage échoue) : un bouton qui ouvre la page de la
+/// fenêtre où agir. Il ne change rien lui-même.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct RaccourciVue {
+    /// Identifiant de la page dans `ui\src\pages` (`dependances`, `parametres`, `diagnostic`).
+    pub page: &'static str,
+    /// Libellé du bouton.
+    pub libelle: String,
+}
+
+/// Raccourci de réparation d'une cause de fin : Dépendances pour le runtime D3D12 refusé (`D3D12Core.dll` du paquet),
+/// Paramètres pour une version de l'exe du jeu que la couche ne connaît pas (champ `jeu` du profil), Diagnostic pour le
+/// fichier d'échange trop petit ; aucun pour les autres causes.
+pub fn raccourci_de_reparation(cause: lancement::Cause) -> Option<RaccourciVue> {
+    let (page, cle) = match cause {
+        lancement::Cause::RuntimeD3d12Invalide => ("dependances", "sortie.raccourci.dependances"),
+        lancement::Cause::VersionDuJeu => ("parametres", "sortie.raccourci.parametres"),
+        lancement::Cause::FichierEchange => ("diagnostic", "sortie.raccourci.diagnostic"),
+        _ => return None,
+    };
+    Some(RaccourciVue {
+        page,
+        libelle: texte(cle),
+    })
 }
 
 /// Avancement de la préparation des shaders pendant la partie, tel que la console le dit au même moment.
@@ -532,12 +575,20 @@ pub struct ProfilVue {
     pub variables: Vec<(String, String)>,
     pub arguments: Vec<String>,
     pub code_tiers: bool,
+    /// Avertissements des variables à risque que le profil allume (`LARP_WEATHER_FIX=1` : perte de la carte
+    /// graphique), déjà dans la langue des textes : la page Jouer les montre avant le lancement. Vide d'ordinaire.
+    pub risques: Vec<String>,
     pub notes: Vec<String>,
     /// Noms des instantanés de la copie, du plus récent au plus ancien.
     pub instantanes: Vec<String>,
     /// Aperçu de la taille de rendu ([`jlvi_core::rendu`]) : « rendu 960x544 pour une sortie 1920x1080, échelle 0,5
     /// (DLSS) », ou le libellé TAAU quand le jeu garde sa propre mise à l'échelle.
     pub apercu_rendu: String,
+    /// Protocole du PortWatch Lab ([`jlvi_core::protocole_lab`]) d'après les réglages effectifs du profil : conforme
+    /// ou non, et pourquoi.
+    pub protocole_lab: protocole_lab::Verification,
+    /// Les mêmes points en lignes, prêtes à afficher (titre, points à corriger, points conformes, remarques).
+    pub protocole_lab_lignes: Vec<String>,
 }
 
 /// Un fichier de profil refusé, avec sa raison.
@@ -687,6 +738,7 @@ fn vue_profil(profil: &Profil, config: &Config, ecran: Option<(u32, u32)>) -> Pr
         })
         .unwrap_or_default();
     instantanes.reverse();
+    let verification = protocole_lab::verifier_profil(profil, config);
     ProfilVue {
         nom: profil.nom.clone(),
         libelle: profil.libelle.clone(),
@@ -713,9 +765,17 @@ fn vue_profil(profil: &Profil, config: &Config, ecran: Option<(u32, u32)>) -> Pr
         variables: profil.variables.clone(),
         arguments: profil.arguments.clone(),
         code_tiers: profil.avec_code_tiers(),
+        risques: jlvi_core::edition::avertissements_risque(
+            profil
+                .variables
+                .iter()
+                .map(|(nom, valeur)| (nom.as_str(), valeur.as_str())),
+        ),
         notes: profil.notes.clone().unwrap_or_default(),
         instantanes,
         apercu_rendu: jlvi_core::rendu::apercu_du_profil(profil, config, ecran).texte(),
+        protocole_lab_lignes: verification.lignes(),
+        protocole_lab: verification,
     }
 }
 
@@ -892,6 +952,7 @@ impl Suivi for SuiviPartie {
             code: lancement::code_affiche(fin.code),
             normale: fin.code == 0,
             diagnostic: fin.diagnostic.lignes.clone(),
+            raccourci: raccourci_de_reparation(fin.diagnostic.cause),
         };
         self.modifier(|etat| etat.fin = Some(vue));
     }
@@ -1352,6 +1413,7 @@ fn vue_lancement(lancement: &Lancement, commande: &str) -> LancementVue {
             .map(|nom| nom.to_string_lossy().into_owned())
             .collect(),
         code_tiers: lancement.code_tiers.clone(),
+        risques: lancement.avertissements_risque(),
         journal_prevu: None,
     }
 }

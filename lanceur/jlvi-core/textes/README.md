@@ -65,6 +65,9 @@ Familles de clés :
 | `journal` | écran Journal, en-tête des journaux de partie, lignes de `jlvi.log` |
 | `essai` | essai à blanc |
 | `a_propos` | écran À propos (version, empreintes, licence, vérification d'un fichier) |
+| `sommes` | vérification d'un téléchargement par ses empreintes SHA-256 (`SHA256SUMS.txt`) : page À propos et commande `verifier-sommes` |
+| `communaute` | serveur Discord du projet : panneau de la page À propos et bouton du bas de la barre latérale |
+| `navigateur` | ouverture d'une page dans le navigateur (page des versions, invitation Discord) : refus et échec |
 | `racine` | choix de la racine au premier démarrage |
 | `touches` | page Touches et commande `touches` : actions et réglages de `bindings.ini`, conflits, problèmes, écritures |
 | `cli` | messages propres à `jlvi-launcher.exe` |
@@ -119,7 +122,7 @@ fois.
 | Paramètre | Contenu | Exemple |
 |---|---|---|
 | `{action}` | nom d'une action de `bindings.ini`, ou son libellé | MoveUp |
-| `{adresse}` | adresse web ouverte dans le navigateur (page des versions du dépôt public) | https://github.com/exemple/JLVI/releases |
+| `{adresse}` | adresse web ouverte dans le navigateur (page des versions du dépôt public, invitation Discord du projet) | https://github.com/exemple/JLVI/releases |
 | `{apres_s}` | secondes après l'entrée dans le monde où la mesure commence | 30 |
 | `{attendu}` | ce qu'attend un réglage, texte de `parametres.genre.*` | un entier de 0 à 2000 |
 | `{autre}` | nom de l'autre profil d'une comparaison | G7 keep |
@@ -137,6 +140,7 @@ fois.
 | `{chute_s}` | plus longue chute sous 29,5 i/s, en secondes | 118 |
 | `{cle}` | clé de `settings.ini` ou de `bindings.ini`, ou clé de texte manquante | upscaler_mode |
 | `{code}` | code de sortie, en hexadécimal s'il est négatif ou grand | 0xC0000005 |
+| `{code_perte}` | ce qui nomme la perte de la carte graphique dans le journal du jeu (règle du banc) | 0x887A0005 |
 | `{coeurs}` | nombre de cœurs physiques du processeur | 8 |
 | `{coeurs_e}` | nombre de cœurs E (classe d'efficacité plus basse) | 4 |
 | `{coeurs_p}` | nombre de cœurs P (classe d'efficacité la plus haute) | 4 |
@@ -171,6 +175,7 @@ fois.
 | `{frequence}` | fréquence de l'écran principal, en Hz | 144 |
 | `{generation}` | texte de `generation.*` | génération d'images 2x |
 | `{heure}` | heure au format HH:MM | 12:51 |
+| `{heure_utc}` | heure UTC au format HH:MM:SS, relue en tête d'une ligne du journal du jeu | 05:20:01 |
 | `{heures}` | nombre d'heures d'une durée | 1 |
 | `{ips}` | images par seconde (consigne ou dernier bloc) | 29,7 |
 | `{jeu}` | dossier du jeu | C:\…\Game |
@@ -179,6 +184,7 @@ fois.
 | `{libre_go}` | place libre en Go | 41,2 |
 | `{max_mo}` | mémoire vidéo la plus haute permise à un profil (85 % de la carte), en Mo | 6 963 |
 | `{ligne}` | première ligne d'un fichier (`BUILD.txt`), ou numéro de ligne | larp v1.2.6-rc.2 … |
+| `{lignes}` | nombre de lignes d'un journal | 12 |
 | `{limite_mo}` | taille lue au plus, en Mo | 256 |
 | `{liste}` | liste de noms séparés par des virgules | G7 keep, H6 keep |
 | `{maximum}` | borne haute d'un réglage, telle qu'elle se saisit | 2000 |
@@ -240,7 +246,7 @@ fois.
 | `{usage}` | texte de `diagnostic.disques.usage_*` | cache |
 | `{valeur}` | valeur à afficher avec son unité, ou valeur d'un champ | 28,4 |
 | `{variable}` | nom d'une variable d'environnement | LARP_MFG_UNLOCKER |
-| `{version}` | version de JLVI ou de Windows | 0.1.0 |
+| `{version}` | version de JLVI ou de Windows | 0.2.0 |
 | `{vraies_ips}` | vraies images par seconde | 24,46 |
 | `{vram_go}` | mémoire vidéo en Go | 8 |
 | `{vram_mo}` | mémoire vidéo dédiée de la carte rapide, en Mo | 8 192 |

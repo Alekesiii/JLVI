@@ -1,4 +1,5 @@
-//! Commandes `profils`, `bilan`, `bilan --rattraper`, `diagnostic`, `importer-sauvegardes` et `preparer-shaders`.
+//! Commandes `profils`, `bilan`, `bilan --rattraper`, `diagnostic`, `importer-sauvegardes`, `preparer-shaders` et
+//! `verifier-sommes`.
 
 use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
@@ -6,11 +7,13 @@ use std::path::{Path, PathBuf};
 use jlvi_core::bilan::{self, Resultat};
 use jlvi_core::diagnostic::{self, UsageDisque};
 use jlvi_core::empreintes::CacheEmpreintes;
+use jlvi_core::examen_sauvegardes;
 use jlvi_core::gardes::{self, Garde, Statut};
 use jlvi_core::lancement;
 use jlvi_core::profils::{self, Famille, Profil};
 use jlvi_core::reglages;
 use jlvi_core::sauvegardes::{self, Etape};
+use jlvi_core::sommes::{self, ErreurSommes, Verdict};
 use jlvi_core::textes::{texte, texte_avec};
 
 use crate::{
@@ -182,7 +185,11 @@ pub(crate) fn diagnostic(
 /// Refus (code 3) : JLVI en administrateur (S2), dossier du jeu illisible (comme la garde des sauvegardes : sans lui,
 /// le jeu sortirait des dossiers protégés), racine ou sous-dossier où le lanceur écrit refusé
 /// ([`verifier_ecritures`]), copie refusée par l'isolement du profil ou par son chemin final (S1, S7), copie déjà
-/// présente, dans la source ou sur un chemin refusé. Rien n'est écrit avant ces refus.
+/// présente, dans la source ou sur un chemin refusé, conteneur de sauvegarde de la source que la couche ne pourrait
+/// pas ouvrir ([`examen_sauvegardes`], repris de vodka 0.7.0). Rien n'est écrit avant ces refus.
+///
+/// Après la copie, le nombre de sauvegardes d'histoire lisibles de la copie et la date de la plus récente sont
+/// affichés (vodka 0.7.0 classe ainsi les sources d'import) : une copie sans histoire signale une source mal choisie.
 pub(crate) fn importer_sauvegardes(
     profil: Option<&str>,
     config: Option<&Path>,
@@ -231,7 +238,8 @@ pub(crate) fn importer_sauvegardes(
         let code = match erreur {
             sauvegardes::Erreur::DejaPresent { .. }
             | sauvegardes::Erreur::DansLaSource { .. }
-            | sauvegardes::Erreur::CheminRefuse { .. } => CODE_REFUS,
+            | sauvegardes::Erreur::CheminRefuse { .. }
+            | sauvegardes::Erreur::ConteneursInutilisables { .. } => CODE_REFUS,
             _ => CODE_ERREUR,
         };
         Arret {
@@ -245,12 +253,34 @@ pub(crate) fn importer_sauvegardes(
         "import.terminee",
         &[("dossier", &destination_texte), ("fichiers", &entier(rapport.fichiers))],
     ));
+    if let Some(resume) = resume_des_histoires(&destination) {
+        sorties.ligne(&resume);
+    }
     sorties.ligne(&texte_avec(
         "cli.famille_marquee",
         &[("famille", profil.paquet.famille.nom())],
     ));
     noter(sorties, &config.racine.join(DOSSIER_JOURNAUX), &action);
     Ok(CODE_SUCCES)
+}
+
+/// Sauvegardes d'histoire lisibles d'une copie et date de la plus récente ([`examen_sauvegardes::examiner`]) ; `None`
+/// si la copie ne se relit pas (l'import est déjà fait et vérifié : rien à refuser ici).
+fn resume_des_histoires(copie: &Path) -> Option<String> {
+    let examen = examen_sauvegardes::examiner(copie).ok()?;
+    if examen.histoires == 0 {
+        return Some(texte("import.histoires.aucune"));
+    }
+    let nombre = entier(examen.histoires);
+    Some(
+        match examen.plus_recente.and_then(examen_sauvegardes::date_et_heure_locales) {
+            Some((date, heure)) => texte_avec(
+                "import.histoires.recente",
+                &[("nombre", &nombre), ("date", &date), ("heure", &heure)],
+            ),
+            None => texte_avec("import.histoires.nombre", &[("nombre", &nombre)]),
+        },
+    )
 }
 
 /// `preparer-shaders [--profil X]` : sur ce dump, la préparation hors partie est impossible (archives RPF, sans
@@ -287,6 +317,39 @@ pub(crate) fn preparer_shaders(
     Ok(CODE_REFUS)
 }
 
+/// `verifier-sommes <liste>` ou `verifier-sommes <fichier> --sha256 <empreinte>` : vérifie un téléchargement par ses
+/// empreintes SHA-256 ([`sommes`], idée de la proposition vodka #1347), en lecture seule. Les réglages ne sont pas lus
+/// et rien n'est écrit, pas même dans `jlvi.log`.
+///
+/// Code 0 si chaque fichier présent est conforme ; 3 si un fichier diffère, si un fichier présent n'a pas pu être
+/// vérifié ou s'il n'y avait rien à vérifier ; 2 pour une empreinte collée mal formée ; 1 si la liste ou le fichier
+/// ne se lit pas.
+pub(crate) fn verifier_sommes(chemin: &Path, sha256: Option<&str>, sorties: &mut Sorties<'_>) -> Result<u8, Arret> {
+    let verification = match sha256 {
+        Some(attendue) => sommes::verifier_un_fichier(chemin, attendue),
+        None => sommes::verifier_liste(chemin),
+    }
+    .map_err(|erreur| match erreur {
+        ErreurSommes::EmpreinteMalFormee => Arret::ligne(erreur.message()),
+        autre => Arret::erreur(autre.message()),
+    })?;
+    sorties.ligne(&texte_avec(
+        "sommes.titre_resultat",
+        &[("fichier", &chemin.display().to_string())],
+    ));
+    let mut lignes = verification.lignes();
+    let verdict = lignes.pop().unwrap_or_default();
+    for ligne in &lignes {
+        sorties.detail(ligne);
+    }
+    sorties.ligne(&verdict);
+    Ok(if verification.verdict() == Verdict::Conforme {
+        CODE_SUCCES
+    } else {
+        CODE_REFUS
+    })
+}
+
 /// Entier avec espace insécable des milliers.
 pub(crate) fn entier(nombre: u64) -> String {
     bilan::entier_fr(i64::try_from(nombre).unwrap_or(i64::MAX))
@@ -317,6 +380,10 @@ mod tests {
             "import.copie",
             "import.verification",
             "import.terminee",
+            "import.conteneurs_inutilisables",
+            "import.histoires.aucune",
+            "import.histoires.nombre",
+            "import.histoires.recente",
             "cli.rattrapage.aucune",
             "cli.rattrapage.faites",
             "shaders.preparation.titre",
@@ -324,6 +391,7 @@ mod tests {
             "cli.preparer.rien_a_preparer",
             "cli.preparer.premiere_partie",
             "cli.preparer.impossible",
+            "sommes.titre_resultat",
         ] {
             assert!(existe(cle), "clé absente de fr.json : {cle}");
         }
@@ -336,5 +404,35 @@ mod tests {
     fn entiers_a_la_francaise() {
         assert_eq!(entier(12), "12");
         assert_eq!(entier(83_521), "83\u{a0}521");
+    }
+
+    /// Résumé des histoires d'une copie : aucune, puis une histoire complète avec sa date (vodka 0.7.0).
+    #[test]
+    fn resume_des_histoires_de_la_copie() {
+        let copie = std::env::temp_dir().join(format!("jlvi-cli-histoires-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&copie);
+        std::fs::create_dir_all(&copie).unwrap();
+        assert_eq!(resume_des_histoires(&copie), Some(texte("import.histoires.aucune")));
+        let version = copie
+            .join("7952987A")
+            .join("saves")
+            .join("0009000000000001")
+            .join("default")
+            .join(examen_sauvegardes::nom_de_dossier_du_conteneur("SARC0001"))
+            .join("v1");
+        std::fs::create_dir_all(&version).unwrap();
+        let mut manifeste = Vec::new();
+        for chaine in ["SARC0001", "", "blob0"] {
+            manifeste.extend_from_slice(&u32::try_from(chaine.len()).unwrap().to_le_bytes());
+            manifeste.extend_from_slice(chaine.as_bytes());
+        }
+        std::fs::write(version.join("manifest"), manifeste).unwrap();
+        std::fs::write(version.join("0"), b"histoire").unwrap();
+        let resume = resume_des_histoires(&copie).unwrap();
+        let _ = std::fs::remove_dir_all(&copie);
+        assert!(
+            resume.starts_with("Sauvegardes d'histoire lisibles\u{a0}: 1\u{a0}; la plus récente date du "),
+            "{resume}"
+        );
     }
 }

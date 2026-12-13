@@ -1,4 +1,5 @@
-//! `LARP_HEAP_DIRECT=1` (opt-in, default off; LarpCity #5707, after Nipeno's
+//! `LARP_HEAP_DIRECT` (opt-in, default off but on an AMD card: vodka-rdna
+//! 5b8061e; LarpCity #5707, after Nipeno's
 //! `RicerBoy/DropItLikeItsHot#289` design): the fed heap's card buffer in
 //! card memory the CPU maps (GPU_UPLOAD, `Shadow::fed_copy`), and an
 //! announcement written into it in place where that is as safe as the
@@ -59,17 +60,14 @@ use std::sync::atomic::{AtomicU64, Ordering::Acquire, Ordering::Relaxed, Orderin
 /// size from address 0.
 const SPAN: usize = 64 << 10;
 
-/// `LARP_HEAP_DIRECT=1` (opt-in, default off): whether the fed heap is requested
-/// in CPU-mapped card memory (`D3D12_HEAP_TYPE_GPU_UPLOAD`). Hosts without GPU
-/// upload heaps fall back to the copy queue regardless. Read once.
+/// `LARP_HEAP_DIRECT`: whether the fed heap is requested in CPU-mapped card
+/// memory (`D3D12_HEAP_TYPE_GPU_UPLOAD`). Hosts without GPU upload heaps fall
+/// back to the copy queue regardless. (JLVI 0.6, vodka-rdna `5b8061e`.) Unset,
+/// on an AMD card (vodka-rdna's default) and off on any other (JLVI 0.6.0's);
+/// `1`, `on`, `true` or `yes` ask for it and any other value does not, on every
+/// card (`crate::perf_flags::heap_direct`). Read once, the vendor known.
 pub(crate) fn wanted() -> bool {
-    static ON: OnceLock<bool> = OnceLock::new();
-    *ON.get_or_init(|| {
-        std::env::var("LARP_HEAP_DIRECT").is_ok_and(|v| {
-            let v = v.trim();
-            v == "1" || v.eq_ignore_ascii_case("on") || v.eq_ignore_ascii_case("true")
-        })
-    })
+    crate::perf_flags::heap_direct()
 }
 
 /// Whether the fed heap may be made in CPU-mapped card memory: requires

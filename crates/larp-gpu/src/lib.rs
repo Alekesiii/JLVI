@@ -53,12 +53,14 @@ pub mod nvprofile;
 mod pix;
 mod made;
 mod heaps;
-/// (JLVI 0.5.3, lot B) vodka 0.7.0's bounded gate of the upload heaps' growth (#677).
+/// vodka 0.7.0's bounded gate of the upload heaps' growth (#677; JLVI had
+/// ported it ahead in 0.5.3, lot B).
 mod refill;
 mod sparse;
 pub mod cardmem;
 mod hostmem;
 mod poolheap;
+mod placedrt;
 mod ownedslab;
 pub mod heapfeed;
 /// What ends the host's render passes, counted.
@@ -89,6 +91,8 @@ pub mod fsr;
 pub mod xess;
 pub mod xefg;
 mod fsrfg;
+// (JLVI 0.6, vodka-rdna 1007597, from larp-nomesh-patch) `LARP_FG_CADENCE`.
+mod fgcadence;
 pub mod capture;
 pub mod console;
 pub mod copyback;
@@ -109,6 +113,8 @@ mod drivercache;
 pub mod dxgi;
 pub mod fence;
 pub mod frame;
+// (JLVI 0.6, vodka-rdna 2ca7a69) `LARP_FRAMETIMES`.
+mod frametimes;
 pub mod hdr;
 mod finals;
 pub mod cardzones;
@@ -125,16 +131,20 @@ pub mod overlay;
 mod perf_flags;
 /// (JLVI 0.5.3, lot B) The CPU ports' switches, off unless asked, in two groups.
 mod perf_ports;
+/// (JLVI, port-minixs-amd-1213) Windows' memory and page file in the log (`LARP_MEMORY_CHECK`).
+mod memcheck;
 mod ui_half;
 pub mod pipeline;
 mod primitive;
 pub mod query;
 pub mod queue;
 mod queues;
+pub mod antilag;
 pub mod reflex;
 pub mod streamline;
 pub mod regions;
 mod residency;
+mod residency_tiers;
 pub mod resource;
 pub mod root;
 pub mod rootsize;
@@ -176,9 +186,9 @@ pub mod wcdemand;
 mod writers;
 
 pub use host::{
-    alt_enter, ask_display_mode, display_mode_status, on_background_thread, on_every_report,
-    on_failure, on_frame_thread, set_frame_threads,
-    on_report, on_window_input, window_input,
+    alt_enter, ask_display_mode, closes_game_window, display_mode_status, on_background_thread,
+    on_every_report, on_failure, on_frame_thread, on_report, on_window_gone, on_window_input,
+    set_frame_threads, window_input,
 };
 pub use hostmem::title_wc_heap;
 pub use titleviews::title_memory_view;

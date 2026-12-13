@@ -373,6 +373,11 @@ fn importer_sauvegardes_puis_refuser_d_ecraser() {
     let resultat = texte(&sortie.stdout);
     assert!(resultat.contains("Copie vérifiée dans "), "{tout_import}");
     assert!(resultat.contains("(fichiers\u{a0}: 2)"), "{tout_import}");
+    // La source de test n'a pas de conteneur de sauvegarde : l'import le dit, sans refuser (vodka 0.7.0).
+    assert!(
+        resultat.contains("Aucune sauvegarde d'histoire lisible dans la copie"),
+        "{tout_import}"
+    );
     let copie = installation.copie();
     assert_eq!(
         fs::read(copie.join("7952987A").join("sauvegarde.bin")).unwrap(),
@@ -390,6 +395,60 @@ fn importer_sauvegardes_puis_refuser_d_ecraser() {
     // Une copie déjà présente n'est jamais écrasée.
     let sortie = jlvi(&installation.arguments(&["importer-sauvegardes", "--profil", PROFIL]));
     assert_eq!(sortie.status.code(), Some(3), "{}", tout(&sortie));
+}
+
+/// `verifier-sommes` (idée de la proposition vodka #1347) : une liste au format de `sha256sum`, puis un seul fichier et
+/// son empreinte collée. Les fichiers sont seulement lus ; les réglages ne sont pas lus.
+#[test]
+fn verifier_sommes_d_un_telechargement() {
+    let installation = Installation::nouvelle("sommes");
+    let dossier = installation.dossier.join("telechargements");
+    fs::create_dir_all(&dossier).unwrap();
+    let paquet = dossier.join("paquet.zip");
+    fs::write(&paquet, b"abc").unwrap();
+    let abc = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+    let liste = dossier.join("SHA256SUMS.txt");
+    fs::write(&liste, format!("{abc}  paquet.zip\r\n{abc}  absent.zip\r\n")).unwrap();
+    let liste = liste.display().to_string();
+
+    let sortie = jlvi(&chaines(&["verifier-sommes", &liste]));
+    let tout_conforme = tout(&sortie);
+    assert_eq!(sortie.status.code(), Some(0), "{tout_conforme}");
+    let resultat = texte(&sortie.stdout);
+    assert!(resultat.contains("Conforme\u{a0}: paquet.zip"), "{tout_conforme}");
+    assert!(resultat.contains("non vérifié\u{a0}: absent.zip"), "{tout_conforme}");
+    assert!(resultat.contains("Téléchargement conforme"), "{tout_conforme}");
+
+    // Un fichier différent : code 3.
+    fs::write(&paquet, b"abd").unwrap();
+    let sortie = jlvi(&chaines(&["verifier-sommes", &liste]));
+    assert_eq!(sortie.status.code(), Some(3), "{}", tout(&sortie));
+    assert!(
+        texte(&sortie.stdout).contains("Différent\u{a0}: paquet.zip"),
+        "{}",
+        tout(&sortie)
+    );
+
+    // Un seul fichier et son empreinte collée ; une empreinte mal formée est une erreur de ligne de commande (code 2).
+    fs::write(&paquet, b"abc").unwrap();
+    let fichier = paquet.display().to_string();
+    let sortie = jlvi(&chaines(&[
+        "verifier-sommes",
+        &fichier,
+        "--sha256",
+        &abc.to_uppercase(),
+    ]));
+    assert_eq!(sortie.status.code(), Some(0), "{}", tout(&sortie));
+    assert!(
+        texte(&sortie.stdout).contains("Empreintes identiques"),
+        "{}",
+        tout(&sortie)
+    );
+    let sortie = jlvi(&chaines(&["verifier-sommes", &fichier, "--sha256", "0123"]));
+    assert_eq!(sortie.status.code(), Some(2), "{}", tout(&sortie));
+    assert!(texte(&sortie.stderr).contains("64 caractères"), "{}", tout(&sortie));
+    // Rien n'a été écrit sous la racine de JLVI.
+    assert!(!installation.racine.join("journaux").join("jlvi.log").exists());
 }
 
 #[test]

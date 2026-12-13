@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-verifier-telechargement"
+description = "Enables the verifier_telechargement command without any pre-configured scope."
+commands.allow = ["verifier_telechargement"]
+
+[[permission]]
+identifier = "deny-verifier-telechargement"
+description = "Denies the verifier_telechargement command without any pre-configured scope."
+commands.deny = ["verifier_telechargement"]

@@ -8,6 +8,7 @@
 use std::collections::{HashMap, HashSet};
 use std::hash::{BuildHasherDefault, Hasher};
 
+pub mod loops;
 pub mod opt;
 mod pairs;
 pub(crate) mod loop_budget; // @loop-budget
@@ -121,6 +122,8 @@ struct Global {
     init: Option<u32>,
     /// With `init`: the invocation's loop budget, a mutable private scalar (`loop_budget`).
     loop_budget: bool, // @loop-budget
+    /// Internal and written: a per-invocation variable (`init` is undef).
+    private: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -711,8 +714,22 @@ impl Module {
             space,
             init: None,
             loop_budget: false, // @loop-budget
+            private: false,
         });
         V::Global(self.globals.len() as u32 - 1)
+    }
+
+    /// A per-invocation variable (an internal, written global, `static` in
+    /// HLSL terms), first undefined.
+    pub fn private_global(&mut self, name: &str, ty: Ty) -> V {
+        let undef = self.undef(ty);
+        let V::Const(u) = undef else { unreachable!() };
+        let g = self.global(name, ty, 0);
+        if let V::Global(n) = g {
+            self.globals[n as usize].init = Some(u);
+            self.globals[n as usize].private = true;
+        }
+        g
     }
 
     /// An internal constant global initialised with the constant `init`.
@@ -1171,7 +1188,7 @@ impl Module {
             // + 1, linkage (external 0, internal 3), log2 alignment + 1,
             // section]
             let (constant, init, linkage) = match g.init {
-                Some(i) => (1, first_const + u64::from(i) + 1, 3),
+                Some(i) => (u64::from(!g.private), first_const + u64::from(i) + 1, 3),
                 None => (0, 0, 0),
             };
             // (the loop budget: an internal global the code writes, HLSL's `static`)
@@ -1410,7 +1427,11 @@ impl Module {
                             && matches!(self.types[inst.ty.0 as usize], TypeDef::Float)
                             && matches!(op, Bin::Add | Bin::Sub | Bin::Mul | Bin::SDiv)
                         {
+                            // (vodka-rdna 72a4ee1) An AMD host's NaN/Inf-safe form: `0x19`, without // @amd
+                            // `nnan`/`ninf`, so `amdxc64.dll` keeps its NaN/Inf guards. // @amd
+                            if super::amd::amd_strict_fp() { w.record(2, &[rel(*a), rel(*b), *op as u64, super::amd::fast_math_flags(true)]); } else { // @amd
                             w.record(2, &[rel(*a), rel(*b), *op as u64, 0x1f]);
+                            } // @amd
                         } else {
                             w.record(2, &[rel(*a), rel(*b), *op as u64]);
                         }

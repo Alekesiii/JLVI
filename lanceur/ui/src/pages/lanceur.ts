@@ -8,6 +8,47 @@ export const COMMANDE_TEXTES = "textes_jouer_profils";
 
 export type StatutVerdict = "permis" | "avertissement" | "refus";
 
+/** Un point du protocole du PortWatch Lab (jlvi_core::protocole_lab::Point). */
+export interface PointLab {
+  id: string;
+  conforme: boolean;
+  texte: string;
+}
+
+/** Vérification du protocole du Lab pour un profil (jlvi_core::protocole_lab::Verification). */
+export interface VerificationLab {
+  conforme: boolean;
+  mode_rt: "active" | "coupe";
+  upscaler: "dlss" | "fsr" | "xess" | null;
+  titre: string;
+  points: PointLab[];
+  notes: string[];
+}
+
+/** Un point de la vérification avant de tester (jlvi_core::preparation_lab::Point). */
+export interface PointPreparation {
+  id: string;
+  etat: "pret" | "a_faire" | "inconnu";
+  texte: string;
+  solution: string | null;
+}
+
+/** Réponse de preparation_lab. */
+export interface PreparationLab {
+  profil: string | null;
+  points: PointPreparation[];
+}
+
+/** Applique le préréglage du protocole du Lab au profil ; rend le message à afficher. */
+export function appliquerProtocoleLab(profil: string, rt: "on" | "off", upscaler: string): Promise<string> {
+  return appeler<string>("appliquer_protocole_lab", { profil, rt, upscaler });
+}
+
+/** Vérification avant de tester pour le Lab, en lecture seule. */
+export function preparationLab(profil: string): Promise<PreparationLab> {
+  return appeler<PreparationLab>("preparation_lab", { profil });
+}
+
 export interface LigneVue {
   texte: string;
   erreur: boolean;
@@ -37,6 +78,8 @@ export interface LancementVue {
   variables: VariableVue[];
   effacees: string[];
   code_tiers: string[];
+  /** Avertissements des variables à risque allumées (LARP_WEATHER_FIX=1 : perte de la carte graphique), déjà traduits. */
+  risques: string[];
   journal_prevu: string | null;
 }
 
@@ -60,6 +103,14 @@ export interface FinVue {
   code: string;
   normale: boolean;
   diagnostic: string[];
+  /** Raccourci de réparation (repris de vodka 0.7.0) : la page où agir, et le libellé de son bouton ; null sinon. */
+  raccourci: RaccourciVue | null;
+}
+
+/** Page de la fenêtre où réparer la cause d'une fin de partie (Dépendances, Paramètres, Diagnostic). */
+export interface RaccourciVue {
+  page: string;
+  libelle: string;
 }
 
 /** Avancement de la préparation des shaders pendant la partie (ligne dite par la console au même moment). */
@@ -153,10 +204,16 @@ export interface ProfilVue {
   variables: [string, string][];
   arguments: string[];
   code_tiers: boolean;
+  /** Avertissements des variables à risque que le profil allume (LARP_WEATHER_FIX=1), déjà traduits ; vide d'ordinaire. */
+  risques: string[];
   notes: string[];
   instantanes: string[];
   /** Aperçu de la taille de rendu (jlvi_core::rendu), ou le libellé TAAU. */
   apercu_rendu: string;
+  /** Protocole du PortWatch Lab, d'après les réglages effectifs du profil (jlvi_core::protocole_lab). */
+  protocole_lab: VerificationLab;
+  /** Les mêmes points en lignes : titre, points à corriger, points conformes, remarques. */
+  protocole_lab_lignes: string[];
 }
 
 export interface ProfilRefuse {

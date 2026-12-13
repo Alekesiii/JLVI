@@ -108,6 +108,42 @@ pub(crate) fn prime(device: &ID3D12Device) {
 /// name: a later run never reads the blob. Call before the root signature is
 /// made.
 pub(crate) fn places(device: &ID3D12Device, samplers: &[StaticSampler]) -> Vec<u8> {
+    let mut name = ordered_places(device, samplers);
+    // (JLVI 0.6, vodka-rdna abd7f39) `LARP_ANISOTROPY`'s tag: nothing unless it raises one.
+    name.extend(raised_tag(samplers, crate::sampler::anisotropy_floor()));
+    name
+}
+
+/// The anisotropic filters (`D3D12_FILTER_ANISOTROPIC` 0x55 and its
+/// comparison, minimum and maximum forms).
+fn anisotropic(filter: u32) -> bool {
+    filter & 0x7f == 0x55
+}
+
+/// (JLVI 0.6, vodka-rdna `abd7f39`, from SousaTrashBin/larp a46b0a1.) The
+/// level a static sampler filters at on the host: the title's, raised by
+/// `LARP_ANISOTROPY` (`crate::sampler::anisotropy_floor`) for an anisotropic
+/// one; the title's where it is unset on a non-AMD card.
+pub(crate) fn host_anisotropy(filter: u32, level: u32) -> u32 {
+    crate::sampler::raised(level, anisotropic(filter), crate::sampler::anisotropy_floor())
+}
+
+/// What a blob's name takes when `LARP_ANISOTROPY` changes one of its
+/// pipeline's samplers: such a pipeline has another root signature, so its
+/// blob is another file, and the blobs saved without it stay good for a
+/// start without it. Empty when nothing changes.
+fn raised_tag(samplers: &[StaticSampler], floor: Option<u32>) -> Vec<u8> {
+    let changed = samplers
+        .iter()
+        .any(|s| crate::sampler::raised(s.max_anisotropy, anisotropic(s.filter), floor) != s.max_anisotropy);
+    match floor {
+        Some(n) if changed => [b"anisotropy at least".as_slice(), &n.to_le_bytes()].concat(),
+        _ => Vec::new(),
+    }
+}
+
+/// [`places`] without `LARP_ANISOTROPY`'s tag (JLVI 0.6.0's names).
+fn ordered_places(device: &ID3D12Device, samplers: &[StaticSampler]) -> Vec<u8> {
     let Some(made) = MADE.get().filter(|_| !samplers.is_empty()) else {
         return Vec::new();
     };
@@ -229,7 +265,7 @@ fn root_with(device: &ID3D12Device, w: &Words) -> windows::core::Result<ID3D12Ro
         AddressV: D3D12_TEXTURE_ADDRESS_MODE(w[2] as i32),
         AddressW: D3D12_TEXTURE_ADDRESS_MODE(w[3] as i32),
         MipLODBias: f32::from_bits(w[4]),
-        MaxAnisotropy: w[5],
+        MaxAnisotropy: host_anisotropy(w[0], w[5]),
         ComparisonFunc: D3D12_COMPARISON_FUNC(w[6] as i32),
         BorderColor: D3D12_STATIC_BORDER_COLOR(w[7] as i32),
         MinLOD: f32::from_bits(w[8]),
@@ -247,6 +283,39 @@ fn root_with(device: &ID3D12Device, w: &Words) -> windows::core::Result<ID3D12Ro
         let blob = blob.ok_or_else(windows::core::Error::empty)?;
         let bytes = std::slice::from_raw_parts(blob.GetBufferPointer().cast::<u8>(), blob.GetBufferSize());
         device.CreateRootSignature(0, bytes)
+    }
+}
+
+#[cfg(test)]
+mod anisotropy_tests {
+    use super::*;
+
+    fn sampler(w: &Words) -> StaticSampler {
+        StaticSampler {
+            filter: w[0],
+            address: [w[1], w[2], w[3]],
+            mip_lod_bias: f32::from_bits(w[4]),
+            max_anisotropy: w[5],
+            comparison: w[6],
+            border: w[7],
+            min_lod: f32::from_bits(w[8]),
+            max_lod: f32::from_bits(w[9]),
+        }
+    }
+
+    // (JLVI 0.6, vodka-rdna abd7f39.) Unset on a non-AMD card (no floor), no
+    // blob name changes; a floor names apart only the blobs whose samplers it
+    // raises.
+    #[test]
+    fn a_raised_sampler_names_another_blob_and_an_unchanged_one_does_not() {
+        let all: Vec<StaticSampler> = TITLE.iter().map(sampler).collect();
+        assert!(raised_tag(&all, None).is_empty(), "no floor: JLVI 0.6.0's names");
+        let least = TITLE.iter().filter(|w| anisotropic(w[0])).map(|w| w[5]).min().expect("an anisotropic sampler");
+        assert!(raised_tag(&all, Some(least)).is_empty(), "a floor that raises nothing");
+        let linear: Vec<StaticSampler> = TITLE.iter().filter(|w| !anisotropic(w[0])).map(sampler).collect();
+        assert!(raised_tag(&linear, Some(16)).is_empty());
+        let tag = raised_tag(&all, Some(16));
+        assert!(!tag.is_empty() && tag != raised_tag(&all, Some(8)));
     }
 }
 

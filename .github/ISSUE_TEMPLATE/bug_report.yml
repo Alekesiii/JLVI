@@ -5,7 +5,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Thanks for reporting! Reports with **logs and specs** get fixed far faster; without them we usually can't do anything.
+        Please include logs and specs from the same run. Check for updates before reporting.
 
         **Before you post:** check that you run the latest JLVI release (JLVI never updates itself: compare your version with the releases page) and that `jlvi.exe` runs as a normal user, not as administrator.
 
@@ -50,7 +50,7 @@ body:
   - type: input
     id: windows
     attributes:
-      label: Windows version
+      label: Operating system and version
       placeholder: Windows 11 24H2
     validations:
       required: true

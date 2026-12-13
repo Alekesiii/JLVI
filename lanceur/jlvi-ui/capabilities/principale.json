@@ -31,6 +31,9 @@
     "allow-examiner-import-profil",
     "allow-importer-profil",
     "allow-enregistrer-paquet",
+    "allow-sources-de-sauvegardes",
+    "allow-choisir-source-de-sauvegardes",
+    "allow-importer-sauvegardes",
     "allow-a-propos",
     "allow-textes-complements",
     "allow-textes-machine",
@@ -63,6 +66,12 @@
     "allow-textes-dependances",
     "allow-dependances-profil",
     "allow-page-des-versions",
-    "allow-ouvrir-page-des-versions"
+    "allow-ouvrir-page-des-versions",
+    "allow-verifier-telechargement",
+    "allow-appliquer-protocole-lab",
+    "allow-rapport-lab",
+    "allow-preparation-lab",
+    "allow-lien-discord",
+    "allow-ouvrir-discord"
   ]
 }

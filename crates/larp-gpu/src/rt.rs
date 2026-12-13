@@ -248,6 +248,48 @@ fn ready() -> Option<&'static Ready> {
         .as_ref()
 }
 
+/// (JLVI 0.6, vodka-rdna `aa1e59c` by VGLALALA, from port-gellhorn gellhorn-050 387dc775,
+/// GPL-3.0-or-later.) Whether the dispatches that trace are held back now (dropped, as before
+/// [`Ready`]): for `LARP_RT_HOLD_FRAMES` frames (60 on an AMD host, else 0:
+/// `crate::perf_flags::rt_hold_frames`) from the first one that traces, and again from the first
+/// after [`HOLD_GAP`] frames with none (a loading screen). On an RX 7600 the device hung
+/// (DXGI_ERROR_DEVICE_HUNG) at the first frames that traced on entering the world, with empty or
+/// unbuilt structures alike: dropping dispatches over unbuilt structures does not cover it.
+/// With 0 (every other card's default) nothing is held: JLVI 0.6.0's path.
+fn held() -> bool {
+    let frames = crate::perf_flags::rt_hold_frames();
+    if frames == 0 {
+        return false;
+    }
+    static START: AtomicU64 = AtomicU64::new(0);
+    static LAST: AtomicU64 = AtomicU64::new(u64::MAX);
+    let now = crate::frame::current();
+    let last = LAST.swap(now, Ordering::Relaxed);
+    if hold_starts(last, now) {
+        START.store(now, Ordering::Relaxed);
+    }
+    now < START.load(Ordering::Relaxed).saturating_add(frames)
+}
+
+/// Frames without a dispatch that traces after which [`held`] holds the next ones back again.
+const HOLD_GAP: u64 = 30;
+
+/// Whether a tracing dispatch in frame `now`, the last one in `last` (`u64::MAX`: none yet),
+/// starts a hold ([`held`]).
+fn hold_starts(last: u64, now: u64) -> bool {
+    last == u64::MAX || now > last.saturating_add(HOLD_GAP)
+}
+
+/// (JLVI 0.6, vodka-rdna `6b35050`, from iceboerg00/larp-amd 5414ec2 `updates_drop_compaction`.)
+/// Whether an in-place update gives up ALLOW_COMPACTION: on every card but AMD's, as JLVI 0.6.0
+/// (NVIDIA: Xid 109 / CardWait hangs otherwise). On AMD an update keeps the flags of the build
+/// it updates, as D3D12 asks: on an RX 7800 XT, updates that gave the flag up had every
+/// compacting copy of an updated structure made a full-size clone, refused as larger than the
+/// title's range, and rays missed those structures.
+fn updates_drop_compaction(amd: bool) -> bool {
+    !amd
+}
+
 /// [`Ready`] if it is made, without making it.
 fn made() -> Option<&'static Ready> {
     READY.get().and_then(Option::as_ref)
@@ -1395,7 +1437,8 @@ pub(crate) fn released(at: usize, len: usize) {
 }
 
 /// The host GPU address of the top level a structure view names, for a translated query
-/// (`draw.rs`): the host structure mapped at `title`, else our empty one; kept alive with
+/// (`draw.rs`): the mapped host structure, or our empty one unless an
+/// unbuilt dispatch is skipped ([`drop_unbuilt`]). The structure is kept alive with
 /// what it holds until `list` is reset. `None` before [`Ready`] is made: the dispatch is
 /// dropped. Counted for the program `hash` (as logs name it), whose structure view `view`
 /// (its slot: `sites::view_slot` for a program of the table, the `k` a replacement's
@@ -1412,6 +1455,11 @@ pub(crate) fn structure(list: &HostList, title: Option<u64>, hash: &str, view: u
     #[cfg(not(feature = "diagnostics"))]
     let _ = view;
     let ready = made();
+    // (JLVI 0.6, vodka-rdna aa1e59c) The first tracing frames held back on AMD ([`held`]).
+    if ready.is_some() && held() {
+        count(hash, P_DROPPED);
+        return None;
+    }
     let Some(ready) = ready else {
         count(hash, P_DROPPED);
         static ONCE: std::sync::Once = std::sync::Once::new();
@@ -1461,6 +1509,22 @@ pub(crate) fn structure(list: &HostList, title: Option<u64>, hash: &str, view: u
         }
         return Some((s.gpu, array));
     }
+    // A top level in the title's structure memory whose first build has not been recorded
+    // yet: the dispatch is dropped until it has been, not bound to the empty one (SousaTrashBin
+    // 747eec1). With a warm driver cache the title's first builds are recorded before the first
+    // dispatches that trace them. With a cold cache (the driver making pipelines as they are
+    // first used) the builds are recorded seconds later, and a program that traces the empty
+    // top level there never ends: 3592426e3e9142d8 (Primary_GatherVBuffer_WithFar), the first
+    // world frames after a driver cache rebuild, device removed 0x887A0006. A view of an
+    // address outside that memory still gets the empty one. `LARP_DROP_UNBUILT_RT=0` binds the
+    // empty one as before.
+    if drop_unbuilt()
+        && let Some(t) = title.filter(|&t| t != 0 && in_structure_memory(t))
+    {
+        count(hash, P_DROPPED);
+        dropped_unbuilt(hash, t, "a top level in the title's structure memory not built yet");
+        return None;
+    }
     list.keep(&ready.empty);
     count(hash, P_BOUND_EMPTY);
     if crate::rtdiag::on() {
@@ -1480,10 +1544,17 @@ pub(crate) fn structure(list: &HostList, title: Option<u64>, hash: &str, view: u
     Some((ready.empty_gpu, pool))
 }
 
-/// Whether `at` lies in a block of the title's structure memory (JLVI diag-dred).
-fn diag_in_blocks(at: u64) -> bool {
+/// Whether `at` lies in a block of the title's structure memory ([`Block`], named by its card
+/// address): a top level the title allocated, built or not.
+fn in_structure_memory(at: u64) -> bool {
     let b = blocks();
     b.by_gpu.range(..=at).next_back().is_some_and(|(&gpu, block)| at - gpu < block.width)
+}
+
+/// Whether `at` lies in a block of the title's structure memory (JLVI diag-dred; the same
+/// test as vodka 0.7.0's [`in_structure_memory`], kept under the diagnostics' name).
+fn diag_in_blocks(at: u64) -> bool {
+    in_structure_memory(at)
 }
 
 /// The title structures of `jobs`, for a record (JLVI diag-dred).
@@ -1536,6 +1607,49 @@ fn diag_builds(
     });
     crate::rtdiag::wrote(crumb, descs.iter().map(|(_, k, _)| jobs[*k].dest));
     crumb
+}
+
+/// Radeon can hang while tracing a top level that is still waiting
+/// for its first build (vodka-rdna 48c2cb4, SousaTrashBin 747eec1).
+/// Other adapters retain the existing empty-TLAS fallback by default.
+fn drop_unbuilt() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| drop_unbuilt_for(
+        larp_shader::emit::host_is_amd(),
+        std::env::var("LARP_DROP_UNBUILT_RT").ok().as_deref(),
+    ))
+}
+
+fn drop_unbuilt_for(amd: bool, asked: Option<&str>) -> bool {
+    match asked.map(str::trim).map(str::to_ascii_lowercase).as_deref() {
+        Some("1" | "on" | "true") => true,
+        Some("0" | "off" | "false") => false,
+        _ => amd,
+    }
+}
+
+#[test]
+fn unbuilt_rt_guard_defaults_to_radeon_only() {
+    assert!(drop_unbuilt_for(true, None));
+    assert!(!drop_unbuilt_for(false, None));
+    assert!(!drop_unbuilt_for(true, Some(" OFF ")));
+    assert!(drop_unbuilt_for(false, Some("1")));
+    assert!(!drop_unbuilt_for(false, Some("invalid")));
+}
+
+/// A dispatch of the program `hash` dropped by [`drop_unbuilt`]'s rule: said once per program.
+fn dropped_unbuilt(hash: &str, title: u64, why: &str) {
+    static SAID: Mutex<Vec<String>> = Mutex::new(Vec::new());
+    let mut said = SAID.lock().unwrap_or_else(|e| e.into_inner());
+    if !said.iter().any(|h| h == hash) {
+        said.push(hash.to_owned());
+        tracing::warn!(
+            hash,
+            title = format_args!("{title:#x}"),
+            why,
+            "host ray tracing: a dispatch over structures nothing has built is dropped (LARP_DROP_UNBUILT_RT=0 runs it)"
+        );
+    }
 }
 
 // ---- the prebuilt structures' buffers ----
@@ -1912,8 +2026,12 @@ fn range_at(dest: u64) -> Option<(ID3D12Resource, u64, Option<(Arc<Sparse>, u64)
     Some((block.resource.clone(), range, block.sparse.clone().map(|s| (s, dest - base))))
 }
 
+/// Where a structure is built or copied ([`placed`]). In its block: the block, its span there
+/// (a reserved block) and the range the title gave the destination, which the build is checked
+/// against again where it is recorded ([`build_room`], with no lock of the title's taken there;
+/// larpcity/larp#6369 by DixonEurAnoos, via MiniXS v2.2.0-rc.5, GPL-3.0-or-later).
 enum Placement {
-    Block(ID3D12Resource, Option<Arc<Span>>),
+    Block(ID3D12Resource, Option<Arc<Span>>, u64),
     Slab,
 }
 
@@ -1961,9 +2079,9 @@ fn placed(dest: u64, need: u64, top: bool, what: &'static str) -> Option<Placeme
             }
             refuse(Some(C_LARGER))
         }
-        Some((block, _, None)) => Some(Placement::Block(block, None)),
-        Some((block, _, Some((sparse, at)))) => match sparse.span(at, need) {
-            Some(span) => Some(Placement::Block(block, Some(Arc::new(span)))),
+        Some((block, range, None)) => Some(Placement::Block(block, None, range)),
+        Some((block, range, Some((sparse, at)))) => match sparse.span(at, need) {
+            Some(span) => Some(Placement::Block(block, Some(Arc::new(span)), range)),
             None => refuse(None),
         },
     }
@@ -2256,7 +2374,7 @@ impl Drop for Remake {
 /// (an in-place rebuild changes what a top level holds). False before [`Ready`] is made: the
 /// dispatch is dropped (counted for `hash`).
 pub(crate) fn heap_structures(list: &HostList, hash: &str) -> bool {
-    if made().is_none() {
+    if made().is_none() || held() {
         count(hash, P_DROPPED);
         return false;
     }
@@ -2381,8 +2499,18 @@ pub(crate) fn walks_bound(hash: &str) {
 /// nor replaced, whose walks read title memory where nothing
 /// builds a structure. The first of each program is said once; diagnostics builds count the
 /// dispatches by program for the report.
-pub(crate) fn walks_unbuilt(hash: &str) {
-    {
+///
+/// False: the dispatch is dropped ([`drop_unbuilt`]). Its walks read node memory that no
+/// build ever writes in the console's layout (the host builds its own structures, and under
+/// `LARP_RT=off` nothing builds at all), and on AMD such a walk can run without end: the
+/// device removed 0x887A0006 in 6d7fe7745ab9c6d8 (RaytraceVBuffer_..._WithFar) right after
+/// this program was said (2026-12-12). Its effect is lost either way: what it would have
+/// traced is not there.
+pub(crate) fn walks_unbuilt(hash: &str) -> bool {
+    let run = !drop_unbuilt();
+    if !run {
+        dropped_unbuilt(hash, 0, "its walks of the console's structures, which nothing builds");
+    } else {
         static SAID: Mutex<Vec<String>> = Mutex::new(Vec::new());
         let mut said = SAID.lock().unwrap_or_else(|e| e.into_inner());
         if !said.iter().any(|h| h == hash) {
@@ -2401,6 +2529,7 @@ pub(crate) fn walks_unbuilt(hash: &str) {
             None => u.push((hash.to_owned(), 1)),
         }
     }
+    run
 }
 
 /// [`walks_unbuilt`]'s dispatches since the last report: program, count.
@@ -2457,6 +2586,9 @@ struct Job {
     /// A build's in a reserved block: the span of its destination's bytes, and the bytes it was
     /// taken for ([`placed`]).
     span: Option<(Arc<Span>, u64)>,
+    /// A build's in a block: the range the title gave its destination, read at the call with the
+    /// span ([`placed`]). 0 for a rehydrate's or a slab's (no block).
+    range: u64,
     /// A build's: its range of the title's scratch buffer, the host address and the bytes
     /// ([`title_scratch`]). `None` for a rehydrate's: the title gives a rehydrate no scratch,
     /// and the layer's own is used.
@@ -2516,9 +2648,10 @@ pub(crate) fn built(list: usize, count: u32, descs: *const u8) {
             };
             let Some(placement) = placed(dest, need, job.top, what) else { continue };
             let Some(scratch) = title_scratch(dest, scratches[i as usize], &ordered_scratches) else { continue };
-            if let Placement::Block(block, span) = placement {
+            if let Placement::Block(block, span, range) = placement {
                 job.block = Some(block);
                 job.span = span.map(|s| (s, need));
+                job.range = range;
             }
             job.scratch = Some(scratch);
             jobs.push(job);
@@ -2743,7 +2876,7 @@ pub(crate) fn copied(list: usize, dest: u64, source: u64, mode: u32) {
         return;
     };
     let (resource, gpu, span, lease) = match placement {
-        Placement::Block(block, span) => (block, dest, span, None),
+        Placement::Block(block, span, _) => (block, dest, span, None),
         Placement::Slab => {
             let Some(lease) = Lease::take(size).map(Arc::new) else {
                 map().as_mut().and_then(|m| gone(m, dest));
@@ -2943,6 +3076,7 @@ fn job(dest: u64, inputs: u64) -> Option<Job> {
         info: D3D12_RAYTRACING_ACCELERATION_STRUCTURE_PREBUILD_INFO::default(),
         block: None,
         span: None,
+        range: 0,
         scratch: None,
         posts: Vec::new(),
         #[cfg(feature = "diagnostics")]
@@ -3211,9 +3345,41 @@ fn compactable_after_build(flags: u32, updating: bool, prev_compactable: bool) -
     flags & ALLOW_COMPACTION != 0 || (updating && prev_compactable)
 }
 
+// Tequila v0.2.0 (vaststudios, VODKA #669). Only a full build can emit a compacted size.
+// Remember allocation failure as well, so one batch attempts it at most once.
+fn compaction_buffer<T>(
+    post: &std::cell::OnceCell<Option<T>>,
+    flags: u32,
+    allocate: impl FnOnce() -> Option<T>,
+) -> Option<&T> {
+    if flags & ALLOW_COMPACTION == 0 {
+        return None;
+    }
+    post.get_or_init(allocate).as_ref()
+}
+
 #[cfg(test)]
 mod compaction_tests {
-    use super::{ALLOW_COMPACTION, compactable_after_build};
+    use super::{ALLOW_COMPACTION, compactable_after_build, compaction_buffer};
+
+    #[test]
+    fn refits_skip_compaction_storage_and_full_builds_share_it() {
+        let post = std::cell::OnceCell::new();
+        let flags = ALLOW_COMPACTION | 0x20;
+        assert_eq!(compaction_buffer(&post, flags & !ALLOW_COMPACTION, || panic!()), None);
+        assert!(post.get().is_none());
+        // Incompatible refit promoted to a full build.
+        assert_eq!(compaction_buffer(&post, flags & !0x20, || Some(42)), Some(&42));
+        assert_eq!(compaction_buffer(&post, 0, || panic!()), None);
+        assert_eq!(compaction_buffer(&post, ALLOW_COMPACTION, || panic!()), Some(&42));
+    }
+
+    #[test]
+    fn compaction_allocation_failure_is_not_retried_per_job() {
+        let post = std::cell::OnceCell::<Option<u32>>::new();
+        assert_eq!(compaction_buffer(&post, ALLOW_COMPACTION, || None), None);
+        assert_eq!(compaction_buffer(&post, ALLOW_COMPACTION, || panic!()), None);
+    }
 
     #[test]
     fn in_place_update_preserves_prior_compactability() {
@@ -3649,8 +3815,10 @@ fn record_jobs(ready: &Ready, l: &HostList, mut jobs: Vec<Job>, rehydrate: bool)
         // The decoders can read title shader writes, just like the builds.
         // SAFETY: an open list and a live buffer.
         let base = unsafe {
-            // Scoped to the decoded-inputs buffer the passes below write.
-            l.list.ResourceBarrier(&[resource_uav_barrier(&out)]);
+            // Scoped to the decoded-inputs buffer the passes below write; global with
+            // `LARP_RT_GLOBAL_BARRIERS` (vodka-rdna 9cd83d0): the decoders read title vertex
+            // and index buffers whose prior compute writes are not known by resource.
+            l.list.ResourceBarrier(&scoped_or_global(global_barriers(), || vec![resource_uav_barrier(&out)]));
             out.GetGPUVirtualAddress()
         };
         let mut at = 0u64;
@@ -3786,9 +3954,11 @@ fn record_jobs(ready: &Ready, l: &HostList, mut jobs: Vec<Job>, rehydrate: bool)
                 InstanceWait::None => {}
                 // Scoped to this dispatch's writes: the pool instance array, the
                 // instances buffer, and (bound on the first dispatch) the counts.
-                InstanceWait::PriorWork => {
-                    l.list.ResourceBarrier(&scoped_uav_barriers([&ready.copies._pool, &out, &ready.counts]))
-                }
+                // Global with `LARP_RT_GLOBAL_BARRIERS` (vodka-rdna 9cd83d0): the pass reads the
+                // title's instance descriptors, which prior compute may have written.
+                InstanceWait::PriorWork => l.list.ResourceBarrier(&scoped_or_global(global_barriers(), || {
+                    scoped_uav_barriers([&ready.copies._pool, &out, &ready.counts])
+                })),
                 InstanceWait::SameArray => l.list.ResourceBarrier(&[pool_uav_barrier(&ready.copies._pool)]),
             }
             l.list.Dispatch(job.count.div_ceil(64), 1, 1);
@@ -3821,12 +3991,10 @@ fn record_jobs(ready: &Ready, l: &HostList, mut jobs: Vec<Job>, rehydrate: bool)
     let mut scratch_len = 0u64;
     // The bottom levels' copies to write (job, range).
     let mut writes: Vec<(usize, Arc<Range>)> = Vec::new();
-    // A qword of the call's post-build buffer for each structure built with ALLOW_COMPACTION
-    // (one taken by a structure skipped below stays unused).
-    let post = {
-        let compactable = jobs.iter().filter(|j| j.flags & ALLOW_COMPACTION != 0).count() as u64;
-        (compactable > 0).then(|| post_build(compactable)).flatten()
-    };
+    // An incompatible refit can revert to a full build, so count the original
+    // flags for capacity but allocate only after resolving the effective flags.
+    let max_slots = jobs.iter().filter(|j| j.flags & ALLOW_COMPACTION != 0).count() as u64;
+    let post = std::cell::OnceCell::new();
     let mut slots = 0u32;
     // The top levels built (dest, buffer, address, span, holds): the heap slots that show them
     // ([`shown_built`]), once the builds are recorded.
@@ -3873,7 +4041,7 @@ fn record_jobs(ready: &Ready, l: &HostList, mut jobs: Vec<Job>, rehydrate: bool)
                 flags &= !0x20;
             }
             let updating = flags & 0x20 != 0;
-            if updating {
+            if updating && updates_drop_compaction(larp_shader::emit::host_is_amd()) {
                 // In-place AS updates must not re-flag ALLOW_COMPACTION or emit post-build
                 // compacted-size queries on NVIDIA, avoiding Xid 109 / CardWait hangs on
                 // updated/compacted BLASes.
@@ -3882,7 +4050,8 @@ fn record_jobs(ready: &Ready, l: &HostList, mut jobs: Vec<Job>, rehydrate: bool)
             let instance_descs = instances.map_or(0, |t| t.0);
             let inputs = host_inputs(job.top, flags, job.count, &job.geometries, instance_descs);
             let info = job.info;
-            let compactable = flags & ALLOW_COMPACTION != 0;
+            // Keep the driver allocation outside the structure map's write lock.
+            let post_for_job = compaction_buffer(&post, flags, || post_build(max_slots));
             // (buffer, address, the structure's range of a slab) it is built into. One the
             // title allocated: at its destination, in its block ([`placed`]), the console's
             // structure the same bytes; an update is in place there. A rehydrate's (a prebuilt
@@ -3912,15 +4081,32 @@ fn record_jobs(ready: &Ready, l: &HostList, mut jobs: Vec<Job>, rehydrate: bool)
                 gone(m, job.dest);
                 continue;
             }
-            // In a reserved block the build writes only bytes its span was taken for at the call
-            // ([`built`]): an update the structure there no longer takes is a full build here,
-            // larger than the standing structure the span covers, and is refused as a structure
-            // larger than its range.
-            if let Some((_, spanned)) = &job.span {
-                let full = info.ResultDataMaxSizeInBytes;
-                let writes = if updating { m.get(&job.dest).map_or(full, |s| s.size) } else { full };
-                if writes > *spanned {
+            // The bytes a build writes must fit the range the title gave its destination, with or
+            // without a span (whole buffers: `LARP_RT_WHOLE`, or no reserved resources), and in a
+            // reserved block the span taken at the call as well ([`build_writes`],
+            // [`build_room`]; larpcity/larp#6369 by DixonEurAnoos, via MiniXS v2.2.0-rc.5). An
+            // update the structure there no longer takes ([`update_compatible`]) is a full build
+            // here and may be larger than the range of a compacted structure: written there, it
+            // overwrote the structures packed after it (NVIDIA Xid 13/109, `0x887A0006`). Refused
+            // and its structure ended; the title's next call finds none standing there and asks a
+            // full build's size, which [`placed`] gives a slab for a bottom level.
+            {
+                let writes = build_writes(updating, m.get(&job.dest).map(|s| s.size), info.ResultDataMaxSizeInBytes);
+                let room = build_room(job.span.as_ref().map(|s| s.1), job.block.as_ref().map(|_| job.range));
+                if writes > room {
                     C[C_LARGER].fetch_add(1, Ordering::Relaxed);
+                    static SAID: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+                    if SAID.fetch_add(1, Ordering::Relaxed) < 16 {
+                        tracing::warn!(
+                            at = format_args!("{:#x}", job.dest),
+                            writes,
+                            room,
+                            update_asked = job.flags & 0x20 != 0,
+                            updating,
+                            "host ray tracing: a build larger than the range the title gave the structure; refused \
+                             (an update made a full build; the first 16 are said)"
+                        );
+                    }
                     gone(m, job.dest);
                     continue;
                 }
@@ -3994,7 +4180,7 @@ fn record_jobs(ready: &Ready, l: &HostList, mut jobs: Vec<Job>, rehydrate: bool)
                 range
             };
             // Its compacted size's qword.
-            let slot = post.as_ref().filter(|_| compactable).map(|p| {
+            let slot = post_for_job.map(|p| {
                 slots += 1;
                 (p.clone(), slots - 1)
             });
@@ -4092,6 +4278,7 @@ fn record_jobs(ready: &Ready, l: &HostList, mut jobs: Vec<Job>, rehydrate: bool)
             }
         }
     }
+    let post = post.into_inner().flatten().filter(|_| slots != 0);
     if descs.is_empty() {
         // A prepared instance array can still be visible to later title work.
         if !instances_prepared.arrays.is_empty() {
@@ -4129,7 +4316,11 @@ fn record_jobs(ready: &Ready, l: &HostList, mut jobs: Vec<Job>, rehydrate: bool)
     if !passes {
         // Scoped to the destination resources the builds write (and to the
         // layer's scratch, when it is ours); global only if none is known.
-        before.extend(uav_barriers_or_global(build_resources.iter().chain(scratch.iter())));
+        // Global with `LARP_RT_GLOBAL_BARRIERS` (vodka-rdna 9cd83d0): the builds read title
+        // geometry and may use the title's scratch, neither known by resource here.
+        before.extend(scoped_or_global(global_barriers(), || {
+            uav_barriers_or_global(build_resources.iter().chain(scratch.iter()))
+        }));
     }
     if let Some(p) = &post {
         before.push(transition(&p.resource, D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_STATE_UNORDERED_ACCESS));
@@ -4203,7 +4394,13 @@ fn record_jobs(ready: &Ready, l: &HostList, mut jobs: Vec<Job>, rehydrate: bool)
         crate::rtdiag::end(l, builds_crumb);
         // Scoped to the built structures (and the layer's scratch, when ours):
         // their writes are what later ray tracing and copies read.
-        let mut after = uav_barriers_or_global(build_resources.iter().chain(scratch.iter()));
+        // With `LARP_RT_GLOBAL_BARRIERS` (vodka-rdna 9cd83d0), global when a build used the
+        // title's scratch, so later title passes cannot reuse it while a build reads it.
+        let mut after = if global_barriers() {
+            build_barriers(&build_resources, scratch.as_ref(), title_scratch)
+        } else {
+            uav_barriers_or_global(build_resources.iter().chain(scratch.iter()))
+        };
         if let Some(p) = &post {
             after.push(transition(&p.resource, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_COPY_SOURCE));
         }
@@ -4315,6 +4512,45 @@ mod uav_barrier_tests {
         let no_scratch = build_barriers(&[], None, false);
         assert_eq!(no_scratch.len(), 1);
         assert!(is_global(&no_scratch[0]));
+    }
+
+    /// (JLVI 0.6, vodka-rdna aa1e59c, 6b35050.) On a card that is not AMD's, an
+    /// update gives up ALLOW_COMPACTION as before; a hold starts at the first
+    /// tracing frame and after 30 frames with none.
+    #[test]
+    fn amd_only_rt_paths_leave_other_cards_as_before() {
+        use super::{HOLD_GAP, hold_starts, updates_drop_compaction};
+        assert!(updates_drop_compaction(false));
+        assert!(!updates_drop_compaction(true));
+        assert!(hold_starts(u64::MAX, 0));
+        assert!(!hold_starts(10, 11));
+        assert!(!hold_starts(10, 10 + HOLD_GAP));
+        assert!(hold_starts(10, 11 + HOLD_GAP));
+        assert_eq!(crate::perf_flags::hold_frames_of(None, false), 0);
+        assert_eq!(crate::perf_flags::hold_frames_of(None, true), 60);
+        assert_eq!(crate::perf_flags::hold_frames_of(Some(" 0 "), true), 0);
+        assert_eq!(crate::perf_flags::hold_frames_of(Some("12"), false), 12);
+        assert_eq!(crate::perf_flags::hold_frames_of(Some("x"), false), 0);
+    }
+
+    /// (JLVI 0.6, vodka-rdna 9cd83d0.) `LARP_RT_GLOBAL_BARRIERS` off (NVIDIA's
+    /// default): the scoped barriers are given untouched, as JLVI 0.6.0's; on:
+    /// one global barrier in their place, the scoped ones never made.
+    #[test]
+    fn global_rt_barriers_replace_the_scoped_ones_only_when_asked() {
+        use super::scoped_or_global;
+        let scoped = || vec![uav_barrier(), uav_barrier()];
+        assert_eq!(scoped_or_global(false, scoped).len(), 2);
+        let mut made = false;
+        let global = scoped_or_global(true, || {
+            made = true;
+            Vec::new()
+        });
+        assert!(!made);
+        assert_eq!(global.len(), 1);
+        assert_eq!(global[0].Type, D3D12_RESOURCE_BARRIER_TYPE_UAV);
+        assert!(is_global(&global[0]));
+        assert!(scoped_or_global(false, Vec::new).is_empty());
     }
 }
 
@@ -4706,6 +4942,22 @@ fn scoped_uav_barriers<'a>(resources: impl IntoIterator<Item = &'a ID3D12Resourc
 fn uav_barriers_or_global<'a>(resources: impl IntoIterator<Item = &'a ID3D12Resource>) -> Vec<D3D12_RESOURCE_BARRIER> {
     let barriers = scoped_uav_barriers(resources);
     if barriers.is_empty() { vec![uav_barrier()] } else { barriers }
+}
+
+/// (JLVI 0.6, vodka-rdna `9cd83d0` by VGLALALA, v1.4.1-pre.1, issue #84,
+/// GPL-3.0-or-later.) Whether the ray tracing work's barriers on resources the
+/// title wrote are global (`LARP_RT_GLOBAL_BARRIERS`,
+/// `crate::perf_flags::env_vendor`: on by default on AMD, whose strict scoped
+/// barriers let those writes race the decoders, the instance pass and the
+/// builds, hanging the first world frame with `0x887A0006`; off elsewhere, the
+/// scoped barriers of JLVI 0.6.0).
+fn global_barriers() -> bool {
+    crate::perf_flags::rt_global_barriers()
+}
+
+/// One global UAV barrier when `global`, else `scoped()`'s barriers untouched.
+fn scoped_or_global(global: bool, scoped: impl FnOnce() -> Vec<D3D12_RESOURCE_BARRIER>) -> Vec<D3D12_RESOURCE_BARRIER> {
+    if global { vec![uav_barrier()] } else { scoped() }
 }
 
 /// The UAV barriers that must precede a build whose batch cannot overlap
@@ -6174,6 +6426,23 @@ fn update_compatible(existing: (bool, bool, u32, u64), top: bool, flags: u32, ge
     existing.0 == top && existing.1 && (existing.2 & mask) == (flags & mask) && existing.3 == geom_sig
 }
 
+/// The bytes a build writes at its destination: an update, the standing structure's size
+/// (`standing`; a full build's when none is mapped there); a full build, `full`
+/// (larpcity/larp#6369 by DixonEurAnoos, via MiniXS v2.2.0-rc.5, GPL-3.0-or-later).
+#[inline]
+fn build_writes(updating: bool, standing: Option<u64>, full: u64) -> u64 {
+    if updating { standing.unwrap_or(full) } else { full }
+}
+
+/// The most bytes a build may write at its destination: the span taken for it in a reserved
+/// block (`span`) and the range the title gave the destination (`range`, a build into a block),
+/// whichever is smaller. Neither (a rehydrate's or a slab's): not limited here, its lease's
+/// size is (larpcity/larp#6369 by DixonEurAnoos, via MiniXS v2.2.0-rc.5, GPL-3.0-or-later).
+#[inline]
+fn build_room(span: Option<u64>, range: Option<u64>) -> u64 {
+    span.unwrap_or(u64::MAX).min(range.unwrap_or(u64::MAX))
+}
+
 /// Stable signature of an RT structure's geometry/instance layout for validating in-place
 /// `PERFORM_UPDATE` compatibility (larp #5464).
 fn geom_signature(top: bool, count: u32, geometries: &[D3D12_RAYTRACING_GEOMETRY_DESC]) -> u64 {
@@ -6589,6 +6858,57 @@ mod triangles_shader_tests {
         let blob = code.expect("compiled DXBC blob");
         // SAFETY: valid COM blob returned by D3DCompile.
         assert!(unsafe { blob.GetBufferSize() } > 0);
+    }
+
+    /// The size check `record_jobs` makes before a build is recorded: `update_compatible` decides
+    /// whether the update stays an update, `build_writes` the bytes it writes, `build_room` the
+    /// bytes it may write. With no span (whole buffers) the title's range alone must still bound
+    /// it (larpcity/larp#6369 by DixonEurAnoos, via MiniXS v2.2.0-rc.5, GPL-3.0-or-later).
+    #[test]
+    fn a_build_never_writes_past_the_range_the_title_gave_it() {
+        use super::{build_room, build_writes, geom_signature, update_compatible};
+
+        // (existing structure, flags asked, geometry signature, standing size, full build size,
+        // span bytes, the title's range) -> recorded or refused, as `record_jobs` decides it.
+        let decide = |existing: (bool, bool, u32, u64),
+                      flags: u32,
+                      sig: u64,
+                      standing: u64,
+                      full: u64,
+                      span: Option<u64>,
+                      range: Option<u64>| {
+            let updating = flags & 0x20 != 0 && update_compatible(existing, false, flags, sig);
+            build_writes(updating, Some(standing), full) <= build_room(span, range)
+        };
+        let sig = geom_signature(false, 3, &[]);
+        let other = geom_signature(false, 4, &[]);
+        let existing = (false, true, 0x05, sig);
+        const KIB4: u64 = 4096;
+        const KIB8: u64 = 8192;
+
+        // No span, 4 KiB of range, a 4 KiB standing structure, an 8 KiB full build: an update in
+        // place fits exactly.
+        assert!(decide(existing, 0x25, sig, KIB4, KIB8, None, Some(KIB4)));
+        // The geometry changed: the update is a full build, 8 KiB into 4 KiB of range: refused.
+        assert!(!decide(existing, 0x25, other, KIB4, KIB8, None, Some(KIB4)));
+        // A smaller span wins over the title's range.
+        assert_eq!(build_room(Some(2048), Some(KIB4)), 2048);
+        assert!(!decide(existing, 0x25, sig, KIB4, KIB8, Some(2048), Some(KIB4)));
+        // No block and no span (a rehydrate's, a slab's): not limited by this check.
+        assert_eq!(build_room(None, None), u64::MAX);
+        assert!(decide(existing, 0x05, sig, KIB4, KIB8, None, None));
+
+        // The reported case: a 64,896-byte rebuild of a structure the title compacted into
+        // 42,112 bytes. Refused with no span, and with a 65,536-byte span that would let it in.
+        const COMPACTED: u64 = 42_112;
+        const REBUILD: u64 = 64_896;
+        assert!(!decide(existing, 0x25, other, COMPACTED, REBUILD, None, Some(COMPACTED)));
+        assert!(!decide(existing, 0x25, other, COMPACTED, REBUILD, Some(65_536), Some(COMPACTED)));
+        // Control: the compatible update writes the compacted size, an exact fit.
+        assert!(decide(existing, 0x25, sig, COMPACTED, REBUILD, None, Some(COMPACTED)));
+        assert!(decide(existing, 0x25, sig, COMPACTED, REBUILD, Some(65_536), Some(COMPACTED)));
+        // An update with nothing standing there is a full build's size.
+        assert_eq!(build_writes(true, None, REBUILD), REBUILD);
     }
 
     #[test]

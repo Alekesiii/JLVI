@@ -9,7 +9,8 @@
     "  tenue des 30 fps : 65 % des blocs (13 sur 20), plus longue chute 4 s",
     "  saccades : 1 bloc de 5 s sur 20 avec une image de 100 ms ou plus ; pire image 150 ms",
     "  objets dessines par image : 3450 en moyenne",
-    "  affichage : fenetre non notee ; aucune bascule Alt+Entree"
+    "  affichage : fenetre non notee ; aucune bascule Alt+Entree",
+    "  fin de partie : aucune perte de la carte graphique dans le journal"
   ],
   "resultat": {
     "world_entered_utc": "2026-12-01T21:30:15",
@@ -27,6 +28,7 @@
     "menu_blocks": 0,
     "window": null,
     "alt_enter": 0,
-    "render": null
+    "render": null,
+    "card_lost": {}
   }
 }

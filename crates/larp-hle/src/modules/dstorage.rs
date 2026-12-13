@@ -151,10 +151,10 @@ extern "system" fn open_file(_: Factory, path: *const u16, iid: *const Guid, out
     };
     if handle as isize == -1 {
         let error = std::io::Error::last_os_error();
-        tracing::warn!(path = name, %error, "dstorage: opening a file failed");
+        tracing::warn!(archive = basename(&name), %error, "dstorage: opening a file failed");
         return from_win32(&error);
     }
-    tracing::debug!(path = name, iid = iid_text(iid), "dstorage: file opened");
+    tracing::debug!(archive = basename(&name), iid = iid_text(iid), "dstorage: file opened");
     // SAFETY: a handle we just opened and nobody else owns.
     let file = unsafe { std::fs::File::from_raw_handle(handle) };
     let id = store::FileId::of(&name, &file);
@@ -232,11 +232,44 @@ extern "system" fn create_queue(
 
 /// The title asks for 32 MiB and stops if this fails.
 extern "system" fn set_staging_buffer_size(_: Factory, size: u32) -> HRESULT {
-    tracing::debug!(size, "dstorage: staging buffer size");
+    let effective = staging_for(u64::from(size), larp_gpu::texevents::adaptive_io(), total_ram_gib(), staging_override());
+    tracing::debug!(size, effective, "dstorage: staging buffer size");
     if let Some(scheduler) = scheduler() {
-        scheduler.lock().staging = u64::from(size);
+        scheduler.lock().staging = effective;
     }
     S_OK
+}
+
+/// (JLVI 0.6, vodka-rdna `ff63505` by Sting Zhang, from VictoryX-dev/Revive
+/// PR #107, GPL-3.0-or-later.) `LARP_DSTORAGE_STAGING_MB=<16..1024>`: the
+/// staging size, on every card, whatever the title asks.
+fn staging_override() -> Option<u64> {
+    static OVERRIDE: OnceLock<Option<u64>> = OnceLock::new();
+    *OVERRIDE.get_or_init(|| {
+        std::env::var("LARP_DSTORAGE_STAGING_MB")
+            .ok()
+            .and_then(|v| v.trim().parse::<u64>().ok())
+            .map(|mb| mb.clamp(16, 1024) << 20)
+    })
+}
+
+/// With `LARP_ADAPTIVE_IO`: the staging floor by the PC's memory, so that an
+/// area's burst of decodes is not held to the console's 32 MiB: 128 MiB from
+/// 20 GiB, 64 MiB from 14 GiB or when not known, else [`STAGING`].
+fn staging_floor(ram_gib: Option<u64>) -> u64 {
+    match ram_gib {
+        Some(gb) if gb >= 20 => 128 << 20,
+        Some(gb) if gb >= 14 => 64 << 20,
+        Some(_) => STAGING,
+        None => 64 << 20,
+    }
+}
+
+/// The staging for the title's ask `asked`: the variable's
+/// ([`staging_override`]); else with the group the larger of the ask and
+/// [`staging_floor`]; else the ask, as JLVI 0.6.0.
+fn staging_for(asked: u64, adaptive: bool, ram_gib: Option<u64>, over: Option<u64>) -> u64 {
+    over.unwrap_or_else(|| if adaptive { asked.max(staging_floor(ram_gib)) } else { asked })
 }
 
 fn text(name: *const c_char) -> String {
@@ -273,6 +306,9 @@ static FACTORY_VTABLE: Methods<16> = Methods([
 struct File {
     generation: u64,
     file: std::fs::File,
+    // FILE_SHARE_READ excludes writers for this open. Keep the length off
+    // the workers' hot path along with the store's file identity.
+    length: Option<u64>,
     /// Per-worker reopened handles so concurrent `seek_read` calls don't
     /// serialize on Windows' kernel `FILE_OBJECT` lock (#3951, ~4x faster).
     readers: Mutex<Vec<std::fs::File>>,
@@ -287,6 +323,7 @@ impl File {
         static NEXT_OPEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
         Self {
             generation: NEXT_OPEN.fetch_add(1, Ordering::Relaxed),
+            length: file.metadata().ok().map(|m| m.len()),
             file,
             readers: Mutex::new(Vec::new()),
             no_readers: AtomicBool::new(false),
@@ -496,6 +533,27 @@ fn dstorage_workers_for(ram_gib: Option<u64>, parallelism: usize) -> usize {
     parallelism.max(1).min(memory_cap(ram_gib))
 }
 
+/// (JLVI 0.6, vodka-rdna `ff63505`, Revive #107.) With `LARP_ADAPTIVE_IO`, the
+/// default workers before [`streaming_workers`]: at most 8 from 12 logical
+/// processors (no 12- to 24-worker contention in an area's load), half of them
+/// (at least 4) from 8, else one each; and at most 4 up to 16 GiB, 6 up to 24,
+/// else 8.
+fn adaptive_workers_for(ram_gib: Option<u64>, parallelism: usize) -> usize {
+    let cpu_cap = if parallelism >= 12 {
+        8
+    } else if parallelism >= 8 {
+        (parallelism / 2).max(4)
+    } else {
+        parallelism.max(1)
+    };
+    let memory_cap = match ram_gib {
+        Some(gb) if gb <= 16 => 4,
+        Some(gb) if gb <= 24 => 6,
+        _ => 8,
+    };
+    cpu_cap.min(memory_cap)
+}
+
 // On smaller CPUs a burst of ordinary reads can occupy every logical
 // processor alongside title recording and list translation. Keep normal
 // priority for audio and streaming progress, and leave dedicated E-core
@@ -524,7 +582,7 @@ fn scheduler() -> Option<&'static Scheduler> {
                     next_id: 0,
                     next_seq: 0,
                     staged: 0,
-                    staging: STAGING,
+                    staging: staging_for(STAGING, larp_gpu::texevents::adaptive_io(), total_ram_gib(), staging_override()),
                     starved: false,
                     blocked: None,
                     clock: [0; 4],
@@ -545,7 +603,11 @@ fn scheduler() -> Option<&'static Scheduler> {
             .and_then(|n| n.trim().parse::<usize>().ok())
             .map_or_else(
                 || {
-                    let base = dstorage_workers_for(total_ram_gib(), parallelism);
+                    let base = if larp_gpu::texevents::adaptive_io() {
+                        adaptive_workers_for(total_ram_gib(), parallelism)
+                    } else {
+                        dstorage_workers_for(total_ram_gib(), parallelism)
+                    };
                     streaming_workers(base, parallelism, ecores)
                 },
                 |n| n.clamp(1, 64),
@@ -1231,6 +1293,9 @@ extern "system" fn submit(this: QueueRef) {
     let pending = lanes.lanes.get(&id).map_or(0, |l| l.unsubmitted.len());
     tracing::trace!(commands = pending, "dstorage: submit");
     lanes.submit(id);
+    // Workers recheck the lane predicate under this lock. Release it first
+    // so a woken worker can start a read without contending with Submit.
+    drop(lanes);
     scheduler.work.notify_all();
 }
 
@@ -1242,16 +1307,31 @@ extern "system" fn close(this: QueueRef) {
     close_lane(unsafe { &*this }.state.id);
 }
 
+fn basename(path: &str) -> &str {
+    path.rsplit(['/', '\\', ':']).next().unwrap_or_default()
+}
+
 /// Says why a request failed; its result.
+#[cold]
 fn fail(request: &Request, hr: HRESULT, why: &str) -> HRESULT {
+    fail_with_read(request, hr, why, None)
+}
+
+#[cold]
+fn fail_with_read(request: &Request, hr: HRESULT, why: &str, read: Option<usize>) -> HRESULT {
     tracing::warn!(
         options = format_args!("{:#x}", request.options),
+        archive = request
+            .file_source()
+            .and_then(|_| file_id(request))
+            .and_then(store::FileId::basename),
         offset = request.offset,
         source_size = request.source_size,
+        read,
         destination_size = request.destination_size,
         intermediate_size = request.intermediate_size,
         tag = request.tag,
-        name = text(request.name),
+        name = basename(&text(request.name)),
         hr = format_args!("{:#010x}", hr as u32),
         "dstorage: request failed: {why}"
     );
@@ -1270,7 +1350,7 @@ fn execute(request: &Request, into: Option<&Destination>) -> Result<Served, HRES
             tracing::error!(
                 options = format_args!("{options:#x}"),
                 destination_size = request.destination_size,
-                name = text(request.name),
+                name = basename(&text(request.name)),
                 "dstorage: requests that name their destination by physical pages are not supported: they fail \
                  with their destinations unwritten"
             );
@@ -1290,6 +1370,9 @@ fn execute(request: &Request, into: Option<&Destination>) -> Result<Served, HRES
             return Err(fail(E_INVALIDARG, "source larger than destination"));
         }
         let size = request.source_size as usize;
+        if matches!(into, None | Some(Destination::Refused)) {
+            return Err(fail(E_INVALIDARG, "copying"));
+        }
         // A file read into a title address is the kernel's write, and the
         // kernel does not fault into the GPU side's guard: a block guarded
         // again between `kernel_write_begins` and the read (the guard over all
@@ -1298,28 +1381,27 @@ fn execute(request: &Request, into: Option<&Destination>) -> Result<Served, HRES
         // at the failed request (runs amd-C and amd-C2, seconds after the
         // world's first frame). It is read beside and copied in: our copy
         // faults into the guard like the title's own writes.
-        let bounce = options & MEMORY_SOURCE == 0;
+        let bytes = if options & MEMORY_SOURCE == 0 {
+            Some(read_file_bytes(request)?)
+        } else {
+            None
+        };
         return stats::timed(Phase::Write, || {
             into_destination(request, into, size, |out| {
-                if !bounce {
-                    return read_into(request, out).map(|()| size);
+                if let Some(data) = &bytes {
+                    out.copy_from_slice(data);
+                    return Ok(size);
                 }
-                let mut data = vec![0; size];
-                read_into(request, &mut data)?;
-                out.copy_from_slice(&data);
-                Ok(size)
+                read_into(request, out).map(|()| size)
             })
         })
         .map(|()| Served::Plain)
         .map_err(|hr| fail(hr, "copying"));
     }
     if let Some(result) = inflate_cache::serve(request) {
-        let data = result?;
+        let entry = result?;
         stats::timed(Phase::Write, || {
-            into_destination(request, into, size, |out| {
-                out[..data.len()].copy_from_slice(&data);
-                Ok(data.len())
-            })
+            into_destination(request, into, size, |out| entry.fill(request, out))
         })?;
         return Ok(Served::Decoded);
     }
@@ -1385,10 +1467,11 @@ fn file_id(request: &Request) -> Option<&store::FileId> {
 /// A compressed request's source as the last stage takes it: read, and
 /// with zlib before BCPack (the console's order) inflated.
 fn unpacked_source(request: &Request, bc: u8) -> Result<Cow<'static, [u8]>, HRESULT> {
-    let source = read_source(request).map_err(|hr| fail(request, hr, "reading the source"))?;
+    let source = read_source(request)?;
     if bc != 0 && request.options & ZLIB != 0 {
         let mut packed = vec![0; request.intermediate_size as usize];
-        let n = inflate(&source, &mut packed).map_err(|hr| fail(request, hr, "zlib"))?;
+        let n = inflate(&source, &mut packed)
+            .map_err(|hr| fail_with_read(request, hr, "zlib before BCPack", Some(source.len())))?;
         packed.truncate(n);
         return Ok(Cow::Owned(packed));
     }
@@ -1405,7 +1488,11 @@ fn unpack(request: &Request, bc: u8, tables: Option<&Tables>, source: &[u8], out
                 out.len()
             })
             .map_err(|e| fail(request, INVALID_DATA, &e.to_string())),
-        None => inflate(source, out).map_err(|hr| fail(request, hr, "zlib")),
+        None => inflate(source, out).or_else(|hr| {
+            // A failed recovery must not replace the original decoder HRESULT.
+            inflate_cache::recover(request, source, out)
+                .map_err(|why| fail_with_read(request, hr, &format!("zlib ({why})"), Some(source.len())))
+        }),
     }
 }
 
@@ -1446,7 +1533,7 @@ fn inflate_into(source: &[u8], out: &mut [u8]) -> Result<usize, HRESULT> {
     if use_libdeflate() {
         return inflate_libdeflate(source, out);
     }
-    inflate_zlib(source, out)
+    inflate_zlib(source, out).map_err(|_| INVALID_DATA)
 }
 
 fn inflate_libdeflate(source: &[u8], out: &mut [u8]) -> Result<usize, HRESULT> {
@@ -1456,7 +1543,7 @@ fn inflate_libdeflate(source: &[u8], out: &mut [u8]) -> Result<usize, HRESULT> {
     }
     DECOMP.with_borrow_mut(|slot| {
         let Some(d) = slot.as_mut() else {
-            return inflate_zlib(source, out);
+            return inflate_zlib(source, out).map_err(|_| INVALID_DATA);
         };
         let out_len = out.len();
         let mut scratch = [0u8; 1];
@@ -1471,7 +1558,7 @@ fn inflate_libdeflate(source: &[u8], out: &mut [u8]) -> Result<usize, HRESULT> {
     })
 }
 
-fn inflate_zlib(source: &[u8], out: &mut [u8]) -> Result<usize, HRESULT> {
+fn inflate_zlib(source: &[u8], out: &mut [u8]) -> Result<usize, &'static str> {
     thread_local! {
         static INFLATE: std::cell::RefCell<zlib_rs::Inflate> =
             std::cell::RefCell::new(zlib_rs::Inflate::new(true, 15));
@@ -1509,7 +1596,12 @@ fn inflate_zlib(source: &[u8], out: &mut [u8]) -> Result<usize, HRESULT> {
             Ok(zlib_rs::Status::StreamEnd) if written <= out_len => Ok(written),
             other => {
                 tracing::debug!(?other, "dstorage: zlib stream");
-                Err(INVALID_DATA)
+                Err(state.error_message().unwrap_or(match other {
+                    Ok(zlib_rs::Status::BufError) => "incomplete stream or insufficient output space",
+                    Ok(zlib_rs::Status::StreamEnd) => "output exceeds destination",
+                    Err(error) => error.as_str(),
+                    _ => "zlib stream did not end",
+                }))
             }
         }
     })
@@ -1549,6 +1641,42 @@ fn load_bcpack_tables() -> Result<Tables, String> {
     Ok(tables)
 }
 
+/// Reads `request.source`'s file for `source_size` bytes at `offset`.
+///
+/// The range is checked against the file's length first: a request past the
+/// end fails with [`END_OF_FILE`] instead of allocating the size it asked for
+/// (a title ask can be `u32::MAX`, 4 GiB) on the way to failing.
+fn read_file_bytes(request: &Request) -> Result<Vec<u8>, HRESULT> {
+    let size = request.source_size as usize;
+    if size == 0 {
+        return Ok(Vec::new());
+    }
+    // SAFETY: a file object we created; the title keeps it open.
+    let state = &unsafe { &*request.source.cast::<Instance<File>>() }.state;
+    let file_len = match state.length {
+        Some(len) => len,
+        None => state
+            .file
+            .metadata()
+            .map_err(|error| fail_with_read(request, from_win32(&error), "querying file length", Some(0)))?
+            .len(),
+    };
+    if request
+        .offset
+        .checked_add(u64::from(request.source_size))
+        .is_none_or(|end| end > file_len)
+    {
+        return Err(fail_with_read(request, END_OF_FILE, "source range past EOF", Some(0)));
+    }
+    let mut bytes = Vec::new();
+    bytes
+        .try_reserve_exact(size)
+        .map_err(|_| fail_with_read(request, E_OUTOFMEMORY, "allocating source", Some(0)))?;
+    bytes.resize(size, 0);
+    read_into(request, &mut bytes)?;
+    Ok(bytes)
+}
+
 /// A compressed request's source: borrowed from memory, or read from the
 /// file.
 fn read_source(request: &Request) -> Result<Cow<'static, [u8]>, HRESULT> {
@@ -1559,9 +1687,7 @@ fn read_source(request: &Request) -> Result<Cow<'static, [u8]>, HRESULT> {
         let bytes = unsafe { std::slice::from_raw_parts(request.source.cast(), size) };
         return Ok(Cow::Borrowed(bytes));
     }
-    let mut bytes = vec![0; size];
-    read_into(request, &mut bytes)?;
-    Ok(Cow::Owned(bytes))
+    Ok(Cow::Owned(read_file_bytes(request)?))
 }
 
 /// Fills `out` (the source size) from the request's file or memory.
@@ -1580,21 +1706,91 @@ fn read_from(request: &Request, out: &mut [u8]) -> Result<(), HRESULT> {
     let entry = &unsafe { &*request.source.cast::<Instance<File>>() }.state;
     let owned = entry.reader();
     let file = owned.as_ref().unwrap_or(&entry.file);
-    let mut done = 0;
-    let result = loop {
-        if done == out.len() {
-            break Ok(());
-        }
-        match file.seek_read(&mut out[done..], request.offset + done as u64) {
-            Ok(0) => break Err(END_OF_FILE),
-            Ok(n) => done += n,
-            Err(error) => break Err(from_win32(&error)),
-        }
-    };
+    let result = read_exact_at(file, out, request.offset);
     if let Some(reader) = owned {
         entry.readers.lock().unwrap_or_else(|e| e.into_inner()).push(reader);
     }
-    result
+    result.map_err(|(done, hr)| fail_with_read(request, hr, "reading the source", Some(done)))
+}
+
+/// The range has already been checked against the file length. Report the
+/// actual prefix read on error, never the size of the allocated buffer.
+#[inline]
+fn read_exact_at(file: &std::fs::File, out: &mut [u8], offset: u64) -> Result<(), (usize, HRESULT)> {
+    read_exact_with(
+        out,
+        offset,
+        retry_on(),
+        |buf, at| file.seek_read(buf, at),
+        |ms| std::thread::sleep(std::time::Duration::from_millis(ms)),
+    )
+}
+
+/// (JLVI 0.6, vodka-rdna `add5f88` by VGLALALA, v1.2.2, issue #16,
+/// GPL-3.0-or-later.) The waits, in ms, before a read Windows refused for want
+/// of a resource is made again: about 1.5 s in all, then the error stands.
+const RETRY_WAITS: [u64; 8] = [2, 5, 10, 20, 50, 100, 300, 1000];
+
+/// ERROR_NOT_ENOUGH_MEMORY (8), ERROR_OUTOFMEMORY (14),
+/// ERROR_NO_SYSTEM_RESOURCES (1450), ERROR_NONPAGED_SYSTEM_RESOURCES (1451),
+/// ERROR_PAGED_SYSTEM_RESOURCES (1452), ERROR_WORKING_SET_QUOTA (1453),
+/// ERROR_COMMITMENT_LIMIT (1455): a read that may succeed a moment later. On a
+/// PC short of memory hundreds of reads failed so (0x800705AA) and the title
+/// then stopped on an assertion (0x80000003).
+fn transient(error: &std::io::Error) -> bool {
+    matches!(error.raw_os_error(), Some(8 | 14 | 1450 | 1451 | 1452 | 1453 | 1455))
+}
+
+/// Whether such reads are made again (`LARP_DSTORAGE_RETRY`, ON unless `0` or
+/// `off`: a pure fix, the read that would have failed is only made later). Read
+/// once, at the first read; its state is said in the log then.
+fn retry_on() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| {
+        let on = std::env::var("LARP_DSTORAGE_RETRY")
+            .map_or(true, |v| v.trim() != "0" && !v.trim().eq_ignore_ascii_case("off"));
+        tracing::info!(
+            on,
+            "stabilite : lectures DirectStorage refusees faute de ressource relues apres une attente \
+             (vodka-rdna add5f88) : {} (LARP_DSTORAGE_RETRY, allume sauf 0 ou off)",
+            if on { "ACTIVE" } else { "eteint" }
+        );
+        on
+    })
+}
+
+fn retried(error: &std::io::Error) {
+    static SAID: AtomicBool = AtomicBool::new(false);
+    if !SAID.swap(true, Ordering::Relaxed) {
+        tracing::warn!(%error, "dstorage: Windows refused a read for want of a resource; it is read again after a wait (said once)");
+    }
+}
+
+/// [`read_exact_at`] with its read and its wait given: a read refused for want
+/// of a resource ([`transient`]) is made again after the next of
+/// [`RETRY_WAITS`] when `retry`, at most that many times per request.
+fn read_exact_with(
+    out: &mut [u8],
+    offset: u64,
+    retry: bool,
+    mut read: impl FnMut(&mut [u8], u64) -> std::io::Result<usize>,
+    mut wait: impl FnMut(u64),
+) -> Result<(), (usize, HRESULT)> {
+    let mut done = 0;
+    let mut waited = 0;
+    while done < out.len() {
+        match read(&mut out[done..], offset + done as u64) {
+            Ok(0) => return Err((done, END_OF_FILE)),
+            Ok(n) => done += n,
+            Err(error) if retry && waited < RETRY_WAITS.len() && transient(&error) => {
+                retried(&error);
+                wait(RETRY_WAITS[waited]);
+                waited += 1;
+            }
+            Err(error) => return Err((done, from_win32(&error))),
+        }
+    }
+    Ok(())
 }
 
 /// Runs `fill` on the destination's first `len` bytes; `fill` returns how
@@ -1644,6 +1840,8 @@ fn into_destination(
     // drain that began meanwhile took the destination half written, with
     // nothing to tell it again. (After a failure too: part may be written.)
     larp_gpu::kernel_wrote(request.destination as usize, len);
+    #[cfg(test)]
+    inflate_cache::tests::NOTIFIED.set(Some((request.destination as usize, len)));
     done.map(drop)
 }
 
@@ -2010,5 +2208,134 @@ mod queue_tests {
             .expect("small stream resumes once oversized finishes");
         assert_eq!(resumed.lane, 2);
         lanes.finish(&resumed, Ok(()));
+    }
+
+    // (JLVI 0.6, vodka-rdna ff63505.) Without the group or the variable, the
+    // title's staging and JLVI 0.6.0's workers; the group raises the staging
+    // by the PC's memory and caps the workers; the variable sets the staging
+    // on every card.
+    #[test]
+    fn staging_and_workers_keep_jlvis_unless_asked() {
+        for ram in [None, Some(8), Some(15), Some(31), Some(47)] {
+            assert_eq!(staging_for(32 << 20, false, ram, None), 32 << 20);
+            assert_eq!(staging_for(96 << 20, false, ram, None), 96 << 20);
+        }
+        assert_eq!(staging_for(32 << 20, true, Some(8), None), 32 << 20);
+        assert_eq!(staging_for(32 << 20, true, Some(15), None), 64 << 20);
+        assert_eq!(staging_for(32 << 20, true, Some(47), None), 128 << 20);
+        assert_eq!(staging_for(256 << 20, true, Some(47), None), 256 << 20);
+        assert_eq!(staging_for(32 << 20, false, Some(47), Some(200 << 20)), 200 << 20);
+        assert_eq!(adaptive_workers_for(Some(47), 12), 8);
+        assert_eq!(adaptive_workers_for(Some(47), 8), 4);
+        assert_eq!(adaptive_workers_for(Some(15), 16), 4);
+        assert_eq!(adaptive_workers_for(Some(23), 32), 6);
+        assert_eq!(adaptive_workers_for(None, 4), 4);
+        assert_eq!(adaptive_workers_for(Some(64), 0), 1);
+    }
+
+    // (JLVI 0.6, vodka-rdna add5f88, issue #16.)
+    #[test]
+    fn reads_refused_for_want_of_a_resource_are_tried_again() {
+        assert!(transient(&std::io::Error::from_raw_os_error(1450)));
+        assert!(transient(&std::io::Error::from_raw_os_error(1455)));
+        assert!(!transient(&std::io::Error::from_raw_os_error(2)));
+        assert!(!transient(&std::io::Error::from_raw_os_error(38)));
+        assert!(RETRY_WAITS.iter().sum::<u64>() < 2000);
+        // Refused twice, then read: whole, after the first two waits.
+        let mut refusals = 2;
+        let mut waits = Vec::new();
+        let mut out = [0u8; 4];
+        let got = read_exact_with(
+            &mut out,
+            0,
+            true,
+            |buf, _| {
+                if refusals > 0 {
+                    refusals -= 1;
+                    return Err(std::io::Error::from_raw_os_error(1450));
+                }
+                buf.fill(7);
+                Ok(buf.len())
+            },
+            |ms| waits.push(ms),
+        );
+        assert_eq!(got, Ok(()));
+        assert_eq!(out, [7; 4]);
+        assert_eq!(waits, [2, 5]);
+        // Refused for good: the error stands after every wait, never longer.
+        let mut waits = Vec::new();
+        let refused = from_win32(&std::io::Error::from_raw_os_error(1450));
+        let got = read_exact_with(&mut out, 0, true, |_, _| Err(std::io::Error::from_raw_os_error(1450)), |ms| waits.push(ms));
+        assert_eq!(got, Err((0, refused)));
+        assert_eq!(waits, RETRY_WAITS);
+        // Another error, or `LARP_DSTORAGE_RETRY=0`: no wait, as before.
+        let mut waits = Vec::new();
+        let missing = from_win32(&std::io::Error::from_raw_os_error(2));
+        let got = read_exact_with(&mut out, 0, true, |_, _| Err(std::io::Error::from_raw_os_error(2)), |ms| waits.push(ms));
+        assert_eq!(got, Err((0, missing)));
+        let got = read_exact_with(&mut out, 0, false, |_, _| Err(std::io::Error::from_raw_os_error(1450)), |ms| waits.push(ms));
+        assert_eq!(got, Err((0, refused)));
+        assert!(waits.is_empty());
+    }
+
+    #[test]
+    fn short_reread_counts_only_the_prefix_and_preserves_the_decode_error() {
+        let path = std::env::temp_dir().join(format!("larp-dstorage-retry-{}.rpf", std::process::id()));
+        std::fs::write(&path, b"hello").unwrap();
+        let handle = std::fs::File::open(&path).unwrap();
+        let mut bytes = [0xa5; 4];
+        assert_eq!(read_exact_at(&handle, &mut bytes, 2), Err((3, END_OF_FILE)));
+        assert_eq!(&bytes, b"llo\xa5");
+        let name = r"X:\private/folder\TEST.RPF";
+        assert_eq!(basename(name), "TEST.RPF");
+        let id = store::FileId::of(name, &handle).unwrap();
+        assert_eq!(id.basename(), Some("test.rpf"));
+        let file = Instance::create(Object::new("dstorage file", &FILE_VTABLE), File::new(handle, Some(id)));
+        let request = Request {
+            source: file.cast_const(),
+            offset: 2,
+            destination_size: 65536,
+            ..test_req(4, ZLIB)
+        };
+        let mut out = vec![0xa5; 65536];
+        assert_eq!(unpack(&request, 0, None, b"bad!", &mut out), Err(INVALID_DATA));
+        assert!(out.iter().all(|&b| b == 0xa5));
+        release::<File>(file.cast());
+        std::fs::remove_file(path).unwrap();
+    }
+
+    /// A file read whose range runs past the file's end fails with
+    /// `END_OF_FILE` before the request's size is allocated.
+    #[test]
+    fn a_past_eof_file_read_fails_without_allocating_source_size() {
+        let path = std::env::temp_dir().join(format!("larp-dstorage-eof-{}.bin", std::process::id()));
+        std::fs::write(&path, b"hello").unwrap();
+        let state = File::new(std::fs::File::open(&path).unwrap(), None);
+        let file = Instance::create(Object::new("dstorage file", &FILE_VTABLE), state);
+        let mut out = [0xa5u8; 4];
+        let request = Request {
+            destination: out.as_mut_ptr().cast(),
+            source: file.cast_const(),
+            offset: 2,
+            ..test_req(u32::MAX, 0)
+        };
+        assert_eq!(read_file_bytes(&request), Err(END_OF_FILE));
+        assert_eq!(read_source(&request).unwrap_err(), END_OF_FILE);
+        let overflow = Request {
+            offset: u64::MAX,
+            source_size: 4,
+            destination_size: 4,
+            ..request
+        };
+        assert!(matches!(execute(&overflow, Some(&Destination::Title)), Err(END_OF_FILE)));
+        assert_eq!(out, [0xa5; 4]);
+        let empty = Request { source_size: 0, ..overflow };
+        assert!(read_file_bytes(&empty).unwrap().is_empty());
+        // A range that fits is still read, and its bytes still come back.
+        let in_range = Request { offset: 1, ..overflow };
+        assert!(matches!(execute(&in_range, Some(&Destination::Title)), Ok(Served::Plain)));
+        assert_eq!(&out, b"ello");
+        release::<File>(file.cast());
+        std::fs::remove_file(&path).unwrap();
     }
 }

@@ -531,6 +531,86 @@ fn enregistrement_refuse_un_lien_dans_le_paquet() {
     assert!(!jlvi_core::binaires::fichier_enregistrement(&installation.racine, PROFIL).exists());
 }
 
+// ----- Profils : sauvegardes ---------------------------------------------------------------------------------------
+
+/// Une histoire complète `SARC0001` (version `v1`, un blob non vide) au format de la couche, dans le dossier de données
+/// `donnees`.
+fn histoire(donnees: &Path) {
+    let dossier = donnees
+        .join("7952987A")
+        .join("saves")
+        .join("0009000000000001")
+        .join("default")
+        .join(jlvi_core::examen_sauvegardes::nom_de_dossier_du_conteneur("SARC0001"))
+        .join("v1");
+    fs::create_dir_all(&dossier).unwrap();
+    let mut manifeste = Vec::new();
+    for chaine in ["SARC0001", "", "blob0"] {
+        manifeste.extend_from_slice(&u32::try_from(chaine.len()).unwrap().to_le_bytes());
+        manifeste.extend_from_slice(chaine.as_bytes());
+    }
+    fs::write(dossier.join("manifest"), manifeste).unwrap();
+    fs::write(dossier.join("blobs"), 1u32.to_le_bytes()).unwrap();
+    fs::write(dossier.join("0"), b"histoire").unwrap();
+}
+
+#[test]
+fn sauvegardes_trouvees_choisies_puis_importees() {
+    let installation = Installation::nouvelle("ui-sauvegardes");
+    installation.ecrire_profil(&ReglagesProfil::scenario("03-partie-3-minutes.txt"));
+    let contexte = contexte(&installation);
+    // Sauvegardes d'un autre lanceur dans un faux %LOCALAPPDATA%, et une copie de profil sous la racine de JLVI.
+    let local = installation.dossier.join("Local");
+    let larp = local.join("larp").join("data");
+    histoire(&larp);
+    histoire(&installation.racine.join("donnees").join("AUTRE"));
+    let emplacements = sources_sauvegardes::Emplacements {
+        local: Some(local.clone()),
+        itinerant: None,
+        jeux: vec![installation.racine.join("donnees").join("AUTRE")],
+    };
+    let vue = sources_de(&contexte, PROFIL, &emplacements).unwrap();
+    assert_eq!(vue.profil, PROFIL);
+    assert_eq!(vue.sources.len(), 1, "{vue:?}");
+    assert_eq!(vue.sources[0].dossier, larp.display().to_string());
+    assert!(!vue.sources[0].est_la_source);
+    assert!(vue.sources[0].resume.contains('1'), "{}", vue.sources[0].resume);
+    assert!(vue.message.contains('1'), "{}", vue.message);
+
+    // Liste changée ou rang inconnu : refus, le profil n'est pas écrit.
+    let profil_avant = installation.lire("profils\\test.json");
+    let refus = choisir_source(&contexte, PROFIL, 0, r"C:\ailleurs", &emplacements).unwrap_err();
+    assert_eq!(refus, texte("profils.sauvegardes.source_changee"));
+    assert!(choisir_source(&contexte, PROFIL, 3, &vue.sources[0].dossier, &emplacements).is_err());
+    assert_eq!(installation.lire("profils\\test.json"), profil_avant);
+
+    // Source choisie : écrite dans le profil, et montrée comme source actuelle.
+    let choisie = choisir_source(&contexte, PROFIL, 0, &vue.sources[0].dossier, &emplacements).unwrap();
+    assert_eq!(choisie.dossier, larp.display().to_string());
+    assert!(choisie.message.contains(&choisie.dossier), "{}", choisie.message);
+    let relue = sources_de(&contexte, PROFIL, &emplacements).unwrap();
+    assert!(relue.sources[0].est_la_source);
+
+    // Import : copie vérifiée, sauvegardes d'histoire comptées, source intacte.
+    let source_avant = commun::etat_arborescence(&larp);
+    let import = importer_sauvegardes_de(&contexte, PROFIL).unwrap();
+    assert!(
+        import.lignes.iter().any(|ligne| ligne.contains(&jlvi_core::sources_sauvegardes::resume(
+            &jlvi_core::examen_sauvegardes::examiner(&larp).unwrap()
+        ))),
+        "{import:?}"
+    );
+    assert!(installation.copie().join("7952987A").join("saves").is_dir());
+    assert_eq!(commun::etat_arborescence(&larp), source_avant);
+
+    // Un second import échoue sans rien toucher : JLVI n'écrase jamais une copie.
+    let copie_avant = commun::etat_arborescence(&installation.copie());
+    let refus = importer_sauvegardes_de(&contexte, PROFIL).unwrap_err();
+    assert!(refus.contains(&installation.copie().display().to_string()), "{refus}");
+    assert_eq!(commun::etat_arborescence(&installation.copie()), copie_avant);
+    assert!(importer_sauvegardes_de(&contexte, "G7").is_err());
+}
+
 // ----- À propos ----------------------------------------------------------------------------------------------------
 
 #[test]

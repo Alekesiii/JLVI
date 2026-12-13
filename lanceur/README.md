@@ -69,12 +69,12 @@ English. Messages are quoted here as the French version prints them, « … », 
 
 ## Project status
 
-Version 0.1.0, in development.
+Version 0.2.0, in development.
 
 | Part | Status |
 |---|---|
 | `jlvi-launcher.exe` (command line) | Commands `configurer` (configure for this PC), `machine` (PC survey), `profils` (profiles), `essai` (dry run), `jouer` (play), `bilan` (report, and `bilan --rattraper` to catch up missing reports), `diagnostic`, `importer-sauvegardes` (import saves), `enregistrer-paquet` (register a package), `preparer-shaders` (shader state), `parametres` (settings) and `profil` (edit a profile). See the [command line reference](#command-line-reference). |
-| `jlvi-lanceur.exe` (Tauri 2 interface) | A window with nine pages: Jouer (play), Profils (profiles), Shaders, Bilans (reports), Journal (log), Diagnostic, Machine, Paramètres (settings) and À propos (about). See [The window](#the-window-jlvi-lanceurexe). `importer-sauvegardes` and `bilan --rattraper` are only on the command line. The original mock-ups are in `maquettes\`: open `maquettes\index.html` in a browser (static pages, no network). |
+| `jlvi-lanceur.exe` (Tauri 2 interface) | A window with nine pages: Jouer (play), Profils (profiles), Shaders, Bilans (reports), Journal (log), Diagnostic, Machine, Paramètres (settings) and À propos (about). See [The window](#the-window-jlvi-lanceurexe). `bilan --rattraper` is only on the command line. The original mock-ups are in `maquettes\`: open `maquettes\index.html` in a browser (static pages, no network). |
 | Profiles | Written by hand following the [profile guide](docs/profiles.md), or created from an existing profile or an example (window: Profils and Paramètres pages; command line: `profil creer`, `profil dupliquer`), then changed field by field (Paramètres page, `profil modifier`). |
 
 ## Requirements
@@ -107,7 +107,9 @@ A release has up to three files, listed with their SHA-256 hashes in `SHA256SUMS
    ```
 
    Each hash must match its line of `SHA256SUMS.txt` (case ignored); with the zip, the executables inside must also
-   match `empreintes-sha256.txt`. If a single one differs, do not use the file.
+   match `empreintes-sha256.txt`. If a single one differs, do not use the file. Once you have a JLVI you trust, it
+   checks the next downloads itself, read-only: `.\jlvi-launcher.exe verifier-sommes <folder>\SHA256SUMS.txt`, or
+   **Vérifier un téléchargement** (check a download) on the About page (see below).
 2. **Either run the installer**, in a normal session, **or unzip the zip** wherever you like, outside the game folder
    and outside the package folder.
 3. **Open a normal console** (PowerShell, **not** "Run as administrator") in that folder, then:
@@ -286,6 +288,15 @@ the source did not change during the copy, then renames the folder to `donnees` 
 The copy must not exist yet: JLVI never overwrites anything. It also marks the copy with the package family (file
 `.jlvi-famille`), because each family writes its settings its own way.
 
+Before copying anything, JLVI checks the save containers of the source (`7952987A\saves\<user>\<configuration>`) the
+way the layer reads them: complete manifest, blob count, blobs present, the old `SARC0001` format included. If the
+layer could not open a container (torn version, missing blob, a file in place of the container's folder), the import
+stops without writing anything and names the containers at fault (for example « Conteneurs de sauvegarde
+illisibles : Player, SARC0000 », unreadable save containers): choose another copy of your saves as the source, for
+example an older backup. The finished copy is checked again before it is renamed. Finally, JLVI says how many
+readable story saves the copy holds and the date of the most recent one, or that there is none: a sign that the source
+is the wrong folder. Idea taken from vodka's 0.7.0 launcher (#886).
+
 ### 5. Dry run
 
 ```powershell
@@ -345,8 +356,9 @@ jlvi-launcher.exe [--config <file or folder>] <command> [options]
 | `bilan <log> [--json]` | Report of any session log, measured the same way as after `jouer`. `--json` prints it as JSON. |
 | `bilan --rattraper` | Catch-up: report of every session left without one (console closed during play), appended once to `parties.csv`. Takes no log and no `--json`. See [Catching up a report](#catching-up-a-report-bilan---rattraper). |
 | `diagnostic [--profil <name>]` | Read-only PC diagnostic. With a profile, it also reads the drives of its cache, copy and game, and the preferred GPU of its executable. |
-| `importer-sauvegardes [--profil <name>]` | Verified copy of the profile's save source to its save copy, which must not exist yet. |
+| `importer-sauvegardes [--profil <name>]` | Verified copy of the profile's save source to its save copy, which must not exist yet. The source's save containers are checked first: one the layer could not open stops the import (exit code 3). Then says how many readable story saves the copy holds. See [step 4](#4-import-your-saves-as-a-copy). |
 | `enregistrer-paquet [--profil <name>]` | Records the SHA-256 hash of every executable and DLL of the package, subfolders included, in `<root>\paquets-enregistres\<name>.json`. `jouer` requires it; do it again after each intended update of the package. See [step 2](#2-register-the-package). |
+| `verifier-sommes <SHA256SUMS.txt>`, or `verifier-sommes <file> --sha256 <hash>` | Checks a download (layer package, JLVI release) by its SHA-256 hashes, read-only, without network and without reading the settings. With a list (`sha256sum` format `<hash>  <name>` or `<hash> *<name>`, or `SHA256 (<name>) = <hash>`; a `.sha256` file is read the same way), each file it names next to it is read in full: « Conforme » (matches), « Différent » (different: do not use it), absent (not checked: a note such as `larp.exe (inside both zips)` is not a failure), or refused (absolute path, `..`, drive, NTFS stream, link or junction: never read). With `--sha256`, a single file is compared with the hash you paste. Exit code 0 when every file present matches, 3 otherwise, 2 for a malformed hash, 1 when the list cannot be read. Idea taken from vodka's proposal #1347, without its signature: a list proves a file is intact, not who published it, so take it from the same releases page. |
 | `preparer-shaders [--profil <name>]` | Says where the package's shaders stand. This game cannot be prepared outside play, so the command shows the recorded warm-up state of the package and the shader guard's verdict; when a warm-up is still needed, it gives the command that does it by playing. Nothing is launched or written. Exit code 0 when the shader guard lets the profile play, 3 otherwise. |
 | `parametres lister\|schema\|lire <key>\|modifier <key> <value>\|defaut <key>\|exporter <file>\|importer <file> [--json]` | Reads and changes the launcher settings (`jlvi.json`) one field at a time: `lister` lists every field with its value and its marks (default, advanced, fixed), `schema` gives the full schema as JSON, `lire` one field's sheet (label, description, value, default, allowed values, effect), `modifier` changes it after validation, `defaut` puts back its default value. `exporter` writes `jlvi.json` and every valid profile into one JSON file (`--remplacer` to overwrite it); `importer` validates the whole file, then replaces `jlvi.json` (keeping this PC's root) and adds or replaces its profiles. |
 | `profil lire <name> [<key>]\|modifier <name> <key> <value>\|defaut <name> <key>\|creer <name> --paquet <folder> --sauvegardes <folder>\|dupliquer <name> <new>\|renommer <name> <new>\|supprimer <name> [--json]` | Reads and changes a profile: every field and variable, or one field's sheet; a variable is changed by its key, such as `variables.LARP_FRAME_RATE`, and `nom` renames. `creer` makes a profile (options `--exe`, `--famille`, `--libelle`, `--sha256`, `--jeu`); `dupliquer` copies one, with its own save copy (to import); `renommer` moves neither the save copy nor the cache; `supprimer` sets the profile file aside, without touching its save copy or its cache. |
@@ -403,7 +415,7 @@ The pages are in a side bar; À propos is at its bottom. **Ctrl+1** to **Ctrl+9*
 | Page | What it shows and does |
 |---|---|
 | **Jouer** (play) | Choice of the profile, the verdict and the summary of the twelve guards of the dry run, the **Jouer** button, then the list of guards and the profile's summary (package and hash, save copy, preset, shaders, render size). **Lancer en mode sans échec…** (launch in safe mode), after a confirmation, launches the same profile like `jouer --sans-echec`, without changing it. Under the shader refusal alone, **Jouer quand même…** (play anyway) asks for a confirmation first; the video memory refusal is only bypassed on the command line. The session runs in the background with the same steps as `jouer` (catch-up of missing reports included): the window is minimized during play and comes back at the end. The page reads the session state again at most every 5 seconds, without animation, follows the shader warm-up live and shows the last 5-second block of the session. **Arrêter le jeu…** (stop the game), after a confirmation, first asks the game to close, like its window's close button, then forces it after 15 seconds if it is still open; it only ever stops the game started by this window, and unsaved progress is lost. After the session: the exit diagnostic, the folder alerts and the report of the last session. |
-| **Profils** (profiles) | The valid profiles of the root, and the refused files with their reason. The selected profile's sheet: package (read only, with the layer version read from the first line of its `BUILD.txt`), save copy, cache and launch, snapshots, and **Enregistrer le paquet** (register the package, after a confirmation). The preset section also shows the render size. **Essai à blanc** (dry run) shows the twelve guards; **Jouer avec ce profil** (play with this profile) opens the Jouer page on it. Also the protected folders. **Nouveau profil…** (new profile) copies an existing profile or an example of the repository under a new checked name, with its own save copy (`{racine}\donnees\{nom}`). **Importer un profil…** (import a profile) first shows the executable it would launch and its hash, with the warning about [profiles from someone else](#1-write-a-profile); it is saved only after a confirmation, and never over an existing profile. |
+| **Profils** (profiles) | The valid profiles of the root, and the refused files with their reason. The selected profile's sheet: package (read only, with the layer version read from the first line of its `BUILD.txt`), save copy, cache and launch, snapshots, and **Enregistrer le paquet** (register the package, after a confirmation). The preset section also shows the render size. Under the save copy, **Importer les sauvegardes…** (import the saves) does what `importer-sauvegardes` does, after a confirmation that names the source and the copy; **Chercher des sauvegardes sur ce PC** (find saves on this PC) lists, read only, the data folders of other launchers (larp, LarpCity, vodka, victory, MiniXS under `%LOCALAPPDATA%`, vodka's `%APPDATA%\app.skuza.vodka`, the `data` folder of each profile's game) that hold readable story saves, newest first, never a folder under the JLVI root nor one reached through a link or junction; **Prendre comme source** (use as the source) writes it in the profile's `source_des_sauvegardes` with the checks of the Paramètres page (idea taken from vodka 0.7.0's launcher). **Essai à blanc** (dry run) shows the twelve guards; **Jouer avec ce profil** (play with this profile) opens the Jouer page on it. Also the protected folders. **Nouveau profil…** (new profile) copies an existing profile or an example of the repository under a new checked name, with its own save copy (`{racine}\donnees\{nom}`). **Importer un profil…** (import a profile) first shows the executable it would launch and its hash, with the warning about [profiles from someone else](#1-write-a-profile); it is saved only after a confirmation, and never over an existing profile. |
 | **Shaders** | Where the shader warm-up stands, from the latest session log, read even while the game writes it, read again every 5 seconds while the page is shown and the window visible. **Préparer les shaders** (prepare the shaders) gives the same answer as `preparer-shaders` for the chosen profile. **Supprimer le cache** (delete the cache) empties the shader cache declared by a profile, after a confirmation that shows its final path, size and file count: never automatically, never by file date, and never a link or junction, the game, package or save folders, the JLVI root, a system folder or a drive root. The cache folder itself stays, empty. |
 | **Bilans** (reports) | Every session of `parties.csv`, newest first, and the detailed report of a chosen session, made again from its log. The **comparison of two profiles** (optionally for one preset) averages their real frames per second and their 30 fps hold; sessions with shaders not ready are set aside, and with fewer than two sessions on a side, it says there are too few to conclude. |
 | **Journal** (log) | The latest lines of `jlvi.log`, newest first, filtered by kind: everything, errors and warnings, refusals, copies, launches. **Suivre en direct** (follow live) shows the current (or latest) session log, read again at most every 5 seconds while the page is shown. **Copier une version assainie** (copy a cleaned version) writes a copy of a session log to `<root>\journaux\partage`, with your Windows profile folder, user name and PC name replaced: you attach it yourself, nothing is sent. |
@@ -412,7 +424,7 @@ The pages are in a side bar; À propos is at its bottom. **Ctrl+1** to **Ctrl+9*
 | **Machine** | The read-only survey of this PC, like `machine`, and the recommended configuration with the reason for each setting, like `configurer`. **Enregistrer cette configuration** writes exactly the proposal shown; replacing an existing `jlvi.json` asks for a confirmation. |
 | **Paramètres** (settings) | Every setting of `jlvi.json` and of the chosen profile, built from the launcher's schema, in three sections: launcher settings, chosen profile, variables. Each field shows its label, description, value, allowed values, default value and the effect of a change; **Enregistrer** (save) and **Valeur par défaut** (default value) go through the same checks as `parametres` and `profil`, and a refusal is shown under the field. The advanced mode shows the advanced fields, with a warning. Profiles can be created, duplicated, renamed and deleted (with a confirmation), and the whole configuration exported to or imported from a `.json` file whose path you type. |
 | **Controls** (Touches) | The keyboard and mouse bindings of the chosen profile, group by group (on foot, vehicle, aircraft, camera, menus, mouse and sensitivity): each action's keys as chips, **Change** waits for a key or a mouse button, plus add, remove and package value; mouse settings with a slider; conflicts as warnings; export, import and **Reset all to the package…** (after a confirmation); the keyboard layout and its adaptation. See [Controls](#controls). |
-| **À propos** (about) | Version, build identifier, where the settings and data are (and portable mode), license and credits, built into the executable. JLVI never checks for updates itself: a published release has an **Ouvrir la page des versions** (open the releases page) button that opens its public repository's releases page in your browser, and nothing else; compare the hash of what you download with `SHA256SUMS.txt`. |
+| **À propos** (about) | Version, build identifier, where the settings and data are (and portable mode), license and credits, built into the executable. JLVI never checks for updates itself: a published release has an **Ouvrir la page des versions** (open the releases page) button that opens its public repository's releases page in your browser, and nothing else; compare the hash of what you download with `SHA256SUMS.txt`. **Vérifier un téléchargement** (check a download) does it for you, like `verifier-sommes`: type the full path of `SHA256SUMS.txt` (each file it names is read again), or of a single file and paste its announced hash; the result shows each file and the verdict. It runs outside the window's thread, reads only the files named, and writes nothing. The **Join our Discord** button, here and at the bottom of the side bar, opens the project's Discord invitation (`https://discord.gg/W9fQn59dgT`, fixed in the executable) the same way as the releases page: these two addresses are the only ones JLVI opens. |
 
 Shaders, Bilans, Journal, Diagnostic and À propos only read, except the buttons named above. The page itself never
 gives a program to launch: Jouer and Profils only send a profile name (looked up among the root's profiles, like
@@ -515,6 +527,7 @@ What it gives:
 | Stutters | Blocks containing a frame of 100 ms or more, and the worst frame. |
 | Objects drawn per frame | Average: a hint of the scene's load. |
 | Display | Game window size, DLSS render size, Alt+Enter toggles. JLVI warns when the window is smaller than the output. |
+| End of session | Always the last line, even without a measurement: if the log names a lost graphics card (`0x887A0004` to `0x887A0007`, `DEVICE_REMOVED`, `DEVICE_HUNG`, `DEVICE_RESET`), the code, the number of lines and the UTC time of the first one; otherwise "no loss". In JSON (`--json`), the `card_lost` field. |
 
 `parties.csv` (in `journaux\`) keeps one line per measured session, in machine format (decimal point), with the
 profile, the package executable's hash, the preset and the shader state at launch.
@@ -677,10 +690,10 @@ leads elsewhere since the guards.
 
 | Code | Meaning | What to do |
 |---|---|---|
-| 0 | Success. For `jouer`: session ended with code 0, game and package folders untouched. For `preparer-shaders`: nothing to prepare. For `parametres` and `profil`: done, or nothing to change. | — |
+| 0 | Success. For `jouer`: session ended with code 0, game and package folders untouched. For `preparer-shaders`: nothing to prepare. For `verifier-sommes`: every file present matches. For `parametres` and `profil`: done, or nothing to change. | — |
 | 1 | Error: unreadable file or file that cannot be written, launch impossible, unreadable log, report impossible; for `bilan --rattraper`, a log skipped or not caught up. | Read the message: it gives the path and the reason. |
 | 2 | Wrong command line: unknown command or option, missing value, no profile chosen, unknown profile; for `parametres` and `profil`, unknown setting or profile. | `.\jlvi-launcher.exe --aide`, then `profils` for exact names. |
-| 3 | Refusal: JLVI run as administrator or elevation unreadable (for any command, before any read or write), a guard, an invalid profile, an unfinished copy or one of another family, an unmarked copy without the shape of a copy of this game, a copy already present. For `preparer-shaders`: the shaders cannot be prepared outside play and the package is not (or no longer) recorded warm. For `configurer`: `jlvi.json` already present without `--remplacer`, or the write not confirmed. For `parametres` and `profil`: value or operation refused (limits, path to the game or the real saves, unknown variable, invalid import), nothing was written. **Nothing was launched or copied.** | Read the refusal and its explanation; `essai` shows every guard. |
+| 3 | Refusal: JLVI run as administrator or elevation unreadable (for any command, before any read or write), a guard, an invalid profile, an unfinished copy or one of another family, an unmarked copy without the shape of a copy of this game, a copy already present. For `preparer-shaders`: the shaders cannot be prepared outside play and the package is not (or no longer) recorded warm. For `configurer`: `jlvi.json` already present without `--remplacer`, or the write not confirmed. For `parametres` and `profil`: value or operation refused (limits, path to the game or the real saves, unknown variable, invalid import), nothing was written. For `importer-sauvegardes`: also a save container of the source the layer could not open. For `verifier-sommes`: a file differs, a file present could not be checked, or nothing could be checked. **Nothing was launched or copied.** | Read the refusal and its explanation; `essai` shows every guard. |
 | 4 | Session ended with a game exit code other than 0. The diagnostic is printed. | See [The game stopped](#the-game-stopped). |
 | 5 | The game folder or the package folder changed during the session, or the copy, the cache or the working folder no longer leads to the folder given to the game (a junction changed), whatever the game's exit code. | See [Changed folders](#changed-folders-code-5). |
 
@@ -717,13 +730,25 @@ leads elsewhere since the guards.
 After the session, JLVI explains the game's exit code, and shows the end of the copy's `crashes.log` when it exists:
 
 - **0xC0000005**, memory access violation: if it happens again at the same spot, note the moment and keep the log.
+  When the crash report names the module, the address and an advice follow, as in vodka 0.6.3 and 0.7.0: AMD's
+  shader compiler (`amdxc64.dll`: update the Radeon driver, try Series S), the NVIDIA driver or frame generation
+  (`nvwgf2umx.dll`, `sl.interposer.dll`, MFG-Unlocker: turn off frame generation, update the driver), the game's
+  30-second watchdog, or the game's own code (page file managed by Windows, `.rpf` archives copied again).
 - **0x887A0005**, the graphics card was "removed" (the driver was reset). A frequent cause on NVIDIA is a shader heap
   that is too small. JLVI gives you the command to run **yourself** in an administrator console, then to close; it
   never runs it.
 - **0x887E0003** (`D3D12_ERROR_INVALID_REDIST`): Windows refused the D3D12 runtime the package executable asks for,
   most likely because `D3D12Core.dll` is missing from the `D3D12` folder next to the executable (`bin\D3D12\` for
   larp), or is not the expected version. Put the whole package back, not only the executable. The DLL guard already
-  warns about it before the session.
+  warns about it before the session. D3D12's message alone (`The D3D12 SDK version configuration of the host exe is
+  invalid`), which the layer sometimes writes without the code, counts too (vodka 0.7.0).
+- **Code 1 at startup, unknown game version** (vodka 0.7.0): the layer's last line says it has no table for this
+  build of the game executable (`no table of the pieces' functions for this build`). Choose, in the profile (`jeu`
+  field), a game folder whose `game_scarlett_master.exe` the package supports, or get the package version made for
+  your executable.
+- **0xC0000409 after an unresolved import** (vodka proposal #1327): the layer stopped right after the game called a
+  function it does not provide yet (`larp: unimplemented import DLL!function called`). JLVI names `DLL!function`:
+  nothing to change on your PC; give this name to the package's authors, or try a newer package.
 - **0x887A0006** (device hung) is explained like 0x887A0005. **0x887A0007** (`DXGI_ERROR_DEVICE_RESET`): according
   to Windows, another application most often sent invalid commands to the card; close overlays and capture software,
   update the driver. These graphics card codes keep their meaning even after a Rust panic, whose message is added.
@@ -739,7 +764,8 @@ After the session, JLVI explains the game's exit code, and shows the end of the 
   0.6.3 documented in the game image get their own advice: `+0x3E42541` (`ttdb_graphics.ttpf` missing),
   `+0x2237178` and `+0x2237320` (`appdata0.rpf` missing or damaged), `+0x2219650` (native/DLAA on Series S),
   `+0x1CE6E13` and `+0x29DEFB1` (damaged `.rpf` archive), `+0x2215C35` and `+0x23CF683` (the game's 30-second
-  watchdog).
+  watchdog). When the layer could not read `packs.rpf` twice just before the stop at `+0x4DA6315` (vodka 0.7.0,
+  #927), the advice is to check the game files: copy `packs.rpf` again from your dump.
 - **Code 78**, or `host device: unsupported GPU` in the log: the layer refused the graphics card at start (larp and
   vodka give this code): no DirectX ray tracing (DXR), `SV_Barycentrics` or mesh shaders (SM 6.6).
 - **Rust panic** of the layer, **C++ exception** of the game: the original message is shown as is.
@@ -747,6 +773,11 @@ After the session, JLVI explains the game's exit code, and shows the end of the 
 
 These codes are recognized from the exit code and from the session log (the last `unhandled exception` line of the
 layer's crash report), like 0x887E0003; each meaning was checked in `winerror.h` or `ntstatus.h` of the Windows SDK.
+
+In the window, three causes also get a **repair shortcut** under the diagnostic (idea taken from vodka 0.7.0): a
+button that opens the page where to act, and changes nothing itself. 0x887E0003 opens **Dépendances** (check
+`D3D12Core.dll`), an unknown game version opens **Paramètres** (the profile's `jeu` field), error 1455 opens
+**Diagnostic** (page file).
 
 ### Changed folders (code 5)
 
@@ -787,6 +818,10 @@ Before sharing a log, remove your user name, your PC name and your paths from it
   `LARP_MFG_UNLOCKER`, `LARP_DLSS_INT8`, `LARP_DLSS_INT8_DIR` and `LARP_WEATHER_FIX` unless the profile says
   `"code_tiers": true`, and the profile is then marked « modifié : code tiers » (modified: third-party code). It also
   refuses an unknown DLL next to the package executable.
+- **Weather fix: kept, never recommended.** MiniXS removed `LARP_WEATHER_FIX` (MiniXS-Launcher v0.2.21, PR #32)
+  after 0x887A0006 crashes, the graphics card lost. JLVI keeps it for a profile that allows third-party code, but no
+  recommendation and no preset (the Lab protocol's included) ever turns it on, and JLVI warns when it is at `1`: on
+  the Play page, in the dry run, when the profile is changed, and in `jouer` and `essai`.
 - **Clean environment.** JLVI clears inherited `LARP_*`, `VICTORY_*` and `MINIVI_*` variables, then sets only the
   profile's. Values are passed as they are, never evaluated by an interpreter.
 - **Limited deletions.** Without your confirmation, JLVI deletes only its own oldest snapshots, and only those it

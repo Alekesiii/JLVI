@@ -80,6 +80,10 @@ fn recommander_controle(machine: &Machine) -> Recommandation {
     for ligne in reco.lignes() {
         assert!(!ligne.contains("[texte manquant") && !ligne.contains('{'), "{ligne}");
     }
+    // Aucune variable à risque (LARP_WEATHER_FIX) n'est jamais recommandée.
+    for (nom, valeur) in reco.reglages() {
+        assert!(!crate::edition::a_risque(&nom), "{nom}={valeur} recommandée");
+    }
     // Chaque réglage recommandé passerait la validation de jlvi.json.
     let mut config = Config::nouvelle(racine());
     config.reglages = reco.reglages();
@@ -188,6 +192,42 @@ fn regles_invalides_refusees() {
     assert!(essai(&|r| r["format"] = 2.into()).is_err());
 }
 
+/// `LARP_WEATHER_FIX` (perte de la carte graphique, retiré par MiniXS) : aucune règle ne peut le poser, à aucune
+/// valeur, et aucune règle embarquée ne pose une variable à risque.
+#[test]
+fn aucune_recommandation_ne_pose_une_variable_a_risque() {
+    let a_risque: Vec<&str> = crate::edition::VARIABLES
+        .iter()
+        .filter(|v| v.risque.is_some())
+        .map(|v| v.nom)
+        .collect();
+    assert_eq!(a_risque, ["LARP_WEATHER_FIX"]);
+    for nom in &a_risque {
+        for valeur in ["1", "0"] {
+            assert!(!reglage_permis(nom, valeur), "{nom}={valeur}");
+        }
+    }
+    let base: serde_json::Value = serde_json::from_str(REGLES_JSON).unwrap();
+    for nom in &a_risque {
+        // Une règle qui la poserait, dans n'importe quelle décision, rend les règles illisibles.
+        let mut reglage = serde_json::Map::new();
+        reglage.insert((*nom).to_owned(), "1".into());
+        for decision in 0..base["decisions"].as_array().unwrap().len() {
+            let mut regles = base.clone();
+            regles["decisions"][decision]["cas"][0]["reglages"] = serde_json::Value::Object(reglage.clone());
+            let erreur = regles_depuis_texte(&regles.to_string()).unwrap_err();
+            assert!(erreur.contains(nom), "{erreur}");
+        }
+    }
+    for decision in &regles().decisions {
+        for cas in &decision.cas {
+            for (nom, _) in &cas.reglages {
+                assert!(!crate::edition::a_risque(nom), "{} : {nom}", decision.decision);
+            }
+        }
+    }
+}
+
 /// Portable inventé : processeur Intel hybride (6 P + 8 E), carte Intel du processeur et RTX 4070 Laptop de 8 Go,
 /// écran de 165 Hz.
 #[test]
@@ -214,7 +254,7 @@ fn portable_intel_hybride_et_rtx_40_de_8_go() {
             r("LARP_FRAME_GENERATOR", "dlss"),
             r("LARP_TEXTURE_DETAIL", "1 level down"),
             r("LARP_CORES_BG", "1"),
-            r("LARP_FRAME_RATE", "30"),
+            r("LARP_FRAME_RATE", "60"),
         ]
     );
     assert_eq!(reco.prereglage, Prereglage::Net);
@@ -226,7 +266,7 @@ fn portable_intel_hybride_et_rtx_40_de_8_go() {
     assert_eq!(raison(&reco, "coeurs_e"), "recommandation.raison.coeurs_e_utilises");
     assert_eq!(
         raison(&reco, "images_par_seconde"),
-        "recommandation.raison.ips_synchronisation_adaptative"
+        "recommandation.raison.ips_maximum"
     );
     assert!(reco.cles_avertissements().is_empty(), "{:?}", reco.avertissements);
     assert_eq!(reco.cles_notes(), ["recommandation.note.sans_sse4a"]);
@@ -264,7 +304,7 @@ fn bureau_amd_ryzen_et_radeon_de_16_go() {
             r("LARP_UPSCALER_SCALE", "quality"),
             r("LARP_FRAME_GENERATION", "2x"),
             r("LARP_FRAME_GENERATOR", "fsr"),
-            r("LARP_FRAME_RATE", "30"),
+            r("LARP_FRAME_RATE", "60"),
         ]
     );
     assert_eq!(reco.prereglage, Prereglage::Personnalise);
@@ -274,7 +314,7 @@ fn bureau_amd_ryzen_et_radeon_de_16_go() {
     assert_eq!(raison(&reco, "coeurs_e"), "recommandation.raison.coeurs_e_aucun");
     assert_eq!(
         raison(&reco, "images_par_seconde"),
-        "recommandation.raison.ips_multiple_30"
+        "recommandation.raison.ips_maximum"
     );
     assert!(reco.cles_avertissements().is_empty(), "{:?}", reco.avertissements);
     assert_eq!(reco.cles_notes(), ["recommandation.note.base_vodka_nvidia"]);
@@ -300,7 +340,7 @@ fn intel_seule_avec_la_carte_du_processeur() {
             r("LARP_FRAME_GENERATION", "off"),
             r("LARP_TEXTURE_DETAIL", "2 levels down"),
             r("LARP_CORES_BG", "1"),
-            r("LARP_FRAME_RATE", "30"),
+            r("LARP_FRAME_RATE", "60"),
         ]
     );
     assert_eq!(raison(&reco, "upscaler"), "recommandation.raison.upscaler_fsr_integree");
@@ -346,7 +386,7 @@ fn carte_de_4_go() {
             r("LARP_UPSCALER_SCALE", "performance"),
             r("LARP_FRAME_GENERATION", "off"),
             r("LARP_TEXTURE_DETAIL", "2 levels down"),
-            r("LARP_FRAME_RATE", "30"),
+            r("LARP_FRAME_RATE", "60"),
         ]
     );
     assert_eq!(raison(&reco, "generation"), "recommandation.raison.generation_rtx20_30");
@@ -422,7 +462,7 @@ fn processeur_sans_coeurs_e() {
             r("LARP_UPSCALER_SCALE", "balanced"),
             r("LARP_FRAME_GENERATION", "off"),
             r("LARP_TEXTURE_DETAIL", "1 level down"),
-            r("LARP_FRAME_RATE", "30"),
+            r("LARP_FRAME_RATE", "60"),
         ]
     );
     // DLSS équilibré sans génération : aucun préréglage de JLVI ne correspond.
@@ -510,36 +550,36 @@ fn deux_ecrans_l_ecran_principal_decide() {
             r("LARP_UPSCALER_SCALE", "quality"),
             r("LARP_FRAME_GENERATION", "2x"),
             r("LARP_FRAME_GENERATOR", "dlss"),
-            r("LARP_FRAME_RATE", "30"),
+            r("LARP_FRAME_RATE", "60"),
         ]
     );
     assert_eq!(reco.prereglage, Prereglage::Qualite);
     assert_eq!(
         raison(&reco, "images_par_seconde"),
-        "recommandation.raison.ips_synchronisation_adaptative"
+        "recommandation.raison.ips_maximum"
     );
     let definition = &reco.decision("definition").unwrap().raison.texte;
     assert!(definition.contains("2560x1440"), "{definition}");
     let ips = &reco.decision("images_par_seconde").unwrap().raison.texte;
     assert!(ips.starts_with("Écran à 144\u{a0}Hz"), "{ips}");
 
-    // L'autre écran devient le principal : 60 Hz, un multiple de 30, et 1080 lignes (sortie 1920x1080).
+    // L'autre écran devient le principal : 60 Hz et 1080 lignes (sortie 1920x1080) ; 60 i/s, le maximum de la couche.
     let mut inverse = m.clone();
     inverse.ecrans = Some(vec![ecran(1920, 1080, 60, true), ecran(2560, 1440, 144, false)]);
     let reco = recommander_controle(&inverse);
     assert_eq!(reco.valeur("LARP_RESOLUTION"), Some("1920x1080"));
     assert_eq!(
         raison(&reco, "images_par_seconde"),
-        "recommandation.raison.ips_multiple_30"
+        "recommandation.raison.ips_maximum"
     );
 
-    // Écran à 50 Hz : 25 i/s ; 59 Hz compte pour 60 ; fréquence inconnue : 30 i/s.
+    // (13/12) Toujours 60 i/s, le maximum que la couche accepte (20, 30, 40, 60) : avant, 50 Hz donnait 25, que la couche refuse.
     for (frequence, attendu, cle) in [
-        (Some(50), "25", "ips_moitie"),
-        (Some(59), "30", "ips_multiple_30"),
-        (Some(119), "30", "ips_multiple_30"),
-        (Some(75), "30", "ips_synchronisation_adaptative"),
-        (None, "30", "ips_frequence_inconnue"),
+        (Some(50), "60", "ips_maximum"),
+        (Some(59), "60", "ips_maximum"),
+        (Some(119), "60", "ips_maximum"),
+        (Some(75), "60", "ips_maximum"),
+        (None, "60", "ips_frequence_inconnue"),
     ] {
         let mut un = m.clone();
         un.ecrans = Some(vec![Ecran {
@@ -567,7 +607,7 @@ fn machine_illisible_recommandation_prudente() {
             r("--console", "series-s"),
             r("LARP_FRAME_GENERATION", "off"),
             r("LARP_TEXTURE_DETAIL", "2 levels down"),
-            r("LARP_FRAME_RATE", "30"),
+            r("LARP_FRAME_RATE", "60"),
         ]
     );
     assert_eq!(reco.prereglage, Prereglage::Personnalise);

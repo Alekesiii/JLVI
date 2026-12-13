@@ -26,7 +26,8 @@ export type NomIcone =
   | "relire"
   | "essai"
   | "page"
-  | "arreter";
+  | "arreter"
+  | "discussion";
 
 const ESPACE_SVG = "http://www.w3.org/2000/svg";
 
@@ -105,6 +106,11 @@ const TRACES: Readonly<Record<NomIcone, readonly string[]>> = {
   ],
   page: ["M6.75 3.5h10.5a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2H6.75a2 2 0 0 1-2-2v-13a2 2 0 0 1 2-2z", "M8.5 9h7", "M8.5 13h7"],
   arreter: ["M12 3a9 9 0 1 1 0 18 9 9 0 0 1 0-18z", "M9.75 9h4.5a.75.75 0 0 1 .75.75v4.5a.75.75 0 0 1-.75.75h-4.5a.75.75 0 0 1-.75-.75v-4.5A.75.75 0 0 1 9.75 9z"],
+  // Discussion (serveur Discord du projet) : deux bulles qui se chevauchent, sans reprendre aucun logo.
+  discussion: [
+    "M4.75 5h9.5A1.75 1.75 0 0 1 16 6.75v5.5A1.75 1.75 0 0 1 14.25 14H9l-3.5 3v-3h-.75A1.75 1.75 0 0 1 3 12.25v-5.5A1.75 1.75 0 0 1 4.75 5z",
+    "M16 9h3.25A1.75 1.75 0 0 1 21 10.75v5.5A1.75 1.75 0 0 1 19.25 18h-.75v3L15 18h-3.25A1.75 1.75 0 0 1 10 16.25V14",
+  ],
 };
 
 /** Icône SVG décorative ; « plein » la remplit (bouton Jouer). La taille vient de la feuille de style (classe ic). */

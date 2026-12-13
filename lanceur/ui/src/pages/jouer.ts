@@ -254,6 +254,8 @@ class EcranJouer {
         profil.code_tiers ? etiquette("avert", t("jouer.code_tiers")) : null,
       ),
       profil.prereglage_description === "" ? null : el("p", "sous", profil.prereglage_description),
+      // Variable à risque allumée (LARP_WEATHER_FIX=1) : dite avant de jouer, pas seulement dans l'essai.
+      ...profil.risques.map((risque) => encadre("avert", null, el("p", null, risque))),
     );
     const verdictShaders = essai === null ? undefined : verdictDe(essai, "shaders");
     const shaders = el(
@@ -472,11 +474,16 @@ class EcranJouer {
     }
     if (partie.fin !== null) {
       const genre = partie.fin.normale && !rouge ? "ok" : "avert";
+      // Raccourci de réparation (repris de vodka 0.7.0) : ouvre la page où agir, sans rien changer soi-même.
+      const raccourci = partie.fin.raccourci ?? null;
       resultat.append(
         encadre(
           genre,
           tv("partie.terminee", { code: partie.fin.code }),
           ...partie.fin.diagnostic.map((ligne) => el("p", null, ligne)),
+          raccourci === null
+            ? null
+            : el("div", "actions", bouton(raccourci.libelle, () => allerA(raccourci.page), "btn")),
         ),
       );
     }

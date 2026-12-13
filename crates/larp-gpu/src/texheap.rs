@@ -120,20 +120,30 @@ fn allocator_flags() -> u32 {
         | u32::from(crate::perf_flags::texheap_tight()) * DENSER
 }
 
-// Larger blocks amortize driver heap creation across bursts of streaming.
-// The two busiest non-target pools each use half of this size. Keep small
-// blocks for constrained cards and respect the launcher's VRAM limit.
+// Larger blocks amortize driver heap creation, but each size pool can
+// retain an empty block and compaction waits for three top blocks of slack.
+// The choice lasts for the run. Allow for a 10-12 GiB launch budget falling
+// below 10 GiB while streaming (#871), even with ample room at startup.
 const BLOCK: u64 = 64 << 20;
 const BLOCK_COMPACT: u64 = 32 << 20;
 const BLOCK_STREAMING: u64 = 128 << 20;
 
-/// The pools' block: `LARP_TEX_BLOCK_MB` if given, else by the card's figures
-/// at the first texture. Before, a card with a budget of 6 GiB or more and
-/// 4 GiB of room then took 128 MiB blocks, which an 8 GB card has at the
-/// start (128 MiB on this layer's 8 GB runs). With `tight`
-/// (`LARP_TEXHEAP_TIGHT=1`, vodka PR #971, weedeater-png) a budget under
-/// 10 GiB (`crate::cardmem::is_tight_budget`) takes 32 MiB blocks whatever
-/// the room, and so the compaction's slack (three blocks) is 96 MiB.
+/// The pools' block: `LARP_TEX_BLOCK_MB` if given (8 to 256), else by the
+/// card's figures at the first texture, for the run:
+/// - less than 4 GiB of room under the card's target: 32 MiB, whatever the
+///   budget (vodka 0.7.0, #871);
+/// - a budget under 10 GiB (`crate::cardmem::is_tight_budget`): with `tight`
+///   (`LARP_TEXHEAP_TIGHT=1`, vodka PR #971, weedeater-png; what vodka 0.7.0
+///   does there by default) 32 MiB, and so the compaction's slack (three
+///   blocks) is 96 MiB; without it (JLVI's default) as before: 128 MiB from a
+///   budget of 6 GiB, which an 8 GB card has at the start (128 MiB on this
+///   layer's 8 GB runs), else 32 MiB;
+/// - 10 to 12 GiB: 64 MiB, so that a budget that falls under 10 GiB while
+///   streaming still leaves the compaction its slack (vodka 0.7.0, #871: the
+///   128 MiB blocks of before left 375 MiB just under it); over 12 GiB: 128 MiB.
+///
+/// (JLVI, fusion 0.7.0: vodka 0.7.0's rule from 10 GiB and for want of room;
+/// under 10 GiB `LARP_TEXHEAP_TIGHT` decides, off by default as in JLVI 0.5.x.)
 fn select_block_size(override_mb: Option<&str>, figures: Option<crate::cardmem::Figures>, tight: bool) -> u64 {
     if let Some(raw) = override_mb
         && let Ok(mb) = raw.trim().parse::<u64>()
@@ -143,10 +153,12 @@ fn select_block_size(override_mb: Option<&str>, figures: Option<crate::cardmem::
     }
     let roomy = |f: &crate::cardmem::Figures| f.target().saturating_sub(f.used) >= 4 << 30;
     match figures {
-        Some(f) if tight && !crate::cardmem::is_tight_budget(f.budget) && roomy(&f) => BLOCK_STREAMING,
-        Some(f) if !tight && f.budget >= 6 << 30 && roomy(&f) => BLOCK_STREAMING,
-        Some(_) => BLOCK_COMPACT,
-        None => BLOCK,
+        Some(f) if !roomy(&f) => BLOCK_COMPACT,
+        Some(f) if crate::cardmem::is_tight_budget(f.budget) => {
+            if !tight && f.budget >= 6 << 30 { BLOCK_STREAMING } else { BLOCK_COMPACT }
+        }
+        Some(f) if f.budget > 12 << 30 => BLOCK_STREAMING,
+        _ => BLOCK,
     }
 }
 
@@ -870,12 +882,73 @@ mod tests {
         // 8 GB GPUs (< 10 GiB budget) must use 32 MiB compact blocks even at low startup usage.
         assert_eq!(select_block_size(None, eight_gb, true), BLOCK_COMPACT);
         assert_eq!(select_block_size(None, eight_gb, false), BLOCK_STREAMING);
-        assert_eq!(select_block_size(None, roomy_12gb, true), BLOCK_STREAMING);
+        // (Fusion 0.7.0) 10 to 12 GiB with room: 64 MiB, the switch or not (vodka 0.7.0, #871);
+        // 128 MiB here before.
+        assert_eq!(select_block_size(None, roomy_12gb, true), BLOCK);
         assert_eq!(select_block_size(None, card(11 << 30, 8 << 30), true), BLOCK_COMPACT);
         assert_eq!(select_block_size(None, card(10 << 30, 12 << 30), true), BLOCK_COMPACT);
         assert_eq!(select_block_size(Some(" 8 "), roomy_12gb, true), 8 << 20);
         assert_eq!(select_block_size(Some("256"), small, true), 256 << 20);
         assert_eq!(select_block_size(Some("7"), small, true), BLOCK_COMPACT);
-        assert_eq!(select_block_size(Some("257"), roomy_12gb, true), BLOCK_STREAMING);
+        assert_eq!(select_block_size(Some("257"), roomy_12gb, true), BLOCK);
+    }
+
+    /// vodka 0.7.0's test (#871). From 10 GiB, or short of room, the rule is
+    /// the same with `LARP_TEXHEAP_TIGHT` or without; under 10 GiB vodka 0.7.0's
+    /// 32 MiB is the switch's (`tight`), and JLVI's default keeps 128 MiB from a
+    /// budget of 6 GiB with room (fusion 0.7.0).
+    #[test]
+    fn vodka_070_blocks_by_budget_and_headroom() {
+        const GIB: u64 = 1 << 30;
+        let card = |budget, used| Some(crate::cardmem::Figures { budget, used, system: 16 * GIB });
+        for tight in [true, false] {
+            assert_eq!(select_block_size(None, None, tight), BLOCK);
+            assert_eq!(select_block_size(None, card(10 * GIB, 0), tight), BLOCK);
+            assert_eq!(select_block_size(None, card(12 * GIB, 0), tight), BLOCK);
+            assert_eq!(select_block_size(None, card(12 * GIB + 1, 0), tight), BLOCK_STREAMING);
+            for (budget, expected) in [(11 * GIB, BLOCK), (16 * GIB, BLOCK_STREAMING)] {
+                let used = card(budget, 0).unwrap().target() - 4 * GIB;
+                assert_eq!(select_block_size(None, card(budget, used), tight), expected);
+                assert_eq!(select_block_size(None, card(budget, used + 1), tight), BLOCK_COMPACT);
+                assert_eq!(select_block_size(None, card(budget, budget + 1), tight), BLOCK_COMPACT);
+            }
+        }
+        // vodka 0.7.0's figures under 10 GiB, with the switch.
+        assert_eq!(select_block_size(None, card(7 * GIB, GIB), true), BLOCK_COMPACT);
+        assert_eq!(select_block_size(None, card(10 * GIB - 1, 0), true), BLOCK_COMPACT);
+        // JLVI's default there.
+        assert_eq!(select_block_size(None, card(7 * GIB, GIB), false), BLOCK_STREAMING);
+        assert_eq!(select_block_size(None, card(10 * GIB - 1, 0), false), BLOCK_STREAMING);
+    }
+
+    #[test]
+    fn launch_block_allows_compaction_after_a_budget_drop() {
+        // #871: the budget fell to 9864 MiB with 10195 MiB in use. The
+        // original 128 MiB blocks left 375 MiB just below the slack gate.
+        let launch = crate::cardmem::Figures {
+            budget: 11175 << 20,
+            system: 11175 << 20,
+            used: 1295 << 20,
+        };
+        for tight in [false, true] {
+            let block = select_block_size(None, Some(launch), tight);
+            assert_eq!(block, BLOCK);
+            assert!(compaction_wanted(1408 << 20, 1033 << 20, block, true));
+        }
+        assert!(!compaction_wanted(1408 << 20, 1033 << 20, BLOCK_STREAMING, true));
+    }
+
+    #[test]
+    fn explicit_block_size_takes_precedence_over_budget() {
+        let small = Some(crate::cardmem::Figures { budget: 5 << 30, used: 0, system: 16 << 30 });
+        let roomy = Some(crate::cardmem::Figures { budget: 16 << 30, used: 0, system: 16 << 30 });
+        for tight in [false, true] {
+            assert_eq!(select_block_size(Some(" 8 "), roomy, tight), 8 << 20);
+            assert_eq!(select_block_size(Some("256"), small, tight), 256 << 20);
+            assert_eq!(select_block_size(Some("128"), None, tight), BLOCK_STREAMING);
+            assert_eq!(select_block_size(Some("auto"), None, tight), BLOCK);
+            assert_eq!(select_block_size(Some("7"), small, tight), BLOCK_COMPACT);
+            assert_eq!(select_block_size(Some("257"), roomy, tight), BLOCK_STREAMING);
+        }
     }
 }

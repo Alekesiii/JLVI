@@ -10,7 +10,7 @@
 // choisi, et le dossier montré à la confirmation.
 
 import { allerA } from "../coquille.js";
-import { type Enfant, type Ton, ajouter, bouton, cellule, el, encadre, erreurBloc } from "../dom.js";
+import { type Enfant, type Ton, ajouter, bouton, cellule, chemin, el, encadre, erreurBloc, etiquette } from "../dom.js";
 import { appeler, attente, messageErreur, t, tAvec } from "./commun.js";
 import type { EtatPartie, LigneVue, ListeProfils } from "./lanceur.js";
 import { confirmer } from "./vues-lanceur.js";
@@ -649,6 +649,108 @@ async function enregistrerPaquet(profil: string, paquet: string, resultat: HTMLE
   try {
     const vue = await appeler<PaquetEnregistreVue>("enregistrer_paquet", { profil });
     remplir(resultat, message("ok", vue.message));
+  } catch (erreur: unknown) {
+    remplir(resultat, erreurBloc(messageErreur(erreur)));
+  }
+}
+
+interface SourceSauvegardesVue {
+  rang: number;
+  dossier: string;
+  resume: string;
+  est_la_source: boolean;
+}
+
+interface SourcesSauvegardesVue {
+  profil: string;
+  sources: SourceSauvegardesVue[];
+  message: string;
+}
+
+interface SourceChoisieVue {
+  profil: string;
+  dossier: string;
+  message: string;
+}
+
+interface ImportSauvegardesVue {
+  profil: string;
+  lignes: string[];
+}
+
+/**
+ * Sous la copie des sauvegardes d'un profil (idée du lanceur vodka 0.7.0) : « Importer les sauvegardes… » (copie
+ * vérifiée de la source, après confirmation, comme `importer-sauvegardes`) et « Chercher des sauvegardes sur ce PC »
+ * (dossiers d'autres lanceurs, en lecture seule, de la sauvegarde la plus récente à la plus ancienne), chacun avec
+ * « Prendre comme source ». La page ne rend que le nom du profil, et pour une source son rang et le dossier montré.
+ */
+export function importSauvegardes(profil: string, source: string, copie: string): HTMLElement {
+  const resultat = el("div", { "aria-live": "polite" });
+  const liste = el("div", { "aria-live": "polite" });
+  const importer = bouton(
+    t("profils.sauvegardes.importer"),
+    () => void importerSauvegardes(profil, source, copie, resultat),
+    "btn",
+    "dossier",
+  );
+  importer.id = "importer-sauvegardes";
+  const chercher = bouton(t("profils.sauvegardes.chercher"), () => void chercherSources(profil, liste, resultat), "btn", "essai");
+  chercher.id = "chercher-sauvegardes";
+  return el(
+    "div",
+    null,
+    el("div", "actions", importer, chercher),
+    el("p", "sous texte-court", t("profils.sauvegardes.aide")),
+    el("p", "sous texte-court", t("profils.sauvegardes.recherche_aide")),
+    liste,
+    resultat,
+  );
+}
+
+async function importerSauvegardes(profil: string, source: string, copie: string, resultat: HTMLElement): Promise<void> {
+  const accord = await confirmer(
+    tAvec("profils.sauvegardes.confirmation_titre", { profil }),
+    tAvec("profils.sauvegardes.confirmation", { source, destination: copie }),
+    t("profils.sauvegardes.confirmer"),
+  );
+  if (!accord) {
+    return;
+  }
+  resultat.replaceChildren(attente());
+  try {
+    const vue = await appeler<ImportSauvegardesVue>("importer_sauvegardes", { profil });
+    remplir(resultat, encadre("ok", null, ...vue.lignes.map((ligne) => el("p", null, ligne))));
+  } catch (erreur: unknown) {
+    remplir(resultat, erreurBloc(messageErreur(erreur)));
+  }
+}
+
+async function chercherSources(profil: string, liste: HTMLElement, resultat: HTMLElement): Promise<void> {
+  liste.replaceChildren(attente());
+  try {
+    const vue = await appeler<SourcesSauvegardesVue>("sources_de_sauvegardes", { profil });
+    const lignes = vue.sources.map((source) => {
+      const action = source.est_la_source
+        ? etiquette("info", t("profils.sauvegardes.est_la_source"))
+        : bouton(t("profils.sauvegardes.utiliser"), () => void choisirSource(profil, source, resultat), "btn", "ok");
+      return el("li", null, chemin(source.dossier), el("p", "sous", source.resume), action);
+    });
+    remplir(liste, message(vue.sources.length === 0 ? "info" : "neutre", vue.message), lignes.length === 0 ? null : el("ul", "puces", ...lignes));
+  } catch (erreur: unknown) {
+    remplir(liste, erreurBloc(messageErreur(erreur)));
+  }
+}
+
+async function choisirSource(profil: string, source: SourceSauvegardesVue, resultat: HTMLElement): Promise<void> {
+  resultat.replaceChildren(attente());
+  try {
+    const vue = await appeler<SourceChoisieVue>("choisir_source_de_sauvegardes", {
+      profil,
+      rang: source.rang,
+      dossier: source.dossier,
+    });
+    messageProfils = vue.message;
+    allerA("profils", { profil: vue.profil });
   } catch (erreur: unknown) {
     remplir(resultat, erreurBloc(messageErreur(erreur)));
   }

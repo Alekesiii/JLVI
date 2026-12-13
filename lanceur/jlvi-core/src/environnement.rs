@@ -248,6 +248,12 @@ impl Lancement {
             .collect()
     }
 
+    /// Avertissements des variables à risque allumées pour cette partie (`LARP_WEATHER_FIX=1` : perte de la carte
+    /// graphique), dans la langue des textes ([`edition::avertissements_risque`]) ; vide pour un lancement ordinaire.
+    pub fn avertissements_risque(&self) -> Vec<String> {
+        edition::avertissements_risque(self.variables_posees())
+    }
+
     /// Arguments joints en une ligne, cités selon les règles de Windows (guillemets si un argument est vide ou
     /// contient une espace, une tabulation ou un guillemet). Sert à l'affichage (essai à blanc, journal) ; le
     /// lancement passe [`Lancement::arguments`] tels quels.
@@ -357,7 +363,8 @@ pub fn est_effacee(nom: &OsStr) -> bool {
 ///   celles du profil) ;
 /// - citées dans `paquet.options_connues` du profil ;
 /// - ni tenues par JLVI ([`RESERVEES`]), ni de code tiers ([`VARIABLES_CODE_TIERS`]), ni un chemin de code
-///   ([`VARIABLES_CHEMIN_DE_CODE`], qui doit mener dans le paquet du profil) ;
+///   ([`VARIABLES_CHEMIN_DE_CODE`], qui doit mener dans le paquet du profil), ni à risque ([`edition::a_risque`] :
+///   `LARP_WEATHER_FIX`, qu'aucune recommandation ne pose) ;
 /// - que le profil ne pose pas lui-même : le profil dit exactement ce qui est lancé, et sa valeur l'emporte.
 ///
 /// Fonction pure.
@@ -368,6 +375,7 @@ pub fn reglages_de_la_machine(profil: &ProfilLancement, reglages: &[(String, Str
             && nom_de_variable_valide(nom)
             && !RESERVEES.contains(&nom.as_str())
             && !VARIABLES_CODE_TIERS.contains(&nom.as_str())
+            && !edition::a_risque(nom)
             && !VARIABLES_CHEMIN_DE_CODE.contains(&nom.as_str())
             && profil.paquet.options_connues.iter().any(|connue| connue == nom)
             && !profil.variables.iter().any(|(pose, _)| pose.eq_ignore_ascii_case(nom))
@@ -984,7 +992,7 @@ mod tests {
     const FICHE_G7: &str = r#"
   LARP_CACHE_DIR=D:\JLVI\paquets\v1.2.6rc2-i2289-lodkey-3844-4630\Larp\cache
   LARP_DATA_DIR=D:\JLVI\paquets\play-g7-data
-  LARP_FRAME_RATE=30
+  LARP_FRAME_RATE=60
   LARP_DLSS_PATH=D:\JLVI\paquets\v1.2.6rc2-i2289-lodkey-3844-4630\Larp\bin\dlss
   LARP_FSR_PATH=D:\JLVI\paquets\v1.2.6rc2-i2289-lodkey-3844-4630\Larp\bin\fsr
   LARP_DS_TRIGGERS=1
@@ -1401,6 +1409,39 @@ mod tests {
             assert_eq!(lancement.code_tiers, [variable]);
             assert_eq!(valeur_de(&lancement.variables, variable), r"D:\mods");
             assert_eq!(valeur_de(&lancement.variables, NO_MODS), "1");
+        }
+    }
+
+    /// `LARP_WEATHER_FIX` (perte de la carte graphique, retiré par MiniXS) : jamais passé par un réglage de la machine,
+    /// même connu du paquet ; posé par un profil qui autorise le code tiers, le lancement en donne l'avertissement,
+    /// dans chaque langue, et seulement à `1`.
+    #[test]
+    fn variable_a_risque_jamais_par_la_machine_et_avertie_au_lancement() {
+        use crate::textes::{Langue, dans_la_langue, texte_avec_dans};
+        let mut g7 = profil(G7);
+        g7.paquet.options_connues.push("LARP_WEATHER_FIX".to_owned());
+        for valeur in ["1", "0"] {
+            let machine = reglages(&[("LARP_WEATHER_FIX", valeur), ("LARP_UPSCALER", "dlss")]);
+            assert!(reglages_de_la_machine(&g7, &machine).is_empty(), "{valeur}");
+        }
+        // Lancement ordinaire : aucun avertissement.
+        let lancement = construire(&g7, &contexte(JEU_SANS_ESPACE, &[], &[])).unwrap();
+        assert!(lancement.avertissements_risque().is_empty());
+        g7.code_tiers = true;
+        for (valeur, averti) in [("1", true), (" 1 ", true), ("0", false)] {
+            let mut avec = g7.clone();
+            avec.variables.push(("LARP_WEATHER_FIX".to_owned(), valeur.to_owned()));
+            let lancement = construire(&avec, &contexte(JEU_SANS_ESPACE, &[], &[])).unwrap();
+            for langue in Langue::TOUTES {
+                let attendu = texte_avec_dans(
+                    langue,
+                    "avertissement.meteo_perte_carte",
+                    &[("variable", "LARP_WEATHER_FIX")],
+                );
+                let lu = dans_la_langue(langue, || lancement.avertissements_risque());
+                let attendus = if averti { vec![attendu] } else { Vec::new() };
+                assert_eq!(lu, attendus, "{valeur:?} {langue:?}");
+            }
         }
     }
 

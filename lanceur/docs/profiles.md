@@ -304,7 +304,7 @@ marked "advanced", only change in advanced mode (`--avance`, or the page's advan
 .\jlvi-launcher.exe parametres lister
 .\jlvi-launcher.exe parametres modifier place_libre_minimum_go 20
 .\jlvi-launcher.exe profil lire JLVI-S
-.\jlvi-launcher.exe profil modifier JLVI-S variables.LARP_FRAME_RATE 30
+.\jlvi-launcher.exe profil modifier JLVI-S variables.LARP_FRAME_RATE 60
 .\jlvi-launcher.exe profil dupliquer JLVI-S JLVI-S-test
 ```
 

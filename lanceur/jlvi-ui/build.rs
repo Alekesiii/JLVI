@@ -49,6 +49,9 @@ const COMMANDES: &[&str] = &[
     "examiner_import_profil",
     "importer_profil",
     "enregistrer_paquet",
+    "sources_de_sauvegardes",
+    "choisir_source_de_sauvegardes",
+    "importer_sauvegardes",
     "a_propos",
     "textes_complements",
     // Fin des compléments.
@@ -92,7 +95,17 @@ const COMMANDES: &[&str] = &[
     // Page des versions, dans À propos (src\commandes_versions.rs).
     "page_des_versions",
     "ouvrir_page_des_versions",
+    "verifier_telechargement",
     // Fin de la page des versions.
+    // Testeurs du PortWatch Lab (src\commandes_lab.rs).
+    "appliquer_protocole_lab",
+    "rapport_lab",
+    "preparation_lab",
+    // Fin des testeurs du Lab.
+    // Serveur Discord du projet, dans À propos et la barre latérale (src\commandes_communaute.rs).
+    "lien_discord",
+    "ouvrir_discord",
+    // Fin du serveur Discord.
 ];
 
 /// Première ligne du `main.js` de remplacement : la construction d'une version publiée la cherche pour refuser

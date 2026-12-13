@@ -69,6 +69,7 @@ fn sources_holds_every_source_but_the_data_entries_once() {
     let mut missing = Vec::new();
     let mut code = 0usize;
     let mut budget = 0usize;
+    let mut amd = 0usize;
     for path in files {
         let name = path
             .strip_prefix(&src)
@@ -95,6 +96,14 @@ fn sources_holds_every_source_but_the_data_entries_once() {
                 "{name}: the loop budget's code is keyed per program, not the translator's identity"
             );
             budget += 1;
+        } else if larp_shader::emit::amd::own_files().contains(&text.as_str()) {
+            // (JLVI 0.6, vodka-rdna) The AMD code's own files: their text keys an AMD host's
+            // translations only (`emit::amd::code_digest`), not every host's.
+            assert!(
+                !in_sources,
+                "{name}: the AMD code is keyed on AMD hosts only, not the translator's identity"
+            );
+            amd += 1;
         } else {
             code += 1;
             if !in_sources {
@@ -108,6 +117,7 @@ fn sources_holds_every_source_but_the_data_entries_once() {
         missing.join(", ")
     );
     assert_eq!(budget, 2, "the loop budget's two files, found by their text");
+    assert_eq!(amd, larp_shader::emit::amd::own_files().len(), "the AMD code's files, found by their text");
     assert_eq!(
         sources.len(),
         code,

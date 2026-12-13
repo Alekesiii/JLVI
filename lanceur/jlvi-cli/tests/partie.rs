@@ -909,6 +909,33 @@ fn essai_montre_ce_qui_serait_lance_sans_rien_lancer() {
     assert!(!installation.racine.join("empreintes.json").exists(), "{tout}");
 }
 
+/// `LARP_WEATHER_FIX=1` (correctif de la météo, retiré par MiniXS après des pertes de la carte graphique) : `essai`
+/// l'avertit, sans rien lancer ; à 0, ou en mode sans échec (qui retire le code tiers), aucun avertissement.
+#[test]
+fn essai_avertit_quand_le_correctif_de_la_meteo_est_allume() {
+    let installation = Installation::nouvelle("meteo");
+    installation.creer_copie();
+    let avertissement = "Attention\u{a0}: LARP_WEATHER_FIX=1 allume le correctif de la météo.";
+    let avec = |valeur: &str| ReglagesProfil {
+        variables: vec![("LARP_WEATHER_FIX".to_owned(), valeur.to_owned())],
+        code_tiers: true,
+        ..ReglagesProfil::scenario("03-partie-3-minutes.txt")
+    };
+    installation.ecrire_profil(&avec("1"));
+    let essai = lancer(&installation, &["essai", "--profil", PROFIL]);
+    let tout = essai.tout();
+    assert_eq!(essai.code, CODE_SUCCES, "{tout}");
+    assert!(essai.sortie.contains(avertissement), "{tout}");
+    assert!(essai.sortie.contains("perte de la carte graphique"), "{tout}");
+    let sans_echec = lancer(&installation, &["essai", "--profil", PROFIL, "--sans-echec"]);
+    assert!(!sans_echec.sortie.contains(avertissement), "{}", sans_echec.tout());
+    installation.ecrire_profil(&avec("0"));
+    let eteint = lancer(&installation, &["essai", "--profil", PROFIL]);
+    assert_eq!(eteint.code, CODE_SUCCES, "{}", eteint.tout());
+    assert!(!eteint.sortie.contains("LARP_WEATHER_FIX=1"), "{}", eteint.tout());
+    assert!(installation.journaux_de_partie().is_empty());
+}
+
 #[test]
 fn mode_sans_echec_prudent_sans_toucher_au_profil_ni_a_parties_csv() {
     let installation = Installation::nouvelle("sans-echec");

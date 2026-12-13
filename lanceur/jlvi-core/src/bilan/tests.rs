@@ -178,7 +178,11 @@ fn bilan_oracle_reel() {
         "Affichage~: fenêtre de jeu 1792x971~; 2 bascules Alt+Entrée, fini en Fen"
     )));
     assert!(lignes[6].ends_with(&nb("~; rendu DLSS 960x544")), "{}", lignes[6]);
-    assert_eq!(lignes.len(), 7);
+    assert_eq!(
+        lignes[7],
+        nb("Fin de partie~: aucune perte de la carte graphique dans le journal")
+    );
+    assert_eq!(lignes.len(), 8);
 }
 
 /// Comparaison facultative avec un lot de journaux et de résultats produits par `play-summary.py`
@@ -294,16 +298,18 @@ fn concat(morceaux: &[Vec<String>]) -> Vec<String> {
 
 #[test]
 fn bilan_auto_test_du_script() {
+    // Le script compare `_measure` ; `resumer` est `summarize`, qui y ajoute `card_lost` ({} : aucune perte).
     let r = resumer(&concat(&[menu_test(), monde_test()])).expect("bilan");
     let voulu = json!({"world_entered_utc": "2026-12-10T11:51:00", "measured_s": 20, "real_fps": 27.5,
         "block_median": 30.0, "block_slowest": 20.0, "hold30_pct": 75, "held": 3, "blocks": 4, "longest_drop_s": 5,
         "blocks_with_100ms": 1, "worst_frame_ms": 120, "draws_mean": 3000, "menu_blocks": 0, "window": "1792x971",
-        "window_from": "frame generation", "alt_enter": 2, "display_last": "Fenetre", "render": "960x544"});
+        "window_from": "frame generation", "alt_enter": 2, "display_last": "Fenetre", "render": "960x544",
+        "card_lost": {}});
     assert_eq!(r.vers_json(), voulu);
     // Le pic de chargement avant le début de la mesure est écarté ; les lignes des menus aussi.
     assert_eq!(
         resumer(&menu_test()).expect("menus").vers_json(),
-        json!({"world_entered_utc": null})
+        json!({"world_entered_utc": null, "card_lost": {}})
     );
     let un_seul = resumer(&concat(&[menu_test(), monde_test()[..3].to_vec()])).expect("une ligne");
     assert!(
@@ -315,11 +321,13 @@ fn bilan_auto_test_du_script() {
     let voulu_p = json!({"world_entered_utc": "2026-12-10T11:51:00", "measured_s": 25, "real_fps": 26.0,
         "block_median": 30.0, "block_slowest": 20.0, "hold30_pct": 60, "held": 3, "blocks": 5, "longest_drop_s": 5,
         "blocks_with_100ms": 2, "worst_frame_ms": 120, "draws_mean": 2750, "menu_blocks": 3, "window": "1792x971",
-        "window_from": "frame generation", "alt_enter": 2, "display_last": "Fenetre", "render": "960x544"});
+        "window_from": "frame generation", "alt_enter": 2, "display_last": "Fenetre", "render": "960x544",
+        "card_lost": {}});
     assert_eq!(rp.vers_json(), voulu_p);
     let texte_pause = texte_bilan("x.log", &rp);
+    // L'avant-dernière ligne : les blocs écartés ; la dernière dit toujours comment la partie a fini.
     assert_eq!(
-        texte_pause.last().map(String::as_str),
+        texte_pause.iter().rev().nth(1).map(String::as_str),
         Some(nb("3 blocs de menu ou de pause écartés (moins de 300 objets par image)").as_str())
     );
     let texte = texte_bilan("x.log", &r);
@@ -357,6 +365,102 @@ fn bilan_auto_test_du_script() {
     );
     assert!(!texte.iter().any(|l| l.contains("taille à la création")));
     assert_eq!(TENUE_IPS, 29.5);
+    // (13/12) La fin de la partie : une carte perdue est nommée (dans le monde et avant lui), une partie propre est
+    // dite propre.
+    let perdue = "\x1b[2m2026-12-13T05:20:01.123456Z\x1b[0m ERROR larp_gpu::host: present error=Some(Error { code: \
+                  HRESULT(0x887A0005) })"
+        .to_string();
+    for (cas, lignes) in [
+        ("dans le monde", concat(&[menu_test(), monde_test(), vec![perdue.clone()]])),
+        ("avant le monde", concat(&[menu_test(), vec![perdue.clone()]])),
+    ] {
+        let texte = texte_bilan("x.log", &resumer(&lignes).expect(cas));
+        assert_eq!(
+            texte.last().map(String::as_str),
+            Some(
+                nb("Fin de partie~: la carte graphique a été perdue (0x887A0005, 1 ligne, première à 05:20:01~UTC)~: \
+                    partie à signaler")
+                .as_str()
+            ),
+            "carte perdue {cas}"
+        );
+    }
+    assert_eq!(
+        texte.last().map(String::as_str),
+        Some(nb("Fin de partie~: aucune perte de la carte graphique dans le journal").as_str())
+    );
+}
+
+/// La règle des pertes du banc (`CARD_LOST_RE`) : chaque code reconnu tel quel, la première ligne qui en nomme un
+/// donne le code et l'heure, toutes les lignes sont comptées ; rien d'autre n'est une perte.
+#[test]
+fn perte_de_la_carte_graphique() {
+    assert_eq!(REGLE_PERTE_CARTE, "0x887A000[4-7]|DEVICE_(REMOVED|HUNG|RESET)");
+    for (ligne, code) in [
+        ("x 0x887A0004 y", "0x887A0004"),
+        ("0x887A0007", "0x887A0007"),
+        ("DXGI_ERROR_DEVICE_REMOVED (0x887A0005)", "DEVICE_REMOVED"),
+        ("0x887A0006 puis DEVICE_HUNG", "0x887A0006"),
+        ("état DEVICE_RESET", "DEVICE_RESET"),
+        ("DEVICE_DEVICE_HUNG", "DEVICE_HUNG"),
+    ] {
+        assert_eq!(perte_dans_la_ligne(ligne), Some(code), "{ligne}");
+    }
+    for ligne in [
+        "",
+        "0x887A0003",
+        "0x887A0008",
+        "0x887a0005",
+        "0x887A000",
+        "device removed",
+        "DEVICE_REMOVE",
+        "DEVICE_",
+        "DEVICE_LOST",
+    ] {
+        assert_eq!(perte_dans_la_ligne(ligne), None, "{ligne}");
+    }
+    let lignes = [
+        "2026-12-13T05:00:00.0Z  INFO larp_gpu::host: rien\n",
+        "\x1b[2m2026-12-13T05:20:01.5Z\x1b[0m ERROR larp_gpu::host: present HRESULT(0x887A0006)\n",
+        "  2026-12-13T05:20:02.0Z ERROR DXGI_ERROR_DEVICE_REMOVED\n",
+        "device removed: DXGI_ERROR_DEVICE_HUNG\n",
+    ];
+    assert_eq!(
+        perte_de_carte(&lignes),
+        Some(PerteCarte {
+            code: "0x887A0006".into(),
+            heure_utc: "05:20:01".into(),
+            lignes: 3,
+        })
+    );
+    // Des espaces avant l'heure sont sautés ; sans heure en tête, « at » est vide.
+    assert_eq!(perte_de_carte(&lignes[2..]).map(|p| (p.heure_utc, p.lignes)), Some(("05:20:02".into(), 2)));
+    assert_eq!(perte_de_carte(&lignes[3..]).map(|p| p.heure_utc), Some(String::new()));
+    assert_eq!(perte_de_carte(&lignes[..1]), None);
+    // Plusieurs lignes, avec et sans heure : le pluriel.
+    let r = resumer(&lignes).expect("bilan");
+    assert_eq!(
+        r.vers_json()["card_lost"],
+        json!({"code": "0x887A0006", "at": "05:20:01", "lines": 3})
+    );
+    assert_eq!(
+        texte_fin(&r),
+        nb("Fin de partie~: la carte graphique a été perdue (0x887A0006, 3 lignes, première à 05:20:01~UTC)~: \
+            partie à signaler")
+    );
+    let sans_heure = resumer(&lignes[3..]).expect("bilan");
+    assert_eq!(
+        texte_fin(&sans_heure),
+        nb("Fin de partie~: la carte graphique a été perdue (DEVICE_HUNG, 1 ligne)~: partie à signaler")
+    );
+    let mut deux = sans_heure.clone();
+    if let Some(p) = deux.perte_carte.as_mut() {
+        p.lignes = 2;
+    }
+    assert_eq!(
+        texte_fin(&deux),
+        nb("Fin de partie~: la carte graphique a été perdue (DEVICE_HUNG, 2 lignes)~: partie à signaler")
+    );
 }
 
 #[test]
@@ -371,6 +475,7 @@ fn bilan_texte_complet_pause() {
         "Objets dessinés par image~: 2~546 en moyenne",
         "Affichage~: fenêtre de jeu 1792x971~; 2 bascules Alt+Entrée, fini en Fenêtre~; rendu DLSS 960x544",
         "4 blocs de menu ou de pause écartés (moins de 300 objets par image)",
+        "Fin de partie~: aucune perte de la carte graphique dans le journal",
     ]
     .map(nb);
     let chemin = dossier_donnees().join("pause.log").to_string_lossy().into_owned();
@@ -382,13 +487,17 @@ fn bilan_textes_sans_mesure() {
     let r = verifier_oracle("demarrage-interrompu");
     assert_eq!(
         texte_bilan(r"journaux\demarrage-interrompu.log", &r),
-        [nb(
-            "Bilan de la partie (demarrage-interrompu.log)~: pas d'entrée dans le monde (jeu fermé dans les menus), rien à mesurer."
-        )]
+        [
+            nb(
+                "Bilan de la partie (demarrage-interrompu.log)~: pas d'entrée dans le monde (jeu fermé dans les menus), rien à mesurer."
+            ),
+            nb("Fin de partie~: la carte graphique a été perdue (DEVICE_REMOVED, 1 ligne)~: partie à signaler"),
+        ]
     );
     let vide = Resultat {
         entree_monde_utc: Some(String::new()),
         mesure: None,
+        perte_carte: None,
     };
     assert!(texte_bilan("x.log", &vide)[0].contains("pas d'entrée dans le monde"));
 }
@@ -408,9 +517,10 @@ fn comportement_1_monde_sans_rythme() {
     let r = verifier_oracle("monde-sans-rythme");
     assert_eq!(
         texte_bilan("monde-sans-rythme.log", &r),
-        [nb(
-            "Bilan de la partie (monde-sans-rythme.log)~: moins de 40~s dans le monde, rien à mesurer."
-        )]
+        [
+            nb("Bilan de la partie (monde-sans-rythme.log)~: moins de 40~s dans le monde, rien à mesurer."),
+            nb("Fin de partie~: aucune perte de la carte graphique dans le journal"),
+        ]
     );
 }
 
@@ -592,7 +702,7 @@ fn erreurs_la_ou_le_script_s_arreterait() {
     ];
     assert_eq!(
         resumer(&hors).expect("bilan").vers_json(),
-        json!({"world_entered_utc": "2026-12-10T12:00:00"})
+        json!({"world_entered_utc": "2026-12-10T12:00:00", "card_lost": {}})
     );
     // Entrée dans le monde à une date impossible.
     let entree = ["2026-04-31T12:00:00.1Z  INFO larp_gpu::host: 25.0 fps, 40.0 ms/frame (x), 2000 draws/frame"];

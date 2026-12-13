@@ -38,9 +38,9 @@ pub fn vue_portable(emplacement: &Emplacement) -> Option<VuePortable> {
 pub struct Identite {
     /// Nom du produit (`app.nom`).
     pub nom: String,
-    /// Version brute, par exemple `0.1.0`.
+    /// Version brute, par exemple `0.2.0`.
     pub version: String,
-    /// Libellé affiché (`a_propos.version`), par exemple « Version 0.1.0 », ou « Version 0.1.0 (ef2b323-2026-12-11) »
+    /// Libellé affiché (`a_propos.version`), par exemple « Version 0.2.0 », ou « Version 0.2.0 (ef2b323-2026-12-11) »
     /// pour une version publiée (`jlvi_core::IDENTIFIANT_VERSION`).
     pub libelle_version: String,
     /// Code de la langue des textes (`fr` ou `en`), pour l'attribut `lang` de la page.

@@ -207,6 +207,10 @@ pub(crate) fn essai_ou_jouer(
             &[("variable", &lancement.code_tiers.join(", "))],
         ));
     }
+    // Variable à risque allumée (`LARP_WEATHER_FIX=1` : perte de la carte graphique), pour `essai` comme pour `jouer`.
+    for avertissement in lancement.avertissements_risque() {
+        sorties.ligne(&avertissement);
+    }
     if options.essai {
         afficher_essai(sorties, &profil, &config, &lancement);
     }
@@ -1201,6 +1205,7 @@ mod tests {
             "cli.fin_illisible",
             "cli.statut_alerte",
             "avertissement.code_tiers",
+            "avertissement.meteo_perte_carte",
             "avertissement.shaders_quand_meme",
             "confirmation.jouer_quand_meme.texte",
             "refus.copie_inachevee",

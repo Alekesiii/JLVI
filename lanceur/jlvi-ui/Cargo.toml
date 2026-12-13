@@ -27,7 +27,8 @@ windows-sys = { workspace = true, features = [
     "Win32_Foundation",
     "Win32_Security",
     "Win32_System_Threading",
-    # ShellExecuteW (verbe « open ») : page des versions ouverte dans le navigateur, sans requête de JLVI.
+    # ShellExecuteW (verbe « open ») : page des versions et invitation Discord du projet ouvertes dans le navigateur,
+    # sans requête de JLVI (src\navigateur.rs, liste blanche fermée).
     "Win32_UI_Shell",
     "Win32_UI_WindowsAndMessaging",
 ] }

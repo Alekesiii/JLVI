@@ -233,22 +233,12 @@
       "cas": [
         {
           "si": { "frequence_connue": false },
-          "reglages": { "LARP_FRAME_RATE": "30" },
+          "reglages": { "LARP_FRAME_RATE": "60" },
           "raison": "recommandation.raison.ips_frequence_inconnue"
         },
         {
-          "si": { "frequence_hz_sous": 55 },
-          "reglages": { "LARP_FRAME_RATE": "25" },
-          "raison": "recommandation.raison.ips_moitie"
-        },
-        {
-          "si": { "frequence_multiple_de": 30 },
-          "reglages": { "LARP_FRAME_RATE": "30" },
-          "raison": "recommandation.raison.ips_multiple_30"
-        },
-        {
-          "reglages": { "LARP_FRAME_RATE": "30" },
-          "raison": "recommandation.raison.ips_synchronisation_adaptative"
+          "reglages": { "LARP_FRAME_RATE": "60" },
+          "raison": "recommandation.raison.ips_maximum"
         }
       ]
     }

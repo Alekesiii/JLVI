@@ -1,12 +1,16 @@
 # Changelog
 
+## JLVI 0.6.0 — vodka v0.7.0 merged, launcher 0.2.0
+
+JLVI 0.6.0 merges vodka v0.7.0 into JLVI, keeps every JLVI fix of 0.5.x, adds four stability fixes ported from MiniXS v2.2.0-rc.5 (ray-tracing build bounds, safe views, a guard for geometry chunk moves, mouse buttons that stayed held) and comes with the JLVI launcher 0.2.0 and its PortWatch Lab protocol preset. See the [v0.6.0 release notes](https://github.com/Alekesiii/JLVI/releases/tag/v0.6.0) for the requirements and the results; the detailed list of JLVI changes follows below.
+
 ## JLVI 0.5.3 — first public release (2026-12-13)
 
 First public release of JLVI. See the [v0.5.3 release notes](https://github.com/Alekesiii/JLVI/releases/tag/v0.5.3) for the GPU device-removal fix (`LARP_RT_DEFER_UNMAP` now defaults to never), the measured results and the requirements.
 
 ## JLVI — changes from vodka
 
-JLVI started from vodka v0.5.5 (commit `8c65543`) and has merged vodka v0.6.0 (`88d765f`, see [vodka v0.6.0 merged](#vodka-v060-merged)), then v0.6.1 and v0.6.3 (`a3afc7a`, `b419376`, see [vodka v0.6.1 to v0.6.3 merged](#vodka-v061-to-v063-merged)). Version 0.1.0 in `Cargo.toml`; no JLVI release has been published yet. This entry lists what JLVI changes; the vodka history it builds on follows below, unchanged except for removed links.
+JLVI started from vodka v0.5.5 (commit `8c65543`) and has merged vodka v0.6.0 (`88d765f`, see [vodka v0.6.0 merged](#vodka-v060-merged)), then v0.6.1 and v0.6.3 (`a3afc7a`, `b419376`, see [vodka v0.6.1 to v0.6.3 merged](#vodka-v061-to-v063-merged)), then v0.7.0 (`ad61e45`). Version 0.1.0 in `Cargo.toml`; no JLVI release has been published yet. This entry lists what JLVI changes; the vodka history it builds on follows below, unchanged except for removed links.
 
 Every port names its source commit in its own commit message. The gains reported upstream were measured on other PCs: JLVI states none of them as its own, and each change is meant to be measured on your PC, one at a time.
 
@@ -170,9 +174,147 @@ Five pull requests of skuza-oss/vodka that were still open (not merged into vodk
 - **Interface targets at half size (PR #944, MrHumanRebel, `aa6dddd`, from LarpCity PR #5694), off by default:** `LARP_UI_HALF` (on a card under 10 GB with a display of 1080 lines or fewer, the 4K interface targets and depth target at 1920x1080, the draws into them halved). A 2560x1440 display is never halved.
 - **Tests:** each PR's tests are kept (adapted to the switches), and JLVI adds a test per switch that its default keeps the path of before; each was seen failing on the code before the fix or on a mutation, then passing.
 
-## Vodka history (v0.6.3 and earlier)
+### Ported from vodka-rdna (AMD Radeon fork of vodka)
+
+[VGLALALA/vodka-rdna](https://github.com/VGLALALA/vodka-rdna) (GPL-3.0-or-later), forked from vodka v0.5.5 and merged with vodka v0.6.1; vodka 0.7.0 had already taken its Radeon support up to its v1.2.3. Ported on 13/12 up to its v1.4.1-pre.1 (`9cd83d0`); each commit names the vodka-rdna commit, its author (VGLALALA / Sting Zhang, lalatarkas, and the projects they cite: larp-amd by iceboerg00, ReVictory-RDNA3, port-gellhorn, larp-nomesh-patch, SousaTrashBin/larp, VictoryX-dev/Revive, AMD's Anti-Lag 2 SDK under MIT). Rule: **an NVIDIA card keeps JLVI 0.6.0's paths**. An AMD-only change runs only on an AMD host; a change for every card is behind a switch that is off on NVIDIA unless asked (a "vendor" switch is on by default on AMD, as vodka-rdna, and off elsewhere; `1`/`0` decide on any card); a pure fix with a test is on. Every switch says its state in the log at the start.
+
+- **Translation cache kept on NVIDIA:** vodka-rdna's AMD translator code sits on `// @amd` lines and in files outside the translator's sources; it is keyed on AMD hosts only (`hash_amd_settings`), so NVIDIA and Intel cards keep every cached translation (proof against 12e39f1: the identity text of the 43 key files is unchanged).
+- **DirectStorage (`add5f88`), on:** a read Windows refuses for want of a resource (errors 8, 14, 1450-1453, 1455) is made again after a wait, 1.5 s at most per request (issue #16: hundreds of failed reads, then the title's assertion). `LARP_DSTORAGE_RETRY=0` turns it off.
+- **Card memory past the system's budget (`9cd83d0`, `LARP_VRAM_OVER_BUDGET`, vendor):** the streaming pressure may rise to 4 (not 2) while the card's use is past the OS budget, and every card heap empty for a second goes (8-10 GB cards paging at 5-7 fps).
+- **Low-4GiB address guard (`9cd83d0`, `LARP_LOW_VA_GUARD`, off on every card):** a reservation below 4 GiB at launch, let go when a 32-bit `XMemVirtualAlloc` fails, which is then made again (warm starts ending at frame 0 on `0x80000003`).
+- **Ray tracing on AMD (`9cd83d0`, `aa1e59c`, `6b35050`):** global UAV barriers on what the title wrote (`LARP_RT_GLOBAL_BARRIERS`, vendor); the first tracing frames held back, 60 on AMD (`LARP_RT_HOLD_FRAMES`); in-place updates keep `ALLOW_COMPACTION` on AMD only, as D3D12 asks.
+- AMD: five pixel programs that removed the device (0x887A0006) leave at their kill by default, and SCC joins are no longer widened on AMD (`e48536b`, larp-amd PR #419).
+- AMD: NaN/Inf-safe fast float math (0x19, no FAST_MUL_LEGACY) on RX 6000/7000, full fast math kept on RX 9000; `LARP_AMD_FAST_FP=1/0` forces either (`91aa79c`, `c9d5ed1`, `72a4ee1`).
+- AMD: branches on a negated condition are rewritten on the plain condition, and the classifiers' tile flags default to R32_UINT on AMD (`6b35050`, larp-amd 5414ec2).
+- AMD: a test repeated behind a "not found" join is folded (ped and animal RT skinning; `1d86ea3`, larp-amd PR #1026).
+- AMD: the breakable-glass prepass is no longer made on RX 6000, where the startup precompile hung (`1d86ea3`, #41, #47).
+- Tools: `LARP_PIPELINE_TRACE=<file>` notes each pipeline begun and ended; `LARP_HOST_WAVE=32|64` forces the translation's wave width (`c469a5f`, `1e96b93`).
+- AMD Anti-Lag 2 on Radeon cards (`3844904`, `1d23ea2`; AMD Anti-Lag 2 SDK, MIT): the driver delays each game tick and gets the frame-generation markers. On by default on AMD and paused while frame generation runs (`LARP_ANTILAG_WITH_FG=1` keeps it). Set with `anti_lag` in settings.ini or `LARP_ANTI_LAG`; not shown in the menus. Never used on other vendors.
+- FSR frame generation fixes, vendor switches: drawn at the back buffer's real size with bars (`LARP_FG_FIT`, `c9f396f`); old pictures and feature released on a change (`LARP_FG_LET_GO`, `00ca6b0`); cadence guard against stalls and hitches (`LARP_FG_CADENCE`, `1007597`); reset on unmarked camera jumps (`LARP_FG_CAMERA_CUT`, `82f9bf4`); own presents at interval 0 with tearing (`LARP_FG_PRESENT_NOW`, `feb5033`); a late pacer shows only the newest due picture (`LARP_FG_TAKE_DUE`, `4bc17a6`).
+- `LARP_FSR_FG_VERSION` picks the FidelityFX frame-generation provider independently of the upscaler (`afcc18f`, lalatarkas).
+- Even frame starts after a missed tick, and FSR 2x paced from GPU completion (`LARP_EVEN_PACING`, vendor; `c4c4647` by lalatarkas and `72a4ee1`).
+- The layer's own swap chain has 3 buffers on AMD and keeps 2 elsewhere; `LARP_SWAP_BUFFERS=2..4` on any card (`e501110`, from larp-amd b4cab91).
+- `LARP_4K_UI_PLANE=1` keeps the HUD as a separate plane with FSR frame generation at 3840x2160, with its back-buffer budget (`1e6f8c4`, lalatarkas).
+- Fed heap in CPU-visible card memory (`LARP_HEAP_DIRECT`): unset, on for AMD cards (`5b8061e`, Revive #106), off elsewhere as before.
+- `LARP_WAIT_SPIN_US=<1..200>`: the title's non-alertable WaitForSingleObject(Ex) poll briefly before blocking; off (not hooked) by default (`5b8061e`, Revive #106).
+- Adaptive reads and uploads (`LARP_ADAPTIVE_IO`, vendor): DirectStorage staging floor by system RAM and capped default workers, spare upload arenas kept 60 s, late texture reads on a per-texture sharded pool; `LARP_DSTORAGE_STAGING_MB`, `LARP_STAGING_IDLE_MS`, `LARP_TEXEVENT_THREADS` apply on any card when set (`ff63505`, Revive #107).
+- Tighter owned-copy slabs on cards under 10 GiB (`LARP_COPY_SLAB_TIGHT`, vendor); `LARP_COPY_SLAB=0` places every owned copy on its own (`9cd83d0`, `72a4ee1`).
+- Sharper textures on AMD: the title's secondary LOD bias (`LARP_SECONDARY_BIAS`, vendor) and anisotropic samplers at 16x (`LARP_ANISOTROPY`; raised blobs are named apart, no name changes on NVIDIA) (`abd7f39`, after SousaTrashBin/larp).
+- Shadow draws wait for their pipeline instead of being skipped (`LARP_SHADOW_WAIT`, vendor) (`35afbfb`, after SousaTrashBin/larp 908203b).
+- `LARP_D3D12_DRED=hw` without auto-breadcrumbs when `LARP_DRED_HW_LIGHT=1` (`4a4dec9`).
+- `LARP_FRAMETIMES=<file>`: every present interval written, for benchmarks (`2ca7a69`, ReVictory-RDNA3).
+- Skip the title's Bink movies on request, the intro movie included: `LARP_SKIP_INTRO=1`, or `LARP_SKIP_BINK=1|all` (`9b0b63d`, MiniXS). Off by default.
+- `LARP_DEFER_UPSCALER_RESET=1` keeps F10 upscaler and render-scale changes for the next start (`3c38fcc`, lalatarkas). Off by default.
+- Resolution offers 5120x1440, 3840x1600 and 2560x1080 through the hosted any-resolution patches (`58caaa3`).
+- `LARP_PIPELINE_LIST=1`: a fresh cache takes a shipped list of the title's pipelines, and `prepare-shaders` stores the containers it names from the user's own game files (`792daea`). Off by default.
+- **Not ported yet:** the deferred swap of the BLAS a rebuilt-in-place top level holds (`9cd83d0`, a pre-release), the slotfree release hold with its t255 guard (`1d86ea3`, larp-amd PR #209), committed ray-query fields read only after a hit (`18c5722`), RADV wave64 facial animation (`50865a8`, Linux), the FSR frame-generation swap-chain proxy (`04d66b4`) and HUD-less capture (`cc81af5`, `4d0c6d9`), pacing from GPU completion (`9cbe23f`), DCC/HTILE kept on SRV layouts (`098203d`), the game's "Default" bindings (`19f5131`) and the Chinese F10 menu (`72a4ee1`).
+
+### Ported on 13/12, evening (larpcity, MiniXS, larp-amd; off by default)
+
+Nine ports on JLVI 0.6.0 (`12e39f1`), merged beside the vodka-rdna ports; each commit names its source commit and author. One is a pure fix and is on; every other change is behind a switch that is off unless set to `1` (`on`, `true`, `yes`): off, the path is JLVI 0.6.0's. Each switch says its state in the log at the start and is runtime-only for the warm manifest; none changes a translation, so no shader or pipeline cache is invalidated.
+
+- **Render targets in a heap of their own (`LARP_COMMITTED_RT_PLACED_TEST`):** a one-sample 2D render target in R8G8B8A8_UNORM, _SRGB, B8G8R8A8_UNORM or R10G10B10A2_UNORM that would be committed is placed at offset 0 of a heap of its own, discarded and cleared to 0 on a queue of its own; a refused step makes it committed as before, and after a failed submission every later one is (larpcity #3285, PR #4573 by Rudra, `512cfb7a63`, `d063ce6aae`). On the NVIDIA driver of that issue, a committed one took three times its allocation size of card memory.
+- **Alias copy plans checked (`LARP_ALIAS_CHECK`):** the copy plan of a view the title placed in a texture's memory in another format is checked at each use against the textures under the view now, and made again where their size, format, levels or layers changed (larpcity #1998, `5345a1c960` by egemego).
+- **The pipeline hold ends when nothing moves (`LARP_PIPELINE_HOLD_STUCK`):** with pipelines waiting and none made for 180 s, the log says what the workers and the queue are at, and the title's hold for its pipelines ends (larp-amd 4.7.3, `3b762b7915` by iceboerg00; issues 1140 and 1142).
+- **The weather hooks' risk said (`LARP_WEATHER_FIX`, unchanged, off):** the switch says its state at the start; when it is on, a warning names the device-removal crashes after which MiniXS v2.2.0-rc.4 removed these hooks (MiniXS PR #668, `c65610be70`, reports by RogueAnubis). Nothing is removed.
+- **Windows' memory said at the start (`LARP_MEMORY_CHECK`):** RAM, commit limit and what is left of it, and the page files' sizes, with a warning when their size is fixed and RAM and page file together are under 56 GB (after larp-amd 4.7.3's launcher check, issues 1116, 1149 and 1151; written anew, that code not being published). A read only: nothing the layer does changes.
+- **A released resource's kept views retired at once (`LARP_RETIRE_RELEASED_VIEWS`):** when the title releases a resource, its kept views are retired then, outside the views' lock, instead of holding its host copy for up to four sweeps (larpcity #6491, `3384f9f0` by ExzoTikStyle, after #4831 by ZorionTen and Altroo; fixes larpcity #4810).
+- **Unsent mip levels read with streaming loads (`LARP_MIPS_UPLOAD_STREAM`):** a level not yet sent to the card is read from its write-combined upload memory with aligned AVX2 streaming loads where the processor and the rows allow (the same bytes in the same order), else as before (larpcity #6555, `fad4e5d2` by vanya890 with owsware).
+- **Shader dumps keep the warm manifest (on):** `LARP_SHADER_SAVE=<folder>` is runtime-only, so a run that dumps shaders no longer starts cold (larpcity #6482, `485281ae` by mihalij).
+- **WDDM residency priorities by tier (`LARP_RESIDENCY_PRIORITY`):** render, depth, frame-generation and sharpening targets and the card's placed-buffer heaps at HIGH; UAV resources and CPU-visible card memory between NORMAL and HIGH; read-only textures and streamed geometry chunks unchanged; upload, read-back and shared memory at LOW (MiniXS v2.2.0-rc.6, PR #679 by Androtim, `5cdc5e848b`, from larpcity #1450). `LARP_RESIDENCY_ALIAS_POOL` (the alias pool at HIGH, on, larpcity #4650) is runtime-only too now.
+
+## Vodka history (v0.7.0 and earlier)
 
 The entries below are vodka's (by skuza). They describe vodka and its launcher; the launcher, its updater, its installer, its mirror and its community links are not part of JLVI.
+
+## 0.7.0 - Camera controls, background saves and experimental Radeon support
+
+### Camera and launcher
+- Resize the F9 performance overlay from Graphics or F10 → Picture to keep more of the HUD visible. Thanks to Christopher-Sundeby (#936).
+- Accept both `vodka nv-profile` and `vodka nvprofile` so third-party launchers can use either spelling. Thanks to rinsrevenge (#906).
+- Suggest verifying game files when repeated `packs.rpf` read failures immediately precede the matching crash (#927).
+- Include the interface and tile padding when expanding Series X ultrawide back buffers. At 5440×1440 the output alone exceeded the old budget by 512 KiB (#940).
+- Choose 3440×1440 directly in Resolution. VODKA applies the ultrawide fixes automatically. Thanks to pskocir (#933).
+- F10 saves Reflection Quality changes for the next launch to avoid a live renderer reset reported before a crash (#931). Ultra remains available.
+- Roll back to a previous stable VODKA release from Game & Paths. Verify the download and matching launcher and runtime before replacing files. If file replacement fails or Windows cannot start the new launcher process, the updater tries to restore the previous files.
+- Choose Full, Balanced or Fast shader preparation. Show progress during discovery, explain incompatible processors, and offer optional GPU crash details.
+- Adjust first-person FOV in Graphics or the F10 menu on the supported 1.0.2.1 game executable. Use Default for the original view. The slider uses horizontal degrees at 16:9.
+- Manage native mods and detected VISE plugins and scripts from **Mods**. Check folder conflicts and disable native mods separately.
+- Added shortcuts to repair Direct3D 12 or choose a supported game folder when startup fails. Opening the shader cache now waits for folder changes to save. Thanks to Altroo (#602, #634).
+- Start on Play, review PC recommendations in the background, and find save imports and shader files directly from Game & Paths. Check required paths before preparing shaders.
+- Use consistent switches, keyboard navigation and localized labels. Runtime recommendations follow graphics settings and flag files that need repair.
+- Detect incomplete bundled shader packs, retain shader preparation results, and prevent multiple keys on single-key actions. Keep existing save locations and recognize more save folder layouts.
+- Increased the default worker stack on Windows to prevent stack overflows during shader translation and gameplay. Thanks to rinsrevenge (#905).
+- Scan large shader files in smaller chunks to limit memory use during preparation.
+- Windows Setup now estimates its size from the packaged files, skipping scans of installed mods and caches. The updater writes all files before replacement and preserves files changed by another program during rollback.
+- Release scripts check for NSIS early, handle bracketed checkout paths, restore unset build variables in PowerShell 7 and stop before pushing to the mirror if GitHub release lookup fails.
+
+### Compatibility preview
+- Added experimental Radeon support based on VGLALALA/vodka-rdna, with contributions from SousaTrashBin, ReVictory-RDNA3, shadow9owo and LarpCity. Shader preparation and play use the same adapter policy.
+- Backported reflection and ray tracing fixes from vodka-rdna v1.2.3, including work by SousaTrashBin and frontier.
+- Restored the car glass shader on selected RX 6000 and 7000 cards. It stays off by default on RX 9000 and unrecognized Radeon cards. Radeon texture remapping now waits for outstanding GPU copies.
+- Added a Radeon shader compiler safeguard from iceboerg00 and vodka-rdna. On native Windows, certain read faults in `amdxc64.dll` during shader preparation or play now return a pipeline creation error. Affected effects may still be missing.
+- Added experimental Linux command-line support through Proton with umu or Wine with vkd3d-proton. A compute test passed on integrated Radeon graphics under Windows. Gameplay on Linux and Radeon still needs testing.
+- CPU shader translations will rebuild once. Keep your existing cache so unaffected driver pipelines can be reused.
+
+### Stability and controls
+- Correct the allocation of local ray-traced shadow samples and the handling of shadow masks on GPUs that process 32 lanes at a time. These changes target grainy columns and square blocks in shadows.
+- Prepare the Super Resolution fallback when Ray Reconstruction first succeeds and enough GPU memory is available. Discard old reflection inputs on a camera reset.
+- Reduce repeated work when checking large NVIDIA shader-cache mappings, preparing graphics descriptors and waiting for command lists.
+- Reuse GPU scratch buffers by size within the existing memory limit. Thanks to Altroo (#909).
+- Release the audio mixer lock when no output is available. Thanks to SlyWater (#930) and larpcity/larp#211.
+- Skip redundant Ray Reconstruction work and refresh its inputs when a complete set of render targets follows an incomplete one. Thanks to Altroo (#695).
+- Limit how long upload requests wait for another thread to reserve memory. Thanks to otormund (#677).
+- Control aircraft throttle with W/S and pitch with Shift/Ctrl. Press G for landing gear. Rebind these controls from the launcher or F10.
+- Reuse command buffers and free pending uploads when a recording is discarded. Avoid reading a released resource when clearing a graphics descriptor (#910).
+- Prevent delayed work from running on a newer request after the game reuses an asynchronous operation. Thanks to s3lverd (larpcity/larp#4913).
+- Reduce repeated work when uploading data and looking up texture descriptors. Release excess temporary storage after large batches.
+- Added an optional memory threshold for extra GPU copies. Thanks to dazacode (#919), larpcity/larp#1162 and Kelvaroq.
+- Use smaller texture memory blocks when the GPU budget is tight. This reduces unused space without lowering texture detail.
+- Identify crashes inside the AMD shader compiler during shader preparation when Windows reports the faulting module.
+- Keep the original crash report when C++ exception details are missing or unreadable, or when the launcher closes its log pipe (#894).
+- Include copy time and data volume in individual hitch reports to help investigate frame drops (#315).
+- Prevent copied button prompts from reusing character IDs and handle cache folders with missing path components.
+- Auto now accepts PlayStation input alongside idle controllers and sends vibration to one controller at a time. Thanks to rinsrevenge (#898).
+- Hold and adjust LT and RT independently on the keyboard, including in single-trigger minigames. Use U for LT and O for RT. Add Alt outside detected trigger pairs. Thanks to joldibaev (#667) and fuloskop (larpcity/larp#1579) for the analog trigger work and ideas (#619, #650, #891).
+- Driving and motorcycle prompts now account for handbrake, horn and lean bindings. On the standard layout, use **X** for controller X and **E + X** for Right + X. Space remains the handbrake (#920).
+- When the launcher detects an existing TrueKeys installation, Play routes mouse input through the game window unless you chose a different route. Thanks to rinsrevenge (#400).
+- Choose **Auto**, **Native** or **SDL** under **Controls → DualSense Controller → PlayStation input**. Try SDL if your controller stops responding (#862, #924). Thanks to Altroo (#635).
+- Write saves on a separate worker so the game can keep rendering during disk writes. Save operations stay in order and report success only after the files are committed.
+- Preserve old saves during migration, keep deleted slots from reappearing and rank imports by the newest readable save. F10 keeps unrelated settings and lets you retry failed saves.
+- Limit background pipeline work when memory runs low, check memory separately for used and unseen pipelines, and wake workers that can run queued jobs. Count failed jobs so compilation can finish after a worker error.
+- Shut down the game when its window closes or disappears to reduce crashes on exit.
+- Apply mouse sensitivity shortcuts only after saving succeeds. Preserve edits made in the settings file.
+- Log a warning when save storage or quota checks fail, without including file paths or player identifiers (#942).
+- Check each listed save file before pruning an older version. Stop imports with unreadable save containers and show which ones need another backup (#886).
+- Allow Shift to trigger repeated taps on foot when assigned to both Run and Auto-Sprint. Keep Enter available for menus.
+- Follow the active controller layout for keyboard and mouse play. Keep menu confirmation separate and use N for the horn by default so leaning with Ctrl stays quiet.
+- Respect zero Vibration & Haptics Strength and clear queued controller effects. Improve mouse input during long frames.
+- Retry failed archive reads and recover short zlib trailers only when the full record and checksum verify. Thanks to ifaftertime for the report (#827).
+- Fixed a cause of striped reflections when Global Illumination is set to Ultra. Thanks to MarkPorohnja (#902) and zeldapkmn (larpcity/larp#5225).
+- Corrected ray start distances, shader rounding and texture detail queries for array textures. Thanks to Jaerin (#893).
+- Extended the indirect lighting dispatch limit to cover native 4K. Thanks to jokinclown1 (#502), KleynArt (#601) and upstream LarpCity. Diagnostic builds flag oversized lighting requests when command lists are reused. Thanks to rinsrevenge (#904).
+- Reduced memory use during pipeline preparation, removed redundant work, and fixed stale descriptor handling. Rewrote the tiled shadow shader to address runaway driver memory use on Blackwell. Older and unrecognized packs retain the workaround on Windows drivers 616.00 through 620.99. Thanks to ly05010419 (#939), jstBRA (larpcity/larp#5603) and KleynArt (#585).
+- Improved save recovery, storage checks, audio fallback, Windows startup errors and ultrawide output handling. On the supported Series X 1.0.2.1 executable, enable the optional parachute recovery guard with `LARP_PARACHUTE_GUARD=1`.
+- Improved driving input, short clicks, trigger minigames, and the accuracy of frame-time and frame-generation readouts.
+
+### Contributors
+- Shadow rendering, upscaler fallback and CPU optimizations adapted from Xmarc / recompdev's Tequila v0.2.0. Thanks to Hoernchen (larpcity/larp#3958), megafist-dragon (#468), ZerefDragnee1l (larpcity/larp#3765) and vaststudios (#641, #669).
+- Windows ultrawide tests — fromthemoonx (#564). Linux build testing — portastorta.
+- Keyboard tap tests — mihalij (larpcity/larp#3596) and byburak3525 (larpcity/larp#3364). Camera research references — ChuangHoward902 and erfet.
+- Keyboard flight controls — Altroo (#656) and rinsrevenge (#896).
+- Deferred command recording and recycling — Altroo (#844, #889).
+- Launcher translations and coverage tests (#842) and log attachment checks from #830 — kstaff123.
+- Upload batching and descriptor lookups — Altroo (#758, #870) and parts of mpea3’s overlap handling (#435).
+- Texture memory sizing — adapted from huesss (#793), with measurements informed by x0sman (#547) and the hospital report (#871).
+- Paths, cache and decoder tests, prompt graphics and crash reporting — kstaff123 (#834, #835, #836, #837, #861).
+- Installer, release scripts, updates and save recovery — kstaff123 (#828, #829, #858, #859) and SovietBearz0r (#848).
+- Pipeline preparation and shutdown — kstaff123 (#857), Altroo (#743, #854), rinsrevenge (#385, #402) and vaststudios (worker scheduling from #670).
+- Shader preparation, diagnostics and launcher fixes — v8816 (#805, #806), Altroo (#737, #804), MaybeMeibeMaybi (#819), rinsrevenge (#411) and kstaff123 (#838, #839, #840).
+- Launcher, packaging and saves — Nickollasgarroio (#790), Yoshi-233 (#749, #752, #755, #776), Altroo (#600, #612, #613, #628, #634), druvrmenon (#788) and rinsrevenge (#399).
+- Linux and graphics — XiRIseven (#204), freasy (#356), theolindqvistcode (#745, #746), justr4mzi (#527), KleynArt (#585, #591), Robilol (#598), Altroo and outcome (#651), adwen-007 (#729), rison1337 (#443), OmarAlaaeldein (#721), and vaststudios (#641).
+- Pipelines and shaders — Altroo (#698, #701, #708, #716, #726, #765, #780, #783), Yoshi-233 (#754, #766, #767, #768, #771, #773, #774) and brunofgmag (#503).
+- Input and stability — borxR (#802), LarpCity, aqu1nex (#528, #532), joldibaev (#667), Yoshi-233 (#769), Sans0001010 (#719) and bakdakonusuruz (#556). Some contributions were adapted or used for regression coverage.
 
 ## 0.6.3 - First menu input and reflections
 

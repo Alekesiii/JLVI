@@ -1022,14 +1022,18 @@
       "cible": "profil",
       "libelle": "LARP_FRAME_RATE",
       "cle_libelle": null,
-      "description": "Target frames per second (30, 40, 60, or 1 to 1000). If not set, the game keeps its own frame rate.",
+      "description": "Frame-rate cap: 20, 30, 40 or 60, the highest the layer accepts. If not set, the game keeps the cap saved in its settings.",
       "cle_description": "parametres.variable.larp_frame_rate",
       "genre": {
-        "genre": "entier",
-        "minimum": 1,
-        "maximum": 1000
+        "genre": "choix",
+        "valeurs": [
+          "20",
+          "30",
+          "40",
+          "60"
+        ]
       },
-      "texte_genre": "a whole number from 1 to 1000",
+      "texte_genre": "one of these values: 20, 30, 40, 60",
       "obligatoire": false,
       "defaut_possible": true,
       "defaut": null,
@@ -1145,6 +1149,37 @@
         "genre": "interrupteur"
       },
       "texte_genre": "0 or 1",
+      "obligatoire": false,
+      "defaut_possible": true,
+      "defaut": "0",
+      "texte_defaut": "0, the layer's value when the variable is not set",
+      "redemarrage": "partie",
+      "texte_redemarrage": "takes effect at the next session",
+      "avance": false,
+      "modifiable": true,
+      "ecriture": false,
+      "code_tiers": false,
+      "tenue": false,
+      "connue": true,
+      "suggestion": null
+    },
+    {
+      "cle": "variables.LARP_VSYNC",
+      "cible": "profil",
+      "libelle": "LARP_VSYNC",
+      "cle_libelle": null,
+      "description": "1 waits for the screen refresh (VSync): no tearing, a little more latency. vodka 0.7.0 and the JLVI layer.",
+      "cle_description": "parametres.variable.larp_vsync",
+      "genre": {
+        "genre": "choix",
+        "valeurs": [
+          "0",
+          "off",
+          "1",
+          "on"
+        ]
+      },
+      "texte_genre": "one of these values: 0, off, 1, on",
       "obligatoire": false,
       "defaut_possible": true,
       "defaut": "0",
@@ -1349,6 +1384,38 @@
       "defaut_possible": true,
       "defaut": "off",
       "texte_defaut": "off, the layer's value when the variable is not set",
+      "redemarrage": "partie",
+      "texte_redemarrage": "takes effect at the next session",
+      "avance": false,
+      "modifiable": true,
+      "ecriture": false,
+      "code_tiers": false,
+      "tenue": false,
+      "connue": true,
+      "suggestion": null
+    },
+    {
+      "cle": "variables.LARP_PANEL_SCALE",
+      "cible": "profil",
+      "libelle": "LARP_PANEL_SCALE",
+      "cle_libelle": null,
+      "description": "Size of the F9 measurements panel: smaller covers less of the HUD. vodka 0.7.0.",
+      "cle_description": "parametres.variable.larp_panel_scale",
+      "genre": {
+        "genre": "choix",
+        "valeurs": [
+          "75%",
+          "100%",
+          "125%",
+          "150%",
+          "200%"
+        ]
+      },
+      "texte_genre": "one of these values: 75%, 100%, 125%, 150%, 200%",
+      "obligatoire": false,
+      "defaut_possible": true,
+      "defaut": "100%",
+      "texte_defaut": "100%, the layer's value when the variable is not set",
       "redemarrage": "partie",
       "texte_redemarrage": "takes effect at the next session",
       "avance": false,
@@ -1590,6 +1657,36 @@
       "suggestion": null
     },
     {
+      "cle": "variables.LARP_XESS_FG",
+      "cible": "profil",
+      "libelle": "LARP_XESS_FG",
+      "cle_libelle": null,
+      "description": "Frames made by XeSS frame generation (2, 3 or 4), when the generator is xess.",
+      "cle_description": "parametres.variable.larp_xess_fg",
+      "genre": {
+        "genre": "choix",
+        "valeurs": [
+          "2",
+          "3",
+          "4"
+        ]
+      },
+      "texte_genre": "one of these values: 2, 3, 4",
+      "obligatoire": false,
+      "defaut_possible": true,
+      "defaut": null,
+      "texte_defaut": "not set",
+      "redemarrage": "partie",
+      "texte_redemarrage": "takes effect at the next session",
+      "avance": false,
+      "modifiable": true,
+      "ecriture": false,
+      "code_tiers": false,
+      "tenue": false,
+      "connue": true,
+      "suggestion": null
+    },
+    {
       "cle": "variables.LARP_FG_BACKEND",
       "cible": "profil",
       "libelle": "LARP_FG_BACKEND",
@@ -1728,6 +1825,60 @@
       "defaut_possible": true,
       "defaut": null,
       "texte_defaut": "not set",
+      "redemarrage": "partie",
+      "texte_redemarrage": "takes effect at the next session",
+      "avance": false,
+      "modifiable": true,
+      "ecriture": false,
+      "code_tiers": false,
+      "tenue": false,
+      "connue": true,
+      "suggestion": null
+    },
+    {
+      "cle": "variables.LARP_RT",
+      "cible": "profil",
+      "libelle": "LARP_RT",
+      "cle_libelle": null,
+      "description": "Ray tracing: hardware (the layer's default) or off, which traces against an empty scene. The PortWatch Lab protocol runs with ray tracing On, or Off as a separate mode.",
+      "cle_description": "parametres.variable.larp_rt",
+      "genre": {
+        "genre": "choix",
+        "valeurs": [
+          "hardware",
+          "off"
+        ]
+      },
+      "texte_genre": "one of these values: hardware, off",
+      "obligatoire": false,
+      "defaut_possible": true,
+      "defaut": "hardware",
+      "texte_defaut": "hardware, the layer's value when the variable is not set",
+      "redemarrage": "partie",
+      "texte_redemarrage": "takes effect at the next session",
+      "avance": false,
+      "modifiable": true,
+      "ecriture": false,
+      "code_tiers": false,
+      "tenue": false,
+      "connue": true,
+      "suggestion": null
+    },
+    {
+      "cle": "variables.LARP_MEM_LOG",
+      "cible": "profil",
+      "libelle": "LARP_MEM_LOG",
+      "cle_libelle": null,
+      "description": "1: the layer writes its memory account to the log every 10 s, with the video memory the system counts for the game. The Lab report reads its peak there.",
+      "cle_description": "parametres.variable.larp_mem_log",
+      "genre": {
+        "genre": "interrupteur"
+      },
+      "texte_genre": "0 or 1",
+      "obligatoire": false,
+      "defaut_possible": true,
+      "defaut": "0",
+      "texte_defaut": "0, the layer's value when the variable is not set",
       "redemarrage": "partie",
       "texte_redemarrage": "takes effect at the next session",
       "avance": false,
@@ -2708,17 +2859,18 @@
       "cible": "profil",
       "libelle": "LARP_DUALSENSE",
       "cle_libelle": null,
-      "description": "PlayStation controllers: auto reads them when no Xbox controller is plugged in, 1 always reads them next to Xbox controllers, 0 does not read them.",
+      "description": "PlayStation controllers: auto reads them when no Xbox controller is plugged in, native reads them directly without SDL (vodka 0.7.0), 1 always reads them next to Xbox controllers, 0 does not read them.",
       "cle_description": "parametres.variable.larp_dualsense",
       "genre": {
         "genre": "choix",
         "valeurs": [
           "auto",
+          "native",
           "1",
           "0"
         ]
       },
-      "texte_genre": "one of these values: auto, 1, 0",
+      "texte_genre": "one of these values: auto, native, 1, 0",
       "obligatoire": false,
       "defaut_possible": true,
       "defaut": "auto",
@@ -4118,6 +4270,121 @@
       "suggestion": null
     },
     {
+      "cle": "variables.LARP_ASYNC_COMPUTE",
+      "cible": "profil",
+      "libelle": "LARP_ASYNC_COMPUTE",
+      "cle_libelle": null,
+      "description": "Asynchronous compute queue: can make the picture smoother; 0 or off if the graphics driver crashes.",
+      "cle_description": "parametres.variable.larp_async_compute",
+      "genre": {
+        "genre": "choix",
+        "valeurs": [
+          "0",
+          "off",
+          "1",
+          "on"
+        ]
+      },
+      "texte_genre": "one of these values: 0, off, 1, on",
+      "obligatoire": false,
+      "defaut_possible": true,
+      "defaut": null,
+      "texte_defaut": "not set",
+      "redemarrage": "partie",
+      "texte_redemarrage": "takes effect at the next session",
+      "avance": true,
+      "modifiable": true,
+      "ecriture": false,
+      "code_tiers": false,
+      "tenue": false,
+      "connue": true,
+      "suggestion": null
+    },
+    {
+      "cle": "variables.LARP_SUBRENDER_WORKERS",
+      "cible": "profil",
+      "libelle": "LARP_SUBRENDER_WORKERS",
+      "cle_libelle": null,
+      "description": "Processor threads that record the rendering, from 5 to 8; 5 leaves the game as it is.",
+      "cle_description": "parametres.variable.larp_subrender_workers",
+      "genre": {
+        "genre": "entier",
+        "minimum": 5,
+        "maximum": 8
+      },
+      "texte_genre": "a whole number from 5 to 8",
+      "obligatoire": false,
+      "defaut_possible": true,
+      "defaut": null,
+      "texte_defaut": "not set",
+      "redemarrage": "partie",
+      "texte_redemarrage": "takes effect at the next session",
+      "avance": true,
+      "modifiable": true,
+      "ecriture": false,
+      "code_tiers": false,
+      "tenue": false,
+      "connue": true,
+      "suggestion": null
+    },
+    {
+      "cle": "variables.LARP_MIP_BIAS",
+      "cible": "profil",
+      "libelle": "LARP_MIP_BIAS",
+      "cle_libelle": null,
+      "description": "Texture mip bias: lower is sharper but may shimmer; auto follows NVIDIA's advice for DLSS. Not set: the game's own.",
+      "cle_description": "parametres.variable.larp_mip_bias",
+      "genre": {
+        "genre": "choix_ou_decimal",
+        "valeurs": [
+          "auto"
+        ],
+        "minimum": -16.0,
+        "maximum": 15.99
+      },
+      "texte_genre": "one of these values: auto, or a number from -16 to 15.99 with a decimal point",
+      "obligatoire": false,
+      "defaut_possible": true,
+      "defaut": null,
+      "texte_defaut": "not set",
+      "redemarrage": "partie",
+      "texte_redemarrage": "takes effect at the next session",
+      "avance": true,
+      "modifiable": true,
+      "ecriture": false,
+      "code_tiers": false,
+      "tenue": false,
+      "connue": true,
+      "suggestion": null
+    },
+    {
+      "cle": "variables.LARP_DSTORAGE_CACHE_GB",
+      "cible": "profil",
+      "libelle": "LARP_DSTORAGE_CACHE_GB",
+      "cle_libelle": null,
+      "description": "Upper limit, in GB, of the disk cache of recently loaded game data (DirectStorage).",
+      "cle_description": "parametres.variable.larp_dstorage_cache_gb",
+      "genre": {
+        "genre": "entier",
+        "minimum": 0,
+        "maximum": 4096
+      },
+      "texte_genre": "a whole number from 0 to 4096",
+      "obligatoire": false,
+      "defaut_possible": true,
+      "defaut": null,
+      "texte_defaut": "not set",
+      "redemarrage": "partie",
+      "texte_redemarrage": "takes effect at the next session",
+      "avance": true,
+      "modifiable": true,
+      "ecriture": false,
+      "code_tiers": false,
+      "tenue": false,
+      "connue": true,
+      "suggestion": null
+    },
+    {
       "cle": "variables.LARP_IN_WORLD_PIPELINE_WORKERS",
       "cible": "profil",
       "libelle": "LARP_IN_WORLD_PIPELINE_WORKERS",
@@ -4439,6 +4706,31 @@
       "suggestion": null
     },
     {
+      "cle": "variables.LARP_D3D12_DRED",
+      "cible": "profil",
+      "libelle": "LARP_D3D12_DRED",
+      "cle_libelle": null,
+      "description": "1 keeps the details of a graphics card crash (DRED) for the log. May cost some frames per second.",
+      "cle_description": "parametres.variable.larp_d3d12_dred",
+      "genre": {
+        "genre": "interrupteur"
+      },
+      "texte_genre": "0 or 1",
+      "obligatoire": false,
+      "defaut_possible": true,
+      "defaut": "0",
+      "texte_defaut": "0, the layer's value when the variable is not set",
+      "redemarrage": "partie",
+      "texte_redemarrage": "takes effect at the next session",
+      "avance": true,
+      "modifiable": true,
+      "ecriture": false,
+      "code_tiers": false,
+      "tenue": false,
+      "connue": true,
+      "suggestion": null
+    },
+    {
       "cle": "variables.LARP_STREAMLINE_LOG",
       "cible": "profil",
       "libelle": "LARP_STREAMLINE_LOG",
@@ -4571,7 +4863,7 @@
       "cible": "profil",
       "libelle": "LARP_WEATHER_FIX",
       "cle_libelle": null,
-      "description": "1 applies the weather fix. Third-party code: only in a profile that allows it.",
+      "description": "1 applies the weather fix. Third-party code: only in a profile that allows it. Risk of losing the graphics card (0x887A0006 crashes, which is why MiniXS removed it): no recommendation or preset turns it on, and JLVI warns when it is at 1.",
       "cle_description": "parametres.variable.larp_weather_fix",
       "genre": {
         "genre": "interrupteur"

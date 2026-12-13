@@ -3200,8 +3200,15 @@ fn read_level(handle: u64, level: u32, detail: bool) -> Result<CpuImage, String>
                 // SAFETY: the cloned resource keeps the mapping alive even if
                 // the handle is sent or released. The footprints name an
                 // immutable upload cut; the drain can read it concurrently.
-                // (JLVI : porté de larpcity 13d9b4f1, #4448.)
-                let bytes = unsafe { tight(base, &plan.parts, plan.rows, plan.row_bytes) };
+                // (JLVI : porté de larpcity 13d9b4f1, #4448.) With
+                // `LARP_MIPS_UPLOAD_STREAM` (larpcity #6555, off unless
+                // asked), read with streaming loads from the write-combined
+                // mapping, the same bytes.
+                let bytes = if crate::perf_flags::mips_upload_stream() {
+                    unsafe { tight_upload(base, &plan.parts, plan.rows, plan.row_bytes) }
+                } else {
+                    unsafe { tight(base, &plan.parts, plan.rows, plan.row_bytes) }
+                };
                 drop(buffer);
                 add(IMAGES_UPLOAD, 1);
                 return Ok(plan.image(bytes));
@@ -3406,6 +3413,116 @@ unsafe fn tight(base: *const u8, parts: &[(u32, D3D12_PLACED_SUBRESOURCE_FOOTPRI
         }
     }
     out
+}
+
+/// (JLVI 0.6, larpcity/larp#6555 by vanya890 with owsware, fad4e5d2,
+/// GPL-3.0-or-later; `LARP_MIPS_UPLOAD_STREAM`.) [`tight`] of unsent rows read
+/// straight from the write-combined upload mapping, where ordinary CPU reads
+/// can block for tens of milliseconds: with AVX2 and every row on a 32-byte
+/// boundary, by aligned streaming loads; else as [`tight`]. The same bytes in
+/// the same order (pieces, depth slices, rows; no padding).
+///
+/// # Safety
+/// `base` holds every footprint in `parts`, the rows are immutable for the
+/// duration of the read, and the upload producer's writes are ordered before
+/// this call.
+unsafe fn tight_upload(
+    base: *const u8,
+    parts: &[(u32, D3D12_PLACED_SUBRESOURCE_FOOTPRINT)],
+    rows: u32,
+    row_bytes: u32,
+) -> Vec<u8> {
+    #[cfg(target_arch = "x86_64")]
+    if row_bytes >= 32
+        && std::arch::is_x86_feature_detected!("avx2")
+        && parts.iter().all(|(_, f)| {
+            base.wrapping_add(f.Offset as usize).addr().is_multiple_of(32) && f.Footprint.RowPitch.is_multiple_of(32)
+        })
+    {
+        // SAFETY: AVX2 is available and every row starts on a 32-byte boundary.
+        return unsafe { tight_upload_avx2(base, parts, rows, row_bytes) };
+    }
+    // SAFETY: the caller guarantees every footprint is mapped and immutable.
+    unsafe { tight(base, parts, rows, row_bytes) }
+}
+
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx2")]
+unsafe fn tight_upload_avx2(
+    base: *const u8,
+    parts: &[(u32, D3D12_PLACED_SUBRESOURCE_FOOTPRINT)],
+    rows: u32,
+    row_bytes: u32,
+) -> Vec<u8> {
+    use std::arch::x86_64::{_mm_mfence, _mm256_storeu_si256, _mm256_stream_load_si256};
+
+    let (rows, row_bytes) = (rows as usize, row_bytes as usize);
+    let capacity = parts.iter().map(|(_, f)| f.Footprint.Depth as usize * rows * row_bytes).sum();
+    let mut out = Vec::with_capacity(capacity);
+
+    // SAFETY: the MIPS lock hand-off orders the producer's writes; MFENCE
+    // drains pending write-combined stores before MOVNTDQA reads them.
+    // Each aligned vector stays within its row; the scalar tail completes it.
+    unsafe {
+        _mm_mfence();
+        for (_, f) in parts {
+            let pitch = f.Footprint.RowPitch as usize;
+            for row in 0..f.Footprint.Depth as usize * rows {
+                let src = base.add(f.Offset as usize + row * pitch);
+                let end = row_bytes - row_bytes % 32;
+                let dst = out.spare_capacity_mut().as_mut_ptr().cast::<u8>();
+                for at in (0..end).step_by(32) {
+                    _mm256_storeu_si256(dst.add(at).cast(), _mm256_stream_load_si256(src.add(at).cast()));
+                }
+                std::ptr::copy_nonoverlapping(src.add(end), dst.add(end), row_bytes - end);
+                out.set_len(out.len() + row_bytes);
+            }
+        }
+        _mm_mfence();
+    }
+    out
+}
+
+/// (JLVI 0.6 : test porté de larpcity #6555, fad4e5d2.)
+#[cfg(test)]
+mod upload_row_tests {
+    use super::*;
+
+    #[test]
+    fn upload_rows_keep_slice_order_and_exclude_padding() {
+        #[repr(align(32))]
+        struct Mapped([u8; 512]);
+        let mapped = Mapped(std::array::from_fn(|i| (i ^ (i >> 4)) as u8));
+        for (offset, pitch) in [(32, 96), (33, 96), (32, 97)] {
+            let footprint = |at| D3D12_PLACED_SUBRESOURCE_FOOTPRINT {
+                Offset: at as u64,
+                Footprint: D3D12_SUBRESOURCE_FOOTPRINT { RowPitch: pitch as u32, Depth: 2, ..Default::default() },
+            };
+            let parts = [(5, footprint(256 + offset)), (1, footprint(offset))];
+            for width in [31, 32, 49, 64, 81] {
+                // SAFETY: both footprints hold two rows wholly inside the mapping.
+                let got = unsafe { tight_upload(mapped.0.as_ptr(), &parts, 1, width) };
+                let expected: Vec<_> = [256 + offset, 256 + offset + pitch, offset, offset + pitch]
+                    .into_iter()
+                    .flat_map(|at| {
+                        let at = at as usize;
+                        mapped.0[at..at + width as usize].iter().copied()
+                    })
+                    .collect();
+                assert_eq!(got, expected, "offset={offset}, pitch={pitch}, width={width}");
+                // SAFETY: the same footprints, through the plain path.
+                let plain = unsafe { tight(mapped.0.as_ptr(), &parts, 1, width) };
+                assert_eq!(plain, expected, "plain: offset={offset}, pitch={pitch}, width={width}");
+
+                #[cfg(target_arch = "x86_64")]
+                if offset == 32 && pitch == 96 && width == 81 && std::arch::is_x86_feature_detected!("avx2") {
+                    // SAFETY: the CPU supports AVX2 and the mapped rows are 32-byte aligned.
+                    let avx2 = unsafe { tight_upload_avx2(mapped.0.as_ptr(), &parts, 1, width) };
+                    assert_eq!(avx2, expected);
+                }
+            }
+        }
+    }
 }
 
 /// (JLVI : test porté de larpcity 13d9b4f1, #4448.)

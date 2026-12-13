@@ -1099,6 +1099,18 @@ fn env_enabled() -> bool {
     *ON.get_or_init(|| parse_enabled(std::env::var("LARP_WEATHER_FIX").ok().as_deref()))
 }
 
+/// (JLVI, port-minixs-amd-1213; MiniXS v2.2.0-rc.4, `c65610be70`, PR #668.) MiniXS removed these
+/// hooks entirely after `0x887A0006` crashes (DXGI_ERROR_DEVICE_HUNG, the card stopped by
+/// Windows' TDR) in runs that had them on, from the version that ported them (`v2.2.0-rc.3`;
+/// RogueAnubis' reports). JLVI keeps them opt-in, as vodka 0.7.0 does, and says the risk when
+/// they are asked for: the warning of [`install`], `None` when they are off.
+fn risk(on: bool) -> Option<&'static str> {
+    on.then_some(
+        "weather: LARP_WEATHER_FIX=1 installs hooks that MiniXS v2.2.0-rc.4 (#668) removed after \
+         0x887A0006 crashes (the card hung and was reset by Windows); leave it unset unless you are testing them",
+    )
+}
+
 /// Atomically places the 1 byte patch + 10 detours; if ANY site fails to patch
 /// or detour, rolls back every previously placed site and clears its original
 /// trampoline pointer so the title is never left half-patched (review fix on
@@ -1155,7 +1167,18 @@ unsafe fn restore_code_bytes(target: usize, orig: &[u8]) {
 /// if this build has a weather hook table (`larp_game::hooks::Hooks::weather`).
 /// Call before the title runs.
 pub fn install(blake3_hex: &str, base: usize) {
-    if !env_enabled() {
+    // (JLVI, port-minixs-amd-1213) The switch's state at the start of every log, and with it on,
+    // the risk MiniXS v2.2.0-rc.4 (#668) removed the hooks for ([`risk`]).
+    let on = env_enabled();
+    tracing::info!(
+        on,
+        "perf: weather and season hooks (sov87/larp-weather-fix), removed by MiniXS v2.2.0-rc.4 #668 after \
+         0x887A0006 crashes (LARP_WEATHER_FIX)"
+    );
+    if let Some(risk) = risk(on) {
+        tracing::warn!("{risk}");
+    }
+    if !on {
         tracing::debug!("weather: not installed (LARP_WEATHER_FIX=1 installs the fixes)");
         return;
     }
@@ -1282,7 +1305,22 @@ pub fn install(blake3_hex: &str, base: usize) {
 
 #[cfg(test)]
 mod tests {
-    use super::{AT, AtomicUsize, Ordering, install_all_atomic, parse_enabled};
+    use super::{AT, AtomicUsize, Ordering, install_all_atomic, parse_enabled, risk};
+
+    /// (JLVI, port-minixs-amd-1213; MiniXS v2.2.0-rc.4 #668.) The risk is said only when the
+    /// hooks are asked for, and it names the crash and the version that removed them.
+    #[test]
+    fn the_weather_hooks_risk_is_said_only_when_they_are_on() {
+        assert_eq!(risk(false), None);
+        let said = risk(true).expect("said when on");
+        assert!(said.contains("0x887A0006"), "{said}");
+        assert!(said.contains("#668"), "{said}");
+        assert!(said.contains("LARP_WEATHER_FIX=1"), "{said}");
+        // The switch itself is unchanged: off unless exactly `1`.
+        assert!(risk(parse_enabled(None)).is_none());
+        assert!(risk(parse_enabled(Some("true"))).is_none());
+        assert!(risk(parse_enabled(Some(" 1 "))).is_some());
+    }
 
     /// The fixes are opt-in: unset, and everything but `1`, leaves the title
     /// exactly as it is.

@@ -11,11 +11,16 @@
 //! | [`examiner_import_profil`] | `allow-examiner-import-profil` | examen d'un fichier de profil : l'exe qu'il fera lancer et son empreinte, avec l'avertissement ; rien n'est écrit |
 //! | [`importer_profil`] | `allow-importer-profil` | enregistre ce profil après confirmation, jamais par-dessus un profil existant |
 //! | [`enregistrer_paquet`] | `allow-enregistrer-paquet` | `enregistrer-paquet --profil X` de `jlvi-launcher.exe` : empreintes de tous les exe et DLL du paquet, après confirmation |
+//! | [`sources_de_sauvegardes`] | `allow-sources-de-sauvegardes` | dossiers de sauvegardes d'autres lanceurs sur ce PC, classés de la sauvegarde d'histoire la plus récente ([`jlvi_core::sources_sauvegardes`]) ; rien n'est écrit |
+//! | [`choisir_source_de_sauvegardes`] | `allow-choisir-source-de-sauvegardes` | `source_des_sauvegardes` du profil = la source n° `rang` de la recherche refaite (le dossier reçu doit être le même), avec les contrôles de la page Paramètres |
+//! | [`importer_sauvegardes`] | `allow-importer-sauvegardes` | `importer-sauvegardes --profil X` de `jlvi-launcher.exe` : copie vérifiée de la source dans la copie du profil, après confirmation |
 //! | [`a_propos`] | `allow-a-propos` | version, identifiant de construction, licence et crédits ([`jlvi_core::a_propos`]) |
 //! | [`textes_complements`] | `allow-textes-complements` | textes de `fr.json` des compléments ([`CLES_COMPLEMENTS`]) |
 //!
 //! La page ne donne jamais de chemin : un nom de profil ou de modèle, un nom nu de journal de partie, ou le contenu
-//! d'un fichier de profil qu'elle a lu elle-même (au plus [`nouveaux_profils::TAILLE_IMPORT_MAX`] octets).
+//! d'un fichier de profil qu'elle a lu elle-même (au plus [`nouveaux_profils::TAILLE_IMPORT_MAX`] octets). Pour la
+//! source des sauvegardes, elle rend le rang et le dossier qu'on lui a montrés : le dossier ne sert qu'à vérifier que la
+//! liste n'a pas changé, et c'est celui de la recherche refaite qui est écrit.
 
 use std::collections::BTreeMap;
 use std::fs::{self, File};
@@ -34,6 +39,7 @@ use jlvi_core::journal::{self, nom_de_journal_permis};
 use jlvi_core::nouveaux_profils;
 use jlvi_core::profils;
 use jlvi_core::reglages::Prereglage;
+use jlvi_core::sources_sauvegardes;
 use jlvi_core::suite_journal::{self, Bornes};
 use jlvi_core::textes::{texte, texte_avec};
 use jlvi_core::version_affichee;
@@ -53,6 +59,9 @@ pub const COMMANDES_GESTION: &[&str] = &[
     "examiner_import_profil",
     "importer_profil",
     "enregistrer_paquet",
+    "sources_de_sauvegardes",
+    "choisir_source_de_sauvegardes",
+    "importer_sauvegardes",
     "a_propos",
     "textes_complements",
 ];
@@ -123,12 +132,28 @@ pub const CLES_COMPLEMENTS: &[&str] = &[
     "profils.paquet.confirmation_titre",
     "profils.paquet.confirmation",
     "profils.paquet.confirmer",
+    // Profils : sauvegardes (import, recherche des sources).
+    "profils.sauvegardes.importer",
+    "profils.sauvegardes.aide",
+    "profils.sauvegardes.recherche_aide",
+    "profils.sauvegardes.chercher",
+    "profils.sauvegardes.confirmation_titre",
+    "profils.sauvegardes.confirmation",
+    "profils.sauvegardes.confirmer",
+    "profils.sauvegardes.est_la_source",
+    "profils.sauvegardes.utiliser",
     // À propos.
     "onglet.a_propos",
     "a_propos.titre",
     "a_propos.licence_titre",
     "a_propos.texte_licence",
     "a_propos.credits_titre",
+    // À propos : vérifier un téléchargement (commandes_versions.rs).
+    "sommes.titre",
+    "sommes.aide",
+    "sommes.chemin",
+    "sommes.empreinte",
+    "sommes.verifier",
 ];
 
 /// Copie assainie : début et fin gardés d'un long journal.
@@ -264,7 +289,7 @@ pub struct ExamenImportVue {
 pub struct AProposVue {
     pub nom: String,
     pub version: String,
-    /// « Version 0.1.0 », avec l'identifiant d'une version publiée.
+    /// « Version 0.2.0 », avec l'identifiant d'une version publiée.
     pub libelle_version: String,
     /// Identifiant de construction, ou construction de développement.
     pub construction: String,
@@ -374,6 +399,55 @@ pub async fn enregistrer_paquet(
 ) -> Result<PaquetEnregistreVue, String> {
     let contexte = jouer.contexte().clone();
     en_tache_de_fond(move || enregistrer_paquet_de(&contexte, &profil)).await
+}
+
+/// Dossiers de sauvegardes d'autres lanceurs trouvés sur ce PC, en lecture seule, pour la source du profil.
+#[tauri::command]
+pub async fn sources_de_sauvegardes(
+    jouer: tauri::State<'_, EtatJouer>,
+    profil: String,
+) -> Result<SourcesSauvegardesVue, String> {
+    let contexte = jouer.contexte().clone();
+    en_tache_de_fond(move || {
+        sources_de(
+            &contexte,
+            &profil,
+            &sources_sauvegardes::Emplacements::de_la_session(Vec::new()),
+        )
+    })
+    .await
+}
+
+/// Prend comme source du profil la source n° `rang` de la dernière recherche, refaite ici : `dossier` (montré par la
+/// page) doit être encore le sien, sinon rien n'est écrit.
+#[tauri::command]
+pub async fn choisir_source_de_sauvegardes(
+    jouer: tauri::State<'_, EtatJouer>,
+    profil: String,
+    rang: usize,
+    dossier: String,
+) -> Result<SourceChoisieVue, String> {
+    let contexte = jouer.contexte().clone();
+    en_tache_de_fond(move || {
+        choisir_source(
+            &contexte,
+            &profil,
+            rang,
+            &dossier,
+            &sources_sauvegardes::Emplacements::de_la_session(Vec::new()),
+        )
+    })
+    .await
+}
+
+/// Importe les sauvegardes du profil (`importer-sauvegardes --profil X`), après la confirmation de la page.
+#[tauri::command]
+pub async fn importer_sauvegardes(
+    jouer: tauri::State<'_, EtatJouer>,
+    profil: String,
+) -> Result<ImportSauvegardesVue, String> {
+    let contexte = jouer.contexte().clone();
+    en_tache_de_fond(move || importer_sauvegardes_de(&contexte, &profil)).await
 }
 
 /// Version, construction, licence et crédits.
@@ -858,6 +932,180 @@ pub fn enregistrer_paquet_de(contexte: &Contexte, profil: &str) -> Result<Paquet
         ),
         profil: profil.nom,
         fichiers,
+    })
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Profils : sauvegardes (recherche des sources, choix de la source, import)
+// ---------------------------------------------------------------------------------------------------------------
+
+/// Une source de sauvegardes trouvée.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct SourceSauvegardesVue {
+    /// Rang dans la liste, rendu par la page avec le dossier pour la choisir.
+    pub rang: usize,
+    pub dossier: String,
+    /// « Sauvegardes d'histoire lisibles : N ; la plus récente date du … ».
+    pub resume: String,
+    /// C'est déjà la source du profil.
+    pub est_la_source: bool,
+}
+
+/// Résultat de la recherche des sources.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct SourcesSauvegardesVue {
+    pub profil: String,
+    pub sources: Vec<SourceSauvegardesVue>,
+    /// `profils.sauvegardes.aucune_source` sans source, sinon `profils.sauvegardes.trouvees`.
+    pub message: String,
+}
+
+/// Source choisie.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct SourceChoisieVue {
+    pub profil: String,
+    pub dossier: String,
+    pub message: String,
+}
+
+/// Import fait.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ImportSauvegardesVue {
+    pub profil: String,
+    /// Lignes de `importer-sauvegardes` (copie vérifiée, sauvegardes d'histoire lisibles, famille marquée).
+    pub lignes: Vec<String>,
+}
+
+/// Recherche dans `emplacements`, plus le dossier du jeu de chaque profil ; la racine de JLVI est exclue.
+fn chercher_sources(
+    config: &config::Config,
+    emplacements: &sources_sauvegardes::Emplacements,
+) -> Result<Vec<sources_sauvegardes::SourceTrouvee>, String> {
+    let mut emplacements = emplacements.clone();
+    for profil in profils_de_la_racine(config)? {
+        if let Ok(jeu) = profil.dossier_jeu()
+            && !emplacements.jeux.contains(&jeu)
+        {
+            emplacements.jeux.push(jeu);
+        }
+    }
+    Ok(sources_sauvegardes::chercher(
+        &emplacements,
+        std::slice::from_ref(&config.racine),
+    ))
+}
+
+/// Sources de sauvegardes pour le profil `profil` (lecture seule).
+pub fn sources_de(
+    contexte: &Contexte,
+    profil: &str,
+    emplacements: &sources_sauvegardes::Emplacements,
+) -> Result<SourcesSauvegardesVue, String> {
+    let (profil, config) = trouver_profil(contexte, profil)?;
+    let source_actuelle = sources_sauvegardes::cle(Path::new(&profil.source_des_sauvegardes));
+    let sources: Vec<SourceSauvegardesVue> = chercher_sources(&config, emplacements)?
+        .into_iter()
+        .enumerate()
+        .map(|(rang, source)| SourceSauvegardesVue {
+            rang,
+            est_la_source: sources_sauvegardes::cle(&source.dossier) == source_actuelle,
+            dossier: source.dossier.display().to_string(),
+            resume: sources_sauvegardes::resume(&source.examen),
+        })
+        .collect();
+    let message = if sources.is_empty() {
+        texte("profils.sauvegardes.aucune_source")
+    } else {
+        texte_avec(
+            "profils.sauvegardes.trouvees",
+            &[("nombre", &sources.len().to_string())],
+        )
+    };
+    Ok(SourcesSauvegardesVue {
+        profil: profil.nom,
+        sources,
+        message,
+    })
+}
+
+/// Écrit `source_des_sauvegardes` du profil avec les mêmes contrôles que la page Paramètres (hors mode avancé) : la
+/// valeur écrite est le dossier trouvé par la recherche refaite ici, jamais le texte reçu de la page.
+pub fn choisir_source(
+    contexte: &Contexte,
+    profil: &str,
+    rang: usize,
+    dossier: &str,
+    emplacements: &sources_sauvegardes::Emplacements,
+) -> Result<SourceChoisieVue, String> {
+    let (profil, config) = trouver_profil(contexte, profil)?;
+    let fichier = contexte
+        .config
+        .clone()
+        .ok_or_else(|| texte_avec("erreur.interne", &[("detail", "jlvi.json")]))?;
+    let sources = chercher_sources(&config, emplacements)?;
+    let source = sources
+        .get(rang)
+        .filter(|source| sources_sauvegardes::cle(&source.dossier) == sources_sauvegardes::cle(Path::new(dossier)))
+        .ok_or_else(|| texte("profils.sauvegardes.source_changee"))?;
+    let valeur = source.dossier.display().to_string();
+    crate::commandes_parametres::faire(
+        &fichier,
+        crate::commandes_parametres::Demande::ModifierProfil {
+            profil: profil.nom.clone(),
+            cle: "source_des_sauvegardes".to_owned(),
+            saisie: valeur.clone(),
+            avance: false,
+        },
+    )
+    .map_err(|echec| echec.message)?;
+    Ok(SourceChoisieVue {
+        message: texte_avec(
+            "profils.sauvegardes.source_choisie",
+            &[("profil", &profil.nom), ("dossier", &valeur)],
+        ),
+        profil: profil.nom,
+        dossier: valeur,
+    })
+}
+
+/// `importer-sauvegardes --profil <profil>` de `jlvi-launcher.exe`, même logique et mêmes refus (copie déjà là,
+/// conteneurs illisibles, source dans la racine…) ; rend ses lignes.
+pub fn importer_sauvegardes_de(contexte: &Contexte, profil: &str) -> Result<ImportSauvegardesVue, String> {
+    let (profil, _) = trouver_profil(contexte, profil)?;
+    let relever = contexte.relever;
+    let systeme = Systeme {
+        config_par_defaut: contexte.config.clone(),
+        relever: &relever,
+        verrou_partie: &contexte.verrou_partie,
+        est_eleve: jlvi_core::diagnostic::est_eleve,
+    };
+    let arguments = [
+        "importer-sauvegardes".to_owned(),
+        "--profil".to_owned(),
+        profil.nom.clone(),
+    ];
+    let mut sortie = Vec::new();
+    let mut erreur = Vec::new();
+    let code = jlvi_cli::executer(&arguments, &systeme, &mut sortie, &mut erreur);
+    let lignes = |octets: &[u8]| -> Vec<String> {
+        String::from_utf8_lossy(octets)
+            .lines()
+            .map(str::trim)
+            .filter(|ligne| !ligne.is_empty())
+            .map(str::to_owned)
+            .collect()
+    };
+    if code != jlvi_cli::CODE_SUCCES {
+        let message = lignes(&erreur).join(" ");
+        return Err(if message.is_empty() {
+            texte_avec("erreur.interne", &[("detail", "importer-sauvegardes")])
+        } else {
+            message
+        });
+    }
+    Ok(ImportSauvegardesVue {
+        profil: profil.nom,
+        lignes: lignes(&sortie),
     })
 }
 

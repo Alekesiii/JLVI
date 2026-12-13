@@ -22,7 +22,7 @@
   "variables": {
     "LARP_CACHE_DIR": "{cache}",
     "LARP_DATA_DIR": "{donnees}",
-    "LARP_FRAME_RATE": "30",
+    "LARP_FRAME_RATE": "60",
     "LARP_CARD_TARGET_MB": "6800",
     "LARP_DLSS_PATH": "{paquet}\\bin\\dlss",
     "LARP_FSR_PATH": "{paquet}\\bin\\fsr",

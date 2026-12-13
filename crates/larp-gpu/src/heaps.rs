@@ -200,6 +200,21 @@ fn heap_size_of(kind: Kind) -> u64 {
     }
 }
 
+/// The residency tier of a new heap of `kind` (`crate::residency_tiers`, only
+/// with `LARP_RESIDENCY_PRIORITY=1`; larpcity #1450 via MiniXS v2.2.0-rc.6):
+/// the card's buffers and the tiles that never move (ray tracing's structures
+/// and positions) at HIGH; the streamed geometry's chunks left at NORMAL, as
+/// streamed textures are (MiniXS puts every card heap but [`Kind::Card`] at LOW);
+/// upload, read-back and shared memory at LOW.
+fn residency_tier(kind: Kind) -> Option<crate::residency_tiers::Priority> {
+    use crate::residency_tiers::Priority;
+    match kind {
+        Kind::Card | Kind::CardTilesFixed => Some(Priority::Critical),
+        Kind::CardTiles => None,
+        Kind::Upload | Kind::ReadBack | Kind::Shared => Some(Priority::Low),
+    }
+}
+
 impl Kind {
     /// Where its heaps lie, for `crate::hostmem`.
     fn place(self) -> crate::hostmem::Place {
@@ -574,6 +589,9 @@ fn grow(device: &ID3D12Device, kind: Kind, len: u64) -> Option<(ID3D12Heap, usiz
     };
     crate::made::at("heap of placed buffers", size);
     crate::hostmem::heap_of_pieces(kind.place(), size);
+    if let Some(priority) = residency_tier(kind) {
+        crate::residency_tiers::set_heap(device, &heap, priority);
+    }
     crate::host::name(&heap, || "a heap of placed buffers".into());
     let mut free = BTreeMap::new();
     if size > len {
@@ -654,36 +672,72 @@ fn release(kind: Kind, released: Option<Heap>) {
 }
 
 fn spare_idle(empty_since: Option<u64>, now: u64) -> bool {
-    empty_since.is_some_and(|since| now.saturating_sub(since) >= SPARE_IDLE_MS)
+    spare_idle_for(empty_since, now, SPARE_IDLE_MS)
+}
+
+/// (JLVI 0.6, vodka-rdna 9cd83d0) How long an empty card heap waits before it
+/// goes while the card's use is past the system's own budget
+/// (`LARP_VRAM_OVER_BUDGET`).
+const OVER_BUDGET_IDLE_MS: u64 = 1_000;
+
+fn spare_idle_for(empty_since: Option<u64>, now: u64, idle_ms: u64) -> bool {
+    empty_since.is_some_and(|since| now.saturating_sub(since) >= idle_ms)
+}
+
+/// What [`trim_idle_card_spare`] does with the card's figures: `None` (nothing)
+/// unless the budget is tight and the use at its target, or (with
+/// `LARP_VRAM_OVER_BUDGET`) the use past the system's budget; else how long a
+/// heap must have been empty, and whether every such heap goes (past the
+/// budget) or one per kind (JLVI 0.6.0's).
+fn trim_plan(tight: bool, used: u64, target: u64, budget: u64, over_budget_on: bool) -> Option<(u64, bool)> {
+    if over_budget_on && used > budget {
+        return Some((OVER_BUDGET_IDLE_MS, true));
+    }
+    (tight && used >= target).then_some((SPARE_IDLE_MS, false))
 }
 
 /// Releases a cold, fully empty DEFAULT heap under local memory pressure.
 /// The pool lock covers the age check and removal, so a racing allocation
 /// either gets the heap and clears its age or searches for another one.
+/// (JLVI 0.6, vodka-rdna 9cd83d0) With `LARP_VRAM_OVER_BUDGET` (on by default
+/// on AMD), past the system's budget every heap empty for a second goes, on
+/// any card ([`trim_plan`]).
 pub(crate) fn trim_idle_card_spare() {
-    if !crate::cardmem::tight_budget() || !crate::cardmem::figures().is_some_and(|f| f.used >= f.target()) {
+    let Some(f) = crate::cardmem::figures() else { return };
+    let Some((idle_ms, all)) = trim_plan(
+        crate::cardmem::tight_budget(),
+        f.used,
+        f.target(),
+        f.budget,
+        crate::perf_flags::vram_over_budget(),
+    ) else {
         return;
-    }
+    };
     let now = crate::host::now_ms();
     // The fixed chunk heaps' idle spare too, with `LARP_FIXED_CHUNK_HEAPS=1`
     // (vodka PR #971): the geometry's chunks make more of them.
     let fixed = crate::perf_flags::fixed_chunk_heaps();
-    let released: [(Kind, Option<Heap>); 2] = {
+    let mut released: Vec<(Kind, Heap)> = Vec::new();
+    {
         let mut pools = pools();
-        [Kind::Card, Kind::CardTilesFixed].map(|kind| {
+        for kind in [Kind::Card, Kind::CardTilesFixed] {
             if kind == Kind::CardTilesFixed && !fixed {
-                return (kind, None);
+                continue;
             }
-            let heap = pools[kind as usize]
-                .heaps
-                .iter_mut()
-                .find(|h| h.as_ref().is_some_and(|h| spare_idle(h.empty_since, now)))
-                .and_then(Option::take);
-            (kind, heap)
-        })
-    };
+            for slot in &mut pools[kind as usize].heaps {
+                if slot.as_ref().is_some_and(|h| spare_idle_for(h.empty_since, now, idle_ms))
+                    && let Some(h) = slot.take()
+                {
+                    released.push((kind, h));
+                    if !all {
+                        break;
+                    }
+                }
+            }
+        }
+    }
     for (kind, heap) in released {
-        release(kind, heap);
+        release(kind, Some(heap));
     }
 }
 
@@ -695,6 +749,20 @@ mod tests {
     // rewritten on vodka 0.6.1's `Growth`, which replaces the port (`HeapCreation`) to the same
     // effect. One creation at a time per kind is `GROWTH`'s lock (`take`), not the state's.
     const OOM: Option<HRESULT> = Some(HRESULT(crate::object::E_OUTOFMEMORY));
+
+    /// (JLVI 0.6, larpcity #1450 via MiniXS v2.2.0-rc.6.) With
+    /// `LARP_RESIDENCY_PRIORITY=1`, the card's heaps that a frame reads stay at
+    /// HIGH, the streamed geometry's chunks at NORMAL, system memory at LOW.
+    #[test]
+    fn heap_kinds_take_their_residency_tier() {
+        use crate::residency_tiers::Priority;
+        assert_eq!(residency_tier(Kind::Card), Some(Priority::Critical));
+        assert_eq!(residency_tier(Kind::CardTilesFixed), Some(Priority::Critical));
+        assert_eq!(residency_tier(Kind::CardTiles), None);
+        for kind in [Kind::Upload, Kind::ReadBack, Kind::Shared] {
+            assert_eq!(residency_tier(kind), Some(Priority::Low), "{kind:?}");
+        }
+    }
 
     #[test]
     fn out_of_memory_allows_one_retry_per_cooldown_until_recovered() {
@@ -836,6 +904,29 @@ mod tests {
         assert!(!spare_idle(Some(1_000), 1_000 + SPARE_IDLE_MS - 1));
         assert!(spare_idle(Some(1_000), 1_000 + SPARE_IDLE_MS));
         assert!(!spare_idle(Some(6_001), 6_001));
+    }
+
+    /// (JLVI 0.6, vodka-rdna 9cd83d0.) Past the system's budget, with
+    /// `LARP_VRAM_OVER_BUDGET`, every heap empty for a second goes, on any card;
+    /// without it (NVIDIA's default) the plan is JLVI 0.6.0's: a tight card at
+    /// its target only, one heap per kind after five seconds.
+    #[test]
+    fn past_the_system_budget_heaps_go_sooner_only_when_asked() {
+        const GIB: u64 = 1 << 30;
+        let (target, budget) = (7 * GIB, 7 * GIB + GIB / 4);
+        for on in [false, true] {
+            assert_eq!(trim_plan(false, 6 * GIB, target, budget, on), None);
+            assert_eq!(trim_plan(true, 6 * GIB, target, budget, on), None);
+            assert_eq!(trim_plan(true, target, target, budget, on), Some((SPARE_IDLE_MS, false)));
+        }
+        // Past the budget: off, as JLVI 0.6.0 (nothing for a card that is not tight).
+        assert_eq!(trim_plan(false, budget + 1, target, budget, false), None);
+        assert_eq!(trim_plan(true, budget + 1, target, budget, false), Some((SPARE_IDLE_MS, false)));
+        // On: every heap empty for a second, tight or not.
+        assert_eq!(trim_plan(false, budget + 1, target, budget, true), Some((OVER_BUDGET_IDLE_MS, true)));
+        assert_eq!(trim_plan(true, budget + 1, target, budget, true), Some((OVER_BUDGET_IDLE_MS, true)));
+        assert!(!spare_idle_for(Some(1_000), 1_000 + OVER_BUDGET_IDLE_MS - 1, OVER_BUDGET_IDLE_MS));
+        assert!(spare_idle_for(Some(1_000), 1_000 + OVER_BUDGET_IDLE_MS, OVER_BUDGET_IDLE_MS));
     }
 
     #[test]

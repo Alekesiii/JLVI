@@ -3,11 +3,13 @@
 //! Règle absolue : le lanceur ne joue jamais sur les vraies sauvegardes, seulement sur une copie. Ce module fait
 //! ces copies, et ne fait que lire leur source :
 //!
-//! - [`importer_sauvegardes`] copie la source dans `<destination>.partiel`, vérifie la copie fichier par fichier
-//!   (même liste, mêmes tailles, même SHA-256), relit l'empreinte de la source pour s'assurer qu'elle n'a pas
-//!   bougé, puis renomme `.partiel` en `<destination>` en un seul coup. La source n'est ouverte qu'en lecture :
-//!   elle n'est jamais déplacée, modifiée ni supprimée. Une copie arrêtée ou fausse laisse le dossier `.partiel`
-//!   pour examen, et `<destination>` n'existe pas : aucun profil à moitié fait ;
+//! - [`importer_sauvegardes`] examine d'abord les conteneurs de sauvegarde de la source ([`crate::examen_sauvegardes`],
+//!   repris de vodka 0.7.0, #886) : un conteneur que la couche ne pourrait pas ouvrir arrête l'import avant toute
+//!   écriture, avec son nom. Il copie ensuite la source dans `<destination>.partiel`, vérifie la copie fichier par
+//!   fichier (même liste, mêmes tailles, même SHA-256), relit l'empreinte de la source pour s'assurer qu'elle n'a pas
+//!   bougé, examine de nouveau les conteneurs de la copie, puis renomme `.partiel` en `<destination>` en un seul coup.
+//!   La source n'est ouverte qu'en lecture : elle n'est jamais déplacée, modifiée ni supprimée. Une copie arrêtée ou
+//!   fausse laisse le dossier `.partiel` pour examen, et `<destination>` n'existe pas : aucun profil à moitié fait ;
 //! - [`prendre_instantane`] copie de même la copie d'un profil vers
 //!   `<racine>\copies-de-securite\<profil>-AAAAMMJJ-HHMMSS\`, et pose le marqueur `.jlvi-copie` avant le
 //!   renommage : un instantané visible porte toujours son marqueur ;
@@ -41,6 +43,7 @@ use std::time::Duration;
 use sha2::{Digest, Sha256};
 
 use crate::config;
+use crate::examen_sauvegardes;
 use crate::textes;
 
 /// Nom du fichier marqueur posé à la racine de chaque instantané.
@@ -101,6 +104,8 @@ pub enum Erreur {
     SuppressionRefusee { chemin: PathBuf },
     /// `<racine>\copies-de-securite` est un lien ou une jonction : il mènerait ailleurs que sous la racine.
     DossierInstantanesLien { chemin: PathBuf },
+    /// Des conteneurs de sauvegarde que la couche ne pourrait pas ouvrir ([`examen_sauvegardes`]) : leurs noms, triés.
+    ConteneursInutilisables { noms: Vec<String> },
 }
 
 impl Erreur {
@@ -142,6 +147,9 @@ impl Erreur {
             }
             Erreur::DossierInstantanesLien { chemin } => {
                 textes::texte_avec("refus.lien_sous_racine", &[("chemin", &affiche(chemin))])
+            }
+            Erreur::ConteneursInutilisables { noms } => {
+                textes::texte_avec("import.conteneurs_inutilisables", &[("liste", &noms.join(", "))])
             }
         }
     }
@@ -349,6 +357,10 @@ pub fn empreinte_arborescence(dossier: &Path) -> Result<Empreinte, Erreur> {
 
 /// Importe les sauvegardes par copie vérifiée : `source` → `<destination>.partiel` → `destination`.
 ///
+/// Les conteneurs de sauvegarde de la source sont examinés avant toute écriture, et ceux de la copie avant son
+/// renommage ([`examen_sauvegardes::examiner`]) : un conteneur que la couche ne pourrait pas ouvrir donne
+/// [`Erreur::ConteneursInutilisables`] (repris de vodka 0.7.0, #886).
+///
 /// `suivi(étape, fait, total)` est appelé avant chaque fichier, puis une fois à la fin de chaque étape
 /// (`fait == total`) ; il rend `ControlFlow::Break(())` pour arrêter. Après un arrêt ou un échec, `destination`
 /// n'existe pas et le dossier `.partiel` est laissé pour examen : un nouvel import refuse tant qu'il est là.
@@ -371,9 +383,25 @@ where
             return Err(Erreur::DejaPresent { chemin: chemin.clone() });
         }
     }
+    verifier_conteneurs(source)?;
     let rapport = copier_verifie(source, &partiel, &mut suivi)?;
+    // La copie est identique à la source relue pendant la copie ; elle est examinée de nouveau, au cas où la source
+    // aurait changé entre le premier examen et la copie.
+    verifier_conteneurs(&partiel)?;
     renommer(&partiel, &destination)?;
     Ok(rapport)
+}
+
+/// Refus si un conteneur de sauvegarde de `dossier` est inutilisable ([`examen_sauvegardes::examiner`]).
+fn verifier_conteneurs(dossier: &Path) -> Result<(), Erreur> {
+    let examen = examen_sauvegardes::examiner(dossier).map_err(|e| lecture_impossible(dossier, &e))?;
+    if examen.inutilisables.is_empty() {
+        Ok(())
+    } else {
+        Err(Erreur::ConteneursInutilisables {
+            noms: examen.inutilisables,
+        })
+    }
 }
 
 /// Prend un instantané de la copie d'un profil dans `<racine>\copies-de-securite\<profil>-<horodatage>`.
@@ -1197,6 +1225,59 @@ mod tests {
         assert_eq!(resultat, Err(Erreur::DejaPresent { chemin: partiel }));
         assert!(!destination.exists());
         assert_eq!(etat_disque(&source), disque_avant);
+    }
+
+    /// Repris de vodka 0.7.0 (#886) : un conteneur de sauvegarde que la couche ne pourrait pas ouvrir arrête l'import
+    /// avant toute écriture, avec son nom, même à côté d'une histoire lisible.
+    #[test]
+    fn import_refuse_un_conteneur_de_sauvegarde_inutilisable() {
+        let temp = DossierTemp::nouveau("conteneur");
+        let source = temp.chemin().join("source");
+        fausse_source(&source);
+        let configuration = source
+            .join("7952987A")
+            .join("saves")
+            .join("0009000000000001")
+            .join("default");
+        // Une histoire complète, puis un conteneur dont la seule version a perdu son blob.
+        let manifeste = |nom: &str| {
+            let mut octets = Vec::new();
+            for chaine in [nom, "", "blob0"] {
+                octets.extend_from_slice(&u32::try_from(chaine.len()).unwrap().to_le_bytes());
+                octets.extend_from_slice(chaine.as_bytes());
+            }
+            octets
+        };
+        for nom in ["SARC0001", "SARC0000"] {
+            let version = configuration
+                .join(examen_sauvegardes::nom_de_dossier_du_conteneur(nom))
+                .join("v1");
+            ecrire(&version.join("manifest"), &manifeste(nom));
+            ecrire(&version.join("0"), b"histoire");
+        }
+        let abime = configuration
+            .join(examen_sauvegardes::nom_de_dossier_du_conteneur("SARC0000"))
+            .join("v1")
+            .join("0");
+        fs::remove_file(abime).unwrap();
+        let destination = temp.chemin().join("donnees").join("G7");
+        let disque_avant = etat_disque(&source);
+
+        let resultat = importer_sauvegardes(&source, &destination, continuer);
+        let erreur = Erreur::ConteneursInutilisables {
+            noms: vec!["SARC0000".to_owned()],
+        };
+        assert_eq!(resultat, Err(erreur.clone()));
+        // Rien n'est écrit : ni copie, ni dossier .partiel, et la source n'a pas bougé.
+        assert!(!destination.exists());
+        assert!(!chemin_partiel(&destination).exists());
+        assert!(!temp.chemin().join("donnees").exists());
+        assert_eq!(etat_disque(&source), disque_avant);
+        // Le message nomme le conteneur et dit quoi faire.
+        let message = erreur.message();
+        assert!(message.contains("SARC0000"), "{message}");
+        assert!(message.contains("source_des_sauvegardes"), "{message}");
+        assert!(!message.contains("[texte manquant"), "{message}");
     }
 
     #[cfg(windows)]

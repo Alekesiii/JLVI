@@ -549,7 +549,16 @@ fn les_reglages_de_la_couche_jlvi_sont_au_catalogue() {
             &["auto", "fr-FR", "en-US", "pt_BR"],
             &["fr FR", "fr/FR"],
         ),
-        ("LARP_DUALSENSE", false, &["auto", "1", "0"], &["2"]),
+        ("LARP_DUALSENSE", false, &["auto", "native", "1", "0"], &["2", "sdl"]),
+        // Réglages du lanceur vodka 0.7.0 (parité, 13/12).
+        ("LARP_VSYNC", false, &["0", "1", "on", "off"], &["2", "true2"]),
+        ("LARP_PANEL_SCALE", false, &["75%", "100%", "200%"], &["50%", "1.0"]),
+        ("LARP_XESS_FG", false, &["2", "3", "4"], &["1", "5", "2x"]),
+        ("LARP_ASYNC_COMPUTE", true, &["0", "1", "on", "off"], &["auto"]),
+        ("LARP_SUBRENDER_WORKERS", true, &["5", "6", "8"], &["4", "9"]),
+        ("LARP_MIP_BIAS", true, &["auto", "-0.5", "0", "1.25"], &["-17", "16", "sharp"]),
+        ("LARP_DSTORAGE_CACHE_GB", true, &["0", "4", "256"], &["-1", "4097"]),
+        ("LARP_D3D12_DRED", true, &["0", "1"], &["on2"]),
         ("LARP_DS_HAPTICS", false, &["auto", "on", "off"], &["fort"]),
         ("LARP_DS_TOUCHPAD", false, &["full", "map", "split", "off"], &["half"]),
         (
@@ -1071,7 +1080,7 @@ fn valeur_hors_bornes_ou_mal_formee_refusee_sans_rien_ecrire() {
     let echec = refus(edition.modifier_profil("TEST", "variables.LARP_FRAME_RATE", "0", false));
     assert_eq!(
         echec.message,
-        "Refus\u{a0}: 0 ne convient pas pour variables.LARP_FRAME_RATE (il faut un entier de 1 à 1000). Rien \
+        "Refus\u{a0}: 0 ne convient pas pour variables.LARP_FRAME_RATE (il faut l'une de ces valeurs\u{a0}: 20, 30, 40, 60). Rien \
          n'a été écrit."
     );
     // Le format ne change pas, un champ avancé demande le mode avancé, un champ obligatoire sans défaut en garde.
@@ -1196,6 +1205,53 @@ fn chemin_vers_le_jeu_ou_les_vraies_sauvegardes_refuse() {
         .unwrap();
     assert_eq!(compte.redemarrage, Redemarrage::Lanceur);
     assert_eq!(compte.avertissements.len(), 1, "{:?}", compte.avertissements);
+}
+
+/// `LARP_WEATHER_FIX` (perte de la carte graphique, retiré par MiniXS-Launcher v0.2.21) : gardé au catalogue, en code
+/// tiers et à risque. Un profil qui autorise le code tiers peut l'allumer, et le compte rendu (ligne de commande, page
+/// Paramètres) en donne l'avertissement, une seule fois ; rien quand il est éteint. Aucun profil d'exemple ne l'allume.
+#[test]
+fn allumer_la_meteo_donne_l_avertissement_du_risque() {
+    for variable in VARIABLES.iter().filter(|v| v.risque.is_some()) {
+        assert!(variable.code_tiers && variable.avance, "{}", variable.nom);
+        let cle = variable.risque.unwrap();
+        assert!(textes::existe(cle), "{cle}");
+        assert!(
+            textes::texte(&cle_description_variable(variable.nom)).contains("0x887A0006"),
+            "la description de {} dit le risque",
+            variable.nom
+        );
+    }
+    assert!(a_risque("LARP_WEATHER_FIX") && a_risque("larp_weather_fix"));
+    assert!(!a_risque("LARP_MFG_UNLOCKER") && !a_risque("LARP_RT"));
+    for (fichier, texte) in EXEMPLES {
+        let profil = profils::lire_texte(texte, Path::new(fichier)).expect(fichier);
+        let paires = profil.variables.iter().map(|(n, v)| (n.as_str(), v.as_str()));
+        assert!(avertissements_risque(paires).is_empty(), "{fichier}");
+    }
+
+    let installation = Installation::nouvelle("meteo");
+    let mut edition = installation.edition();
+    edition.modifier_profil("TEST", "code_tiers", "true", true).unwrap();
+    let attendu = texte_avec("avertissement.meteo_perte_carte", &[("variable", "LARP_WEATHER_FIX")]);
+    let compte = edition
+        .modifier_profil("TEST", "variables.LARP_WEATHER_FIX", "1", true)
+        .unwrap();
+    assert_eq!(compte.avertissements, [attendu]);
+    // Déjà allumée : rien n'est écrit ni redit ; un autre changement ne la redit pas non plus.
+    let compte = edition
+        .modifier_profil("TEST", "variables.LARP_WEATHER_FIX", "1", true)
+        .unwrap();
+    assert!(compte.inchange() && compte.avertissements.is_empty());
+    let compte = edition
+        .modifier_profil("TEST", "variables.LARP_FRAME_RATE", "60", false)
+        .unwrap();
+    assert!(compte.avertissements.is_empty(), "{:?}", compte.avertissements);
+    // Éteinte : aucun avertissement.
+    let compte = edition
+        .modifier_profil("TEST", "variables.LARP_WEATHER_FIX", "0", true)
+        .unwrap();
+    assert!(compte.avertissements.is_empty(), "{:?}", compte.avertissements);
 }
 
 #[test]

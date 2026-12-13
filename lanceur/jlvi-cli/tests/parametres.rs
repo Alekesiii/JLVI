@@ -125,7 +125,7 @@ fn parametres_lister_lire_et_schema() {
         "\"profil\":[",
         "\"variables\":[",
         "\"cle\":\"variables.LARP_FRAME_RATE\"",
-        "\"genre\":{\"genre\":\"entier\",\"minimum\":1,\"maximum\":1000}",
+        "\"genre\":{\"genre\":\"choix\",\"valeurs\":[\"20\",\"30\",\"40\",\"60\"]}",
     ] {
         assert!(schema.contains(morceau), "{morceau} absent du schéma");
     }
@@ -143,7 +143,12 @@ fn profil_modifier_valide_ou_refuse_sans_rien_ecrire() {
     for (arguments, debut) in [
         (
             vec!["profil", "modifier", PROFIL, "variables.LARP_FRAME_RATE", "0"],
-            "Refus\u{a0}: 0 ne convient pas pour variables.LARP_FRAME_RATE (il faut un entier de 1 à 1000).",
+            "Refus\u{a0}: 0 ne convient pas pour variables.LARP_FRAME_RATE (il faut l'une de ces valeurs",
+        ),
+        (
+            // (13/12) un entier que la couche refuse (elle n'accepte que 20, 30, 40 ou 60) : avant, il etait accepte
+            vec!["profil", "modifier", PROFIL, "variables.LARP_FRAME_RATE", "144"],
+            "Refus\u{a0}: 144 ne convient pas pour variables.LARP_FRAME_RATE (il faut l'une de ces valeurs",
         ),
         (
             vec!["profil", "modifier", PROFIL, "variables.LARP_TRUC", "1"],

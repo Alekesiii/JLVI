@@ -54,6 +54,7 @@ macro_rules! eprint {
 pub mod callhook;
 mod console_insn;
 mod crash;
+mod parachute_guard;
 mod detour;
 pub mod ps5_rumble;
 pub mod vehicle_notch;
@@ -74,7 +75,9 @@ mod windows;
 
 pub use crash::{
     locate, log_crash, log_crashes_to, note_title_output, report_crashes, report_unhandled,
+    report_unhandled_crashes,
 };
+pub use parachute_guard::enable_parachute_guard;
 pub use after::call_after;
 #[cfg(windows)]
 pub use console_insn::{patch_clzero_loops_in, patch_native_sites_in};

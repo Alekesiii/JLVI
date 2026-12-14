@@ -43,7 +43,7 @@ Coche ce qui convient, note le reste.
       décimale (24,46), espace dans les milliers (83 521). Restent en anglais seulement les noms techniques
       (DLSS, SHA-256, `LARP_*`, noms de fichiers) et les lignes brutes de la couche dans l'écran Journal.
 - [ ] Aucun nom ni logo de jeu ou d'éditeur. L'outil a l'air d'un outil technique, pas d'un jeu.
-- [ ] La barre du bas de la fenêtre rappelle toujours : racine `D:\JLVI`, aucun accès réseau, pas en administrateur.
+- [ ] La barre du bas de la fenêtre rappelle toujours : racine `D:\JLVI`, réseau : GitHub seulement, pour les mises à jour, pas en administrateur.
 
 ### Jouer (`jouer.html`)
 

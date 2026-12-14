@@ -10,6 +10,7 @@ import { type Page, allerA } from "../coquille.js";
 import { bouton, chemin, el, encadre, etiquette } from "../dom.js";
 import { appeler, texteErreur } from "../tauri.js";
 import { t, tv } from "../textes.js";
+import { quitterMisesAJour, sectionMisesAJour } from "./mises-a-jour.js";
 import { confirmer } from "./vues-lanceur.js";
 
 /** Commande Rust qui rend les textes de la page (clés listées dans jlvi-ui/src/commandes_parametres.rs). */
@@ -304,12 +305,15 @@ class EcranParametres {
       return;
     }
     this.conteneur.querySelector(".attente")?.remove();
-    this.conteneur.append(this.zoneReglages, this.zoneProfil, this.zoneVariables, this.zoneEchange);
+    // Section Mises à jour (mises-a-jour.ts) : réglage de la recherche au démarrage, recherche, téléchargement vérifié
+    // et installation, après un clic.
+    this.conteneur.append(this.zoneReglages, this.zoneProfil, this.zoneVariables, this.zoneEchange, sectionMisesAJour());
     this.dessiner();
   }
 
   quitter(): void {
     this.actif = false;
+    quitterMisesAJour();
   }
 
   /** Relit jlvi.json, les profils et la fiche du profil choisi. */

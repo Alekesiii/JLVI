@@ -591,7 +591,7 @@ mod tests {
             &analyse,
             &Contexte {
                 version_couche: Some("jlvi-0.5.3".to_owned()),
-                version_lanceur: "0.2.0".to_owned(),
+                version_lanceur: "0.3.0".to_owned(),
                 pc: Some("i5-12450H, RTX 4060 Laptop (8 GB), 16 GB RAM".to_owned()),
                 protocole: Some("Lab protocol: compliant (RT Off)".to_owned()),
                 vraies_ips: Some(30.12),

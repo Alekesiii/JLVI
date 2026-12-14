@@ -55,6 +55,12 @@ const COMMANDES: &[&str] = &[
     "a_propos",
     "textes_complements",
     // Fin des compléments.
+    // Assistant d'import des sauvegardes d'un autre lanceur (src\commandes_import.rs).
+    "textes_import",
+    "assistant_import",
+    "assistant_import_dossier",
+    "assistant_import_faire",
+    // Fin de l'assistant d'import.
     // Page Machine et premier lancement (src\commandes_machine.rs).
     "textes_machine",
     "etat_configuration",
@@ -106,6 +112,18 @@ const COMMANDES: &[&str] = &[
     "lien_discord",
     "ouvrir_discord",
     // Fin du serveur Discord.
+    // Mises à jour depuis le dépôt GitHub public (src\commandes_mises_a_jour.rs).
+    "textes_mises_a_jour",
+    "etat_mises_a_jour",
+    "reglage_mises_a_jour",
+    "rechercher_mises_a_jour",
+    "telecharger_mise_a_jour",
+    "suivre_telechargement",
+    "annuler_telechargement",
+    "installer_mise_a_jour",
+    "mettre_a_jour_profil",
+    "ouvrir_nouveau_lanceur",
+    // Fin des mises à jour.
 ];
 
 /// Première ligne du `main.js` de remplacement : la construction d'une version publiée la cherche pour refuser

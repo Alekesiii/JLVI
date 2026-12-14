@@ -14,6 +14,7 @@ import { type Enfant, type Ton, ajouter, bouton, cellule, chemin, el, encadre, e
 import { appeler, attente, messageErreur, t, tAvec } from "./commun.js";
 import type { EtatPartie, LigneVue, ListeProfils } from "./lanceur.js";
 import { confirmer } from "./vues-lanceur.js";
+import { boutonImportSauvegardes } from "./import-sauvegardes.js";
 
 /** Attente entre la demande de fermeture et l'arrêt forcé (commandes_partie::DELAI_FERMETURE). */
 const DELAI_FERMETURE_S = 15;
@@ -759,13 +760,14 @@ async function choisirSource(profil: string, source: SourceSauvegardesVue, resul
 /** Message gardé après le rechargement de la page Profils (nouveau profil créé ou importé). */
 let messageProfils: string | null = null;
 
-/** Boutons « Nouveau profil… » et « Importer un profil… », à droite du titre de la page Profils. */
+/** Boutons « Nouveau profil… », « Importer un profil… » et « Importer mes sauvegardes d'un autre lanceur… »
+ *  (import-sauvegardes.ts), à droite du titre de la page Profils. */
 export function actionsProfils(): HTMLElement {
   const nouveau = bouton(t("profils.nouveau"), () => void formulaireCreation(), "btn", "profils");
   nouveau.id = "nouveau-profil";
   const importer = bouton(t("profils.import.bouton"), () => formulaireImport(), "btn", "dossier");
   importer.id = "importer-profil";
-  return el("div", "ligne", nouveau, importer);
+  return el("div", "ligne", nouveau, importer, boutonImportSauvegardes());
 }
 
 /** Message du dernier profil créé ou importé, une seule fois, sous le titre ; null sinon. */

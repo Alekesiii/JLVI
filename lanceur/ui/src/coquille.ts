@@ -166,7 +166,7 @@ async function dessinerIdentite(): Promise<void> {
     "div",
     "pied-gardes",
     itemPied("ok", "bouclier", t("verif.administrateur")),
-    itemPied("ok", "hors-ligne", t("app.aucun_reseau")),
+    itemPied("ok", "info", t("app.reseau")),
   );
   const version = el("div", "pied-version", el("span", "pied-nom", t("app.nom")));
   pied.replaceChildren(gardes, version);

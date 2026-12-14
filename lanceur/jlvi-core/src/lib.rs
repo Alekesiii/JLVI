@@ -104,11 +104,11 @@ mod tests {
 
     #[test]
     fn version_affichee_avec_ou_sans_identifiant() {
-        assert_eq!(version_avec_identifiant("0.2.0", None), "0.2.0");
-        assert_eq!(version_avec_identifiant("0.2.0", Some("  ")), "0.2.0");
+        assert_eq!(version_avec_identifiant("0.3.0", None), "0.3.0");
+        assert_eq!(version_avec_identifiant("0.3.0", Some("  ")), "0.3.0");
         assert_eq!(
-            version_avec_identifiant("0.2.0", Some("ef2b323-2026-12-11")),
-            "0.2.0 (ef2b323-2026-12-11)"
+            version_avec_identifiant("0.3.0", Some("ef2b323-2026-12-11")),
+            "0.3.0 (ef2b323-2026-12-11)"
         );
         assert!(version_affichee().starts_with(VERSION));
     }

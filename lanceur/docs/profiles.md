@@ -17,6 +17,7 @@ The full reference, field by field, is [exemples/profils/FORMAT.md](../exemples/
 - [Tokens](#tokens)
 - [What JLVI adds at launch](#what-jlvi-adds-at-launch)
 - [Recipes](#recipes)
+- [Coming from another launcher](#coming-from-another-launcher)
 - [Checking a profile](#checking-a-profile)
 - [Changing settings without editing the files](#changing-settings-without-editing-the-files)
 - [The repository's examples](#the-repositorys-examples)
@@ -279,7 +280,54 @@ its own `cache`.
 ### Taking saves from another launcher
 
 Put that launcher's data folder (its `LARP_DATA_DIR`) in `source_des_sauvegardes`. It will only be read. If that
-source is itself a copy, add your real saves to `dossiers_proteges`.
+source is itself a copy, add your real saves to `dossiers_proteges`. In the window, the assistant of the next section
+does it for you.
+
+## Coming from another launcher
+
+If you played with another launcher until now (vodka, LarpCity, larp, MiniXS, larp-amd, VIctory…), the window does
+the import for you. On the **Profils** page, click **Importer mes sauvegardes d'un autre lanceur…** (import saves from
+another launcher). The window also offers it by itself, once the configuration is saved on the **Machine** page and on
+top of the Profils page, as long as at least one source is found and no profile has a save copy yet.
+
+1. **Where are your saves?** The assistant lists, read only, the save folders found on this PC, newest first: the
+   launcher, the folder, the date of the last save and the number of files. **Choose** takes one. **Choose a folder…**
+   checks a folder you type: the launcher's `data` folder (the one that contains `7952987A`), its `7952987A` folder,
+   or the launcher's folder that contains `data` (a LarpCity or larp-amd package). A folder is refused if it has no
+   `7952987A` folder, no readable story save, a save container the game could not open, if it is inside the JLVI
+   root, or if it or one of its parents is a link or a junction.
+2. **Which profile receives them?** A profile without a save copy yet, or **Create a new profile** (from a model, like
+   **Nouveau profil…**, with its own copy `{racine}\donnees\{nom}`; a model without a readable game folder takes the
+   one found by the Machine page). A profile that already has a copy never receives another: the assistant offers to
+   create a new profile or to cancel.
+3. **Check, then copy.** The summary shows the source and the copy. *Your original saves are only read, never
+   changed.* The source becomes the profile's `source_des_sauvegardes` (with the checks of the Paramètres page), then
+   JLVI makes the same verified copy as `importer-sauvegardes` (size and SHA-256 of every file, never over an existing
+   copy). If the copy is refused, an existing profile gets its previous source back.
+
+Where each launcher keeps its saves (the folder that contains `7952987A`), and how JLVI finds it. Sources: the code
+and documentation of each project (`crates/larp-core/src/config.rs` of the larp core, `launcher/src-tauri/src/config.rs`
+of vodka and vodka-rdna, `src-tauri/src/config.rs` of MiniXS-Launcher, `docs/faq.md` and
+`docs/setup-and-quickstart.md` of LarpCity, the README of larp-amd).
+
+| Launcher | Where its saves are | How JLVI finds them |
+|---|---|---|
+| larp.exe, vodka.exe, MiniXS or larp-amd started on their own, AmericasLauncher | `%LOCALAPPDATA%\larp\data` (default of `LARP_DATA_DIR` in the larp core) | read there |
+| LarpCity package (`series-s.cmd`, `series-x.cmd`) | `Larp\data`, next to the `.cmd` files and to `bin\` | the `data` of each layer package found by the Machine page's search (your user folder and the root of each fixed drive, 3 levels); otherwise choose the `Larp` folder by hand |
+| larp-amd (`launcher.cmd`) | `data\` next to `launcher.cmd`, one per unzipped version | same as LarpCity |
+| vodka launcher | `paths.dataDir` of `launcher-config.json` in `%APPDATA%\app.skuza.vodka`; by default `<game folder>\data` if that folder exists, else `%APPDATA%\app.skuza.vodka\data` (`F:\UserData\larp-launcher\data` when `F:\UserData` exists) | reads `launcher-config.json`, then the `data` of the game folders (profiles, Machine page) |
+| vodka-rdna launcher | the same, under `%APPDATA%\app.vglalala.vodka-rdna` (`F:\UserData\vodka-rdna-launcher`) | same as vodka |
+| VIctory, FoxHound, MiniXS Launcher | `%LOCALAPPDATA%\victory\data`, and `data-profile2`… for other MiniXS profiles | read there |
+| MiniXS Launcher with its own folders | `data_dir` of a profile, or `<data_root_dir>\data`, in `%LOCALAPPDATA%\minivi-launcher\config.json`; in portable mode, `portable-data\data` next to its exe | reads `config.json`, and `portable-data` of its install folder under `%LOCALAPPDATA%` |
+| Darner | `%LOCALAPPDATA%\darner\data` | read there |
+| Any launcher | the folder named by `LARP_DATA_DIR` or `VICTORY_DATA_DIR` in your Windows session | read there |
+| A copy kept for a bench or a game, a portable `data` folder | wherever you put it | **Choose a folder…** |
+
+Under `%LOCALAPPDATA%`, JLVI also looks at every folder whose name contains `larp`, `vodka`, `victory`, `foxhound`,
+`minixs`, `minivi`, `darner`, `americas` or a folder named after the game, its `data`, and the `data` of each of its subfolders. A settings file
+of another launcher is read only if it is a plain file of at most 1 MiB. Nothing is ever written in these folders,
+and no link or junction is followed. The older MiniXS format (`00000000-0000-0000-0000-00007952987a` instead of
+`7952987A`) is not recognised: let MiniXS convert it first.
 
 ## Checking a profile
 

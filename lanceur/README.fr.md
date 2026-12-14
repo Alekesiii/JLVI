@@ -26,6 +26,7 @@ JLVI est un projet indépendant : il n'est ni affilié, ni approuvé par l'édit
 - [Premier lancement](#premier-lancement)
 - [Référence de la ligne de commande](#référence-de-la-ligne-de-commande)
 - [La fenêtre (jlvi-lanceur.exe)](#la-fenêtre-jlvi-lanceurexe)
+- [Les mises à jour](#les-mises-à-jour)
 - [La chauffe des shaders (premier démarrage long)](#la-chauffe-des-shaders-premier-démarrage-long)
 - [Le bilan de fin de partie](#le-bilan-de-fin-de-partie)
 - [Les touches](#les-touches)
@@ -67,13 +68,15 @@ JLVI est un projet indépendant : il n'est ni affilié, ni approuvé par l'édit
 - **Pas un optimiseur du système.** JLVI ne modifie ni Windows, ni le registre, ni les pilotes, ni le dossier du jeu,
   ni celui du paquet. Quand un réglage du système peut aider, il te montre la marche à suivre : c'est toi qui
   agis, si tu le veux.
-- **Pas un programme connecté.** JLVI n'a aucun code réseau : il ne télécharge rien, n'envoie rien et ne se met jamais
-  à jour tout seul.
+- **Pas un programme connecté, sauf pour ses propres mises à jour.** Le seul code réseau de JLVI est la recherche des
+  mises à jour de la fenêtre, vers son seul dépôt GitHub public : une requête à l'ouverture (si le réglage est
+  allumé) ou à ton clic, puis un téléchargement et une installation seulement après ton clic. Il n'envoie rien
+  d'autre. Voir [Les mises à jour](#les-mises-à-jour).
 - **Pas une promesse de performances.** Voir [Performances](#performances).
 
 ## État du projet
 
-Version 0.2.0, en développement.
+Version 0.3.0, en développement.
 
 | Partie | État |
 |---|---|
@@ -306,6 +309,14 @@ copie de tes sauvegardes, par exemple une copie plus ancienne. La copie terminé
 renommée. Enfin, JLVI dit combien de sauvegardes d'histoire lisibles contient la copie et la date de la plus récente,
 ou qu'il n'y en a aucune : c'est le signe d'une source mal choisie. Idée reprise du lanceur vodka 0.7.0 (#886).
 
+**Tu viens d'un autre lanceur** (vodka, LarpCity, larp, MiniXS, larp-amd, VIctory…) ? Dans la fenêtre, « Importer mes
+sauvegardes d'un autre lanceur… » (page Profils) fait toute cette étape en trois clics : il liste les sauvegardes
+trouvées sur ce PC (lanceur, dossier, date de la dernière sauvegarde, nombre de fichiers), te laisse en choisir une ou
+choisir un dossier à la main, puis le profil qui les reçoit (ou un nouveau), et fait la même copie vérifiée. Tes
+sauvegardes d'origine sont seulement lues, jamais modifiées, et une copie qui existe déjà n'est jamais écrasée. Voir
+[Tu viens d'un autre lanceur](docs/fr/profils.md#tu-viens-dun-autre-lanceur) pour savoir où chaque lanceur range ses
+sauvegardes.
+
 ### 5. Essai à blanc
 
 ```powershell
@@ -426,16 +437,16 @@ Les pages sont dans une barre latérale ; À propos est en bas. **Ctrl+1** à **
 | Page | Ce qu'elle montre et ce qu'elle fait |
 |---|---|
 | **Jouer** | Choix du profil, le verdict et le résumé des douze gardes de l'essai à blanc, le bouton **Jouer**, puis la liste des gardes et la fiche du profil (paquet et empreinte, copie des sauvegardes, préréglage, shaders, taille de rendu). **Lancer en mode sans échec…**, après une confirmation, lance le même profil comme `jouer --sans-echec`, sans le modifier. Sous le seul refus des shaders, **Jouer quand même…** demande d'abord une confirmation ; le refus de la mémoire vidéo ne se passe qu'en ligne de commande. La partie tourne en tâche de fond avec les mêmes étapes que `jouer` (rattrapage des bilans manquants compris) : la fenêtre est réduite pendant la partie et revient à la fin. La page relit l'état de la partie au plus toutes les 5 secondes, sans animation, suit la chauffe des shaders en direct et montre le dernier bloc de 5 secondes de la partie. **Arrêter le jeu…**, après une confirmation, demande d'abord au jeu de se fermer, comme le bouton de fermeture de sa fenêtre, puis l'arrête de force 15 secondes plus tard s'il est encore ouvert ; il n'arrête jamais que le jeu lancé par cette fenêtre, et la progression non sauvegardée est perdue. Après la partie : le diagnostic de sortie, les alertes sur les dossiers et le bilan de la dernière partie. |
-| **Profils** | Les profils valides de la racine, et les fichiers refusés avec leur raison. La fiche du profil choisi : paquet (en lecture seule, avec la version de la couche lue sur la première ligne de son `BUILD.txt`), copie des sauvegardes, cache et lancement, instantanés, et **Enregistrer le paquet…** (après une confirmation). La partie du préréglage montre aussi la taille de rendu. Sous la copie des sauvegardes, **Importer les sauvegardes…** fait ce que fait `importer-sauvegardes`, après une confirmation qui nomme la source et la copie ; **Chercher des sauvegardes sur ce PC** montre, en lecture seule, les dossiers de données des autres lanceurs (larp, LarpCity, vodka, victory, MiniXS sous `%LOCALAPPDATA%`, `%APPDATA%\app.skuza.vodka` de vodka, le dossier `data` du jeu de chaque profil) qui ont des sauvegardes d'histoire lisibles, de la plus récente à la plus ancienne, jamais un dossier sous la racine de JLVI ni un dossier atteint par un lien ou une jonction ; **Prendre comme source** l'écrit dans le champ `source_des_sauvegardes` du profil, avec les contrôles de la page Paramètres (idée reprise du lanceur de vodka 0.7.0). **Essai à blanc** montre les douze gardes ; **Jouer avec ce profil** ouvre la page Jouer sur lui. Aussi les dossiers protégés. **Nouveau profil…** copie un profil existant ou un exemple du dépôt sous un nouveau nom vérifié, avec sa propre copie des sauvegardes (`{racine}\donnees\{nom}`). **Importer un profil…** montre d'abord l'exe qu'il lancerait et son empreinte, avec l'avertissement sur [les profils reçus d'un tiers](#1-écrire-un-profil) ; il n'est enregistré qu'après une confirmation, et jamais par-dessus un profil existant. |
+| **Profils** | Les profils valides de la racine, et les fichiers refusés avec leur raison. La fiche du profil choisi : paquet (en lecture seule, avec la version de la couche lue sur la première ligne de son `BUILD.txt`), copie des sauvegardes, cache et lancement, instantanés, et **Enregistrer le paquet…** (après une confirmation). La partie du préréglage montre aussi la taille de rendu. Sous la copie des sauvegardes, **Importer les sauvegardes…** fait ce que fait `importer-sauvegardes`, après une confirmation qui nomme la source et la copie ; **Chercher des sauvegardes sur ce PC** montre, en lecture seule, les dossiers de données des autres lanceurs (larp, LarpCity, vodka, victory, MiniXS sous `%LOCALAPPDATA%`, `%APPDATA%\app.skuza.vodka` de vodka, le dossier `data` du jeu de chaque profil) qui ont des sauvegardes d'histoire lisibles, de la plus récente à la plus ancienne, jamais un dossier sous la racine de JLVI ni un dossier atteint par un lien ou une jonction ; **Prendre comme source** l'écrit dans le champ `source_des_sauvegardes` du profil, avec les contrôles de la page Paramètres (idée reprise du lanceur de vodka 0.7.0). **Essai à blanc** montre les douze gardes ; **Jouer avec ce profil** ouvre la page Jouer sur lui. Aussi les dossiers protégés. **Nouveau profil…** copie un profil existant ou un exemple du dépôt sous un nouveau nom vérifié, avec sa propre copie des sauvegardes (`{racine}\donnees\{nom}`). **Importer un profil…** montre d'abord l'exe qu'il lancerait et son empreinte, avec l'avertissement sur [les profils reçus d'un tiers](#1-écrire-un-profil) ; il n'est enregistré qu'après une confirmation, et jamais par-dessus un profil existant. **Importer mes sauvegardes d'un autre lanceur…** ouvre un assistant en trois étapes : les sauvegardes trouvées sur ce PC (lanceur, dossier, dernière sauvegarde, nombre de fichiers) ou un dossier choisi à la main, puis le profil qui les reçoit (un profil sans copie des sauvegardes, ou un nouveau), puis une confirmation et la copie vérifiée. Quand au moins une source est trouvée et qu'aucun profil n'a encore de copie, la page le propose en haut. Voir [Tu viens d'un autre lanceur](docs/fr/profils.md#tu-viens-dun-autre-lanceur). |
 | **Shaders** | Où en est la chauffe des shaders, d'après le dernier journal de partie, lu même pendant que le jeu l'écrit, relu toutes les 5 secondes tant que la page est affichée et la fenêtre visible. **Préparer les shaders** donne la même réponse que `preparer-shaders` pour le profil choisi. **Supprimer le cache…** vide le cache des shaders déclaré par un profil, après une confirmation qui montre son chemin final, sa taille et son nombre de fichiers : jamais automatiquement, jamais selon la date des fichiers, et jamais un lien ou une jonction, les dossiers du jeu, d'un paquet ou des sauvegardes, la racine de JLVI, un dossier du système ou la racine d'un disque. Le dossier du cache reste, vide. |
 | **Bilans** | Toutes les parties de `parties.csv`, de la plus récente à la plus ancienne, et le bilan détaillé d'une partie choisie, refait d'après son journal. **Comparer deux profils** (pour un préréglage, si tu veux) fait la moyenne de leurs vraies images par seconde et de leur tenue des 30 i/s ; les parties aux shaders non prêts sont écartées, et avec moins de deux parties d'un côté, la comparaison dit que c'est trop peu pour conclure. |
 | **Journal** | Les dernières lignes de `jlvi.log`, la plus récente en premier, filtrées par sorte : tout, erreurs et avertissements, refus, copies, lancements. **Suivre en direct** montre le journal de la partie en cours (ou de la dernière), relu au plus toutes les 5 secondes tant que la page est affichée. **Copier une version assainie** écrit une copie d'un journal de partie dans `<racine>\journaux\partage`, avec ton dossier de profil Windows, ton nom d'utilisateur et le nom de ton PC remplacés : c'est toi qui la joins, rien n'est envoyé. |
 | **Diagnostic** | Ce que JLVI lit du PC, comme la commande `diagnostic` (fichiers d'échange de tous les disques additionnés), puis la taille de rendu de chaque profil, ou TAAU. **Relire les valeurs** les relit. |
 | **Dépendances** | Pour le profil choisi, les composants que la couche charge à côté de l'exe du paquet : Agility SDK (`D3D12Core.dll`), DLSS, DLSS Ray Reconstruction, Streamline, FSR, XeSS et SDL3. L'empreinte SHA-256 de chaque fichier est comparée à celle que la couche JLVI épingle dans son `scripts\get-runtimes.ps1` : présent et conforme, autre version, incomplet ou absent, à quoi sert le composant, et si le profil s'en sert. Pour ce qui manque, la page montre la commande du `get-runtimes.ps1` du paquet avec les seuls composants manquants, à copier et lancer toi-même dans un PowerShell normal : ce script télécharge chez les éditeurs et écrit dans le dossier du paquet, il faut donc ensuite enregistrer de nouveau le paquet. JLVI lui-même ne télécharge rien, ne lance rien et n'y écrit rien. |
-| **Machine** | Le relevé de ce PC en lecture seule, comme `machine`, et la configuration recommandée avec la raison de chaque réglage, comme `configurer`. « Enregistrer cette configuration » écrit exactement la proposition affichée ; remplacer un `jlvi.json` existant demande une confirmation. |
-| **Paramètres** | Tous les réglages de `jlvi.json` et du profil choisi, construits d'après le schéma du lanceur, en trois sections : réglages de JLVI, profil choisi, variables. Chaque champ montre son libellé, sa description, sa valeur, ses valeurs permises, sa valeur par défaut et l'effet d'un changement ; **Enregistrer** et **Valeur par défaut** passent par les mêmes contrôles que `parametres` et `profil`, et un refus s'affiche sous le champ. Le mode avancé montre les champs avancés, avec un avertissement. Les profils se créent, se dupliquent, se renomment et se suppriment (avec confirmation), et toute la configuration s'exporte vers un fichier `.json` ou s'importe depuis lui, par un chemin que tu saisis. |
+| **Machine** | Le relevé de ce PC en lecture seule, comme `machine`, et la configuration recommandée avec la raison de chaque réglage, comme `configurer`. « Enregistrer cette configuration » écrit exactement la proposition affichée ; remplacer un `jlvi.json` existant demande une confirmation. Une fois la configuration enregistrée, si des sauvegardes d'un autre lanceur sont trouvées et qu'aucun profil n'a encore de copie, la page propose l'assistant « Importer mes sauvegardes d'un autre lanceur… ». |
+| **Paramètres** | Tous les réglages de `jlvi.json` et du profil choisi, construits d'après le schéma du lanceur, en trois sections : réglages de JLVI, profil choisi, variables. Chaque champ montre son libellé, sa description, sa valeur, ses valeurs permises, sa valeur par défaut et l'effet d'un changement ; **Enregistrer** et **Valeur par défaut** passent par les mêmes contrôles que `parametres` et `profil`, et un refus s'affiche sous le champ. Le mode avancé montre les champs avancés, avec un avertissement. Les profils se créent, se dupliquent, se renomment et se suppriment (avec confirmation), et toute la configuration s'exporte vers un fichier `.json` ou s'importe depuis lui, par un chemin que tu saisis. En bas, la section **Mises à jour** : voir [Les mises à jour](#les-mises-à-jour). |
 | **Touches** | Les touches du clavier et de la souris du profil choisi, groupe par groupe (à pied, véhicule, avion, caméra, menus, souris et sensibilité) : les touches de chaque action en puces, **Changer** attend l'appui d'une touche ou d'un bouton de la souris, puis ajouter, retirer et valeur du paquet ; les réglages de la souris avec un curseur ; les conflits en avertissement ; export, import et **Tout remettre comme le paquet…** (après une confirmation) ; la disposition du clavier et son adaptation. Voir [Les touches](#les-touches). |
-| **À propos** | Version, identifiant de construction, emplacement des réglages et des données (et mode portable), licence et crédits, embarqués dans l'exe. JLVI ne cherche jamais lui-même de mise à jour : une version publiée a un bouton **Ouvrir la page des versions** qui ouvre la page des versions de son dépôt public dans ton navigateur, et rien d'autre ; compare l'empreinte de ce que tu télécharges avec `SHA256SUMS.txt`. **Vérifier un téléchargement** le fait pour toi, comme `verifier-sommes` : tape le chemin complet de `SHA256SUMS.txt` (chaque fichier qu'il nomme est relu), ou d'un seul fichier et colle son empreinte annoncée ; le résultat montre chaque fichier et le verdict. La vérification tourne hors du fil de la fenêtre, ne lit que les fichiers nommés et n'écrit rien. Le bouton **Rejoindre notre Discord**, ici et en bas de la barre latérale, ouvre l'invitation au serveur Discord du projet (`https://discord.gg/W9fQn59dgT`, fixée dans l'exe) de la même façon que la page des versions : ces deux adresses sont les seules que JLVI ouvre. |
+| **À propos** | Version, identifiant de construction, emplacement des réglages et des données (et mode portable), licence et crédits, embarqués dans l'exe. Une version publiée a un bouton **Ouvrir la page des versions** qui ouvre la page des versions de son dépôt public dans ton navigateur, et rien d'autre (chercher, télécharger et installer une mise à jour depuis JLVI se fait dans Paramètres : voir [Les mises à jour](#les-mises-à-jour)) ; compare l'empreinte de ce que tu télécharges avec `SHA256SUMS.txt`. **Vérifier un téléchargement** le fait pour toi, comme `verifier-sommes` : tape le chemin complet de `SHA256SUMS.txt` (chaque fichier qu'il nomme est relu), ou d'un seul fichier et colle son empreinte annoncée ; le résultat montre chaque fichier et le verdict. La vérification tourne hors du fil de la fenêtre, ne lit que les fichiers nommés et n'écrit rien. Le bouton **Rejoindre notre Discord**, ici et en bas de la barre latérale, ouvre l'invitation au serveur Discord du projet (`https://discord.gg/W9fQn59dgT`, fixée dans l'exe) de la même façon que la page des versions : ces deux adresses sont les seules que JLVI ouvre. |
 
 Shaders, Bilans, Journal, Diagnostic et À propos lisent seulement, sauf les boutons nommés ci-dessus. La page elle-même
 ne donne jamais de programme à lancer : Jouer et Profils n'envoient qu'un nom de profil (cherché parmi les profils de
@@ -444,8 +455,69 @@ journaux, des valeurs de réglages, et pour l'export et l'import le chemin d'un 
 lanceur avant toute écriture. Comme en ligne de commande, fermer JLVI ne ferme pas le jeu ; tant que JLVI travaille
 encore pour une partie (vérifications, copie de sécurité de tes sauvegardes, bilan), fermer la fenêtre demande d'abord
 une confirmation. La fenêtre range les données de sa WebView dans `%LOCALAPPDATA%\JLVI\webview`
-(`donnees\webview` en mode portable). Elle n'autorise
-aucune origine distante et n'a aucun code réseau.
+(`donnees\webview` en mode portable). La page elle-même n'autorise
+aucune origine distante et ne fait aucune requête ; le seul code réseau est la recherche des mises à jour, faite par
+le lanceur en Rust (voir [Les mises à jour](#les-mises-à-jour)).
+
+## Les mises à jour
+
+Jusqu'au lanceur 0.2.0, JLVI n'avait aucun code réseau. Depuis la 0.3.0, à la demande de l'utilisateur, la fenêtre
+peut chercher, télécharger et installer une nouvelle version depuis le dépôt GitHub public du projet
+(`github.com/Alekesiii/JLVI`). C'est le seul accès réseau de JLVI, et il est volontairement étroit. Tout est dans la
+section **Mises à jour**, en bas de la page **Paramètres** ; quand une version plus récente est trouvée, une pastille
+discrète **Mise à jour disponible** paraît au-dessus du bouton Discord de la barre latérale.
+
+1. **Rechercher.** Une seule requête HTTPS GET à l'API des versions de GitHub pour ce dépôt, exactement
+   (`/repos/Alekesiii/JLVI/releases/latest`) : à l'ouverture de la fenêtre si **Rechercher des mises à jour au
+   démarrage** est allumé (il l'est par défaut ; il se coupe dans cette section), et à chaque clic sur **Rechercher
+   des mises à jour**. Réglage coupé, aucune requête au démarrage. Le réglage est dans
+   `<racine>\mises-a-jour\reglage.json` ; un fichier illisible vaut « coupé ». La réponse est comparée (SemVer) à la
+   version de ce lanceur, lue dans le nom de l'installateur de la version (`JLVI-launcher-<x.y.z>-windows-x64-setup.exe`),
+   et à la version de la couche de chaque profil JLVI, lue sur la première ligne du `BUILD.txt` de son paquet. Le
+   titre et les notes de la version s'affichent en texte brut : rien n'y est interprété comme du HTML. Un brouillon ou
+   une préversion est refusé.
+2. **Télécharger et vérifier**, seulement après ton clic : `SHA256SUMS.txt`, puis le zip de la version
+   (`JLVI-<version>-windows-x64.zip`), vont dans `<racine>\mises-a-jour\<version>\`
+   (`%LOCALAPPDATA%\JLVI\mises-a-jour\…`), avec une barre de progression et un bouton **Annuler**. Les tailles sont
+   bornées (512 Mo pour le zip, 64 Ko pour la liste, 1 Mo pour la réponse de l'API) et doivent être celles que l'API
+   annonce. L'empreinte SHA-256 du zip doit être celle de sa ligne de `SHA256SUMS.txt` et, quand l'API la donne, celle
+   (`digest`) que GitHub calcule lui-même ; toute différence refuse le zip et le supprime. Un zip déjà là et toujours
+   conforme est repris.
+   **Limite de cette vérification :** `SHA256SUMS.txt` et le zip viennent de la même page des versions. L'empreinte
+   prouve que le zip est intact et que c'est celui que la page annonce ; elle ne prouve pas qui l'a publié. Quelqu'un
+   qui prendrait le compte GitHub pourrait remplacer les deux. (Les programmes ne sont pas encore signés.)
+3. **Installer**, après une confirmation qui montre le dossier : le zip vérifié est décompressé dans un **nouveau
+   dossier à côté de l'installation actuelle** (`JLVI-<version>` à côté du dossier qui contient `launcher\` quand le
+   lanceur tourne depuis une version décompressée, sinon à côté du paquet du premier profil JLVI, sinon dans
+   `<racine>\versions\`), jamais par-dessus un dossier existant (`-2`, `-3`… sont ajoutés), jamais dans le dossier du
+   jeu, des sauvegardes, d'un paquet ou d'un autre lanceur (les mêmes gardes que le reste de JLVI). Le zip est lu par
+   le lanceur lui-même : zip simple seulement, noms contrôlés (ni `..`, ni chemin absolu, ni lecteur ou flux NTFS, ni
+   nom réservé de Windows, ni doublon), tailles bornées, CRC vérifiés ; un échec retire le dossier partiel. Rien de ce
+   qui est téléchargé n'est exécuté. Tes profils, copies des sauvegardes, caches et journaux restent dans la racine de
+   JLVI : rien n'est perdu, et l'ancienne version n'est pas touchée.
+4. **Faire viser le nouveau paquet à un profil** (profils JLVI seulement, après confirmation) : `paquet.dossier` du
+   profil devient le nouveau dossier, `sha256_debut` et `sha256` sont relevés sur le nouvel exe, puis le paquet est
+   enregistré de nouveau, comme le ferait **Enregistrer le paquet**. Le cache et la copie des sauvegardes du profil ne
+   changent pas. Tu peux revenir en arrière dans Paramètres.
+5. **Ouvrir le nouveau lanceur**, après confirmation (refusé pendant une partie) : son `launcher\jlvi-lanceur.exe` est
+   d'abord vérifié avec `launcher\empreintes-sha256.txt` du zip vérifié ; puis cette fenêtre se ferme, rend le verrou
+   de la fenêtre unique et lance le nouveau lanceur, sans argument ni élévation. Tu peux aussi le lancer toi-même plus
+   tard. Tauri ne sait pas remplacer un exe en cours d'exécution à sa place : le nouveau lanceur reste donc dans son
+   nouveau dossier, et tes raccourcis visent l'ancien tant que tu ne les changes pas.
+
+Règles du réseau, vérifiées par `outils\verifier-securite.ps1` et par les tests : les seules adresses permises,
+contrôlées avant chaque requête et après chaque redirection, sont
+`https://api.github.com/repos/Alekesiii/JLVI/releases/latest`,
+`https://github.com/Alekesiii/JLVI/releases/download/<étiquette>/<fichier>` et les hôtes de fichiers de GitHub vers
+lesquels il redirige (`release-assets.githubusercontent.com`, `objects.githubusercontent.com`, chemin
+`/github-production-release-asset/…`). HTTPS seulement (TLS 1.2 ou 1.3, certificat vérifié par Windows), sans
+redirection automatique, sans témoin, sans authentification, avec le mandataire du système. Les requêtes passent par
+la pile HTTPS de Windows (WinHTTP, par la crate `windows-sys` déjà présente) : aucune crate réseau n'a été ajoutée, et
+la compilation reste hors ligne. Dans tout le dépôt, seuls `jlvi-ui\src\mises_a_jour.rs`, les fichiers de
+`jlvi-ui\src\mises_a_jour\` et une ligne de `jlvi-ui\Cargo.toml` peuvent citer WinHTTP ou l'API des versions de
+GitHub. La page elle-même n'a toujours aucun accès réseau (CSP), Tauri n'a ni greffon HTTP ni greffon de mise à jour,
+ni d'autre permission que les commandes du lanceur, et `jlvi-launcher.exe` (la ligne de commande) n'a aucun code
+réseau. JLVI n'envoie ni statistiques ni rapport.
 
 ## La chauffe des shaders (premier démarrage long)
 
@@ -830,8 +902,12 @@ Avant de partager un journal, retires-en ton nom d'utilisateur, le nom de ton PC
   Téléchargements, par exemple) : dès la première ligne, la recherche des DLL est limitée à System32, les imports que
   Windows résout avant le sont aussi (`/DEPENDENTLOADFLAG`), le runtime de Visual C++ est intégré, et `dxgi.dll` et
   `powrprof.dll` sont chargées à la demande depuis System32. `outils\verifier-binaires.ps1` contrôle les exe publiés.
-- **Aucun accès réseau**, aucune mise à jour automatique. L'interface n'autorise aucune origine distante (CSP) et
-  n'a qu'une capacité : les commandes du lanceur.
+- **Réseau : seulement les mises à jour depuis le dépôt GitHub du projet.** La fenêtre interroge l'API des versions
+  de `github.com/Alekesiii/JLVI` au démarrage (réglage allumé par défaut, qui se coupe) et à ton clic ; télécharger,
+  installer et ouvrir le nouveau lanceur demandent chacun ton clic, et une confirmation pour les deux derniers.
+  Adresses fixes, HTTPS seulement, rien d'autre n'est envoyé (voir [Les mises à jour](#les-mises-à-jour)). L'interface
+  n'autorise aucune origine distante (CSP) et n'a qu'une capacité : les commandes du lanceur. La ligne de commande n'a
+  aucun code réseau.
 - **Aucune modification du système** : ni registre, ni fichier d'échange, ni pilote, ni profil NVIDIA. JLVI montre la
   marche à suivre ; c'est toi qui agis.
 - **Rien n'est écrit dans le dossier du jeu ni dans celui du paquet**, et les deux sont surveillés pendant la partie
@@ -892,6 +968,7 @@ tes profils sur ton PC.
 ├─ touches\<profil>.ini         touches du clavier et de la souris d'un profil, une fois changées (et instantanes\, exports\)
 ├─ empreintes.json              cache des empreintes SHA-256 des exe (affichage seulement)
 ├─ shaders-chauds.json          mémoire de la chauffe : paquets chauds, par empreinte d'exe et pilote NVIDIA
+├─ mises-a-jour\                réglage des mises à jour (reglage.json) et téléchargements vérifiés, un dossier par version
 └─ webview\                     données de la fenêtre de l'interface
 ```
 

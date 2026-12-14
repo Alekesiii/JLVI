@@ -20,6 +20,7 @@ Ce guide explique comment écrire un profil pas à pas. La référence complète
 - [Les jetons](#les-jetons)
 - [Ce que JLVI ajoute au lancement](#ce-que-jlvi-ajoute-au-lancement)
 - [Recettes](#recettes)
+- [Tu viens d'un autre lanceur](#tu-viens-dun-autre-lanceur)
 - [Vérifier un profil](#vérifier-un-profil)
 - [Changer les réglages sans éditer les fichiers](#changer-les-réglages-sans-éditer-les-fichiers)
 - [Les exemples du dépôt](#les-exemples-du-dépôt)
@@ -285,7 +286,55 @@ veux) et son propre `cache`.
 ### Reprendre les sauvegardes d'un autre lanceur
 
 Mets dans `source_des_sauvegardes` le dossier de données de ce lanceur (son `LARP_DATA_DIR`). Il sera seulement lu.
-Si cette source est elle-même une copie, ajoute tes vraies sauvegardes à `dossiers_proteges`.
+Si cette source est elle-même une copie, ajoute tes vraies sauvegardes à `dossiers_proteges`. Dans la fenêtre,
+l'assistant de la section suivante le fait pour toi.
+
+## Tu viens d'un autre lanceur
+
+Si tu jouais jusqu'ici avec un autre lanceur (vodka, LarpCity, larp, MiniXS, larp-amd, VIctory…), la fenêtre fait
+l'import pour toi. Sur la page **Profils**, clique sur **Importer mes sauvegardes d'un autre lanceur…**. La fenêtre le
+propose aussi d'elle-même, une fois la configuration enregistrée sur la page **Machine** et en haut de la page Profils,
+tant qu'au moins une source est trouvée et qu'aucun profil n'a encore de copie des sauvegardes.
+
+1. **Où sont tes sauvegardes ?** L'assistant liste, en lecture seule, les dossiers de sauvegardes trouvés sur ce PC,
+   les plus récents d'abord : le lanceur, le dossier, la date de la dernière sauvegarde et le nombre de fichiers.
+   **Choisir** en prend un. **Choisir un dossier…** vérifie un dossier que tu tapes : le dossier `data` du lanceur
+   (celui qui contient `7952987A`), son dossier `7952987A`, ou le dossier du lanceur qui contient `data` (un paquet
+   LarpCity ou larp-amd). Un dossier est refusé s'il n'a pas de dossier `7952987A`, aucune sauvegarde d'histoire
+   lisible, un conteneur de sauvegarde que le jeu ne pourrait pas ouvrir, s'il est dans la racine de JLVI, ou si lui
+   ou un de ses parents est un lien ou une jonction.
+2. **Quel profil les reçoit ?** Un profil qui n'a pas encore de copie, ou **Créer un nouveau profil** (d'après un
+   modèle, comme **Nouveau profil…**, avec sa propre copie `{racine}\donnees\{nom}` ; un modèle sans dossier du jeu
+   lisible prend celui que la page Machine a trouvé). Un profil qui a déjà une copie n'en reçoit jamais une autre :
+   l'assistant propose de créer un nouveau profil ou d'annuler.
+3. **Vérifie, puis copie.** Le résumé montre la source et la copie. *Tes sauvegardes d'origine sont seulement lues,
+   jamais modifiées.* La source devient le `source_des_sauvegardes` du profil (avec les contrôles de la page
+   Paramètres), puis JLVI fait la même copie vérifiée qu'`importer-sauvegardes` (taille et SHA-256 de chaque fichier,
+   jamais par-dessus une copie existante). Si la copie est refusée, un profil existant reprend sa source d'avant.
+
+Où chaque lanceur range ses sauvegardes (le dossier qui contient `7952987A`), et comment JLVI les trouve. Sources : le
+code et la documentation de chaque projet (`crates/larp-core/src/config.rs` du cœur larp,
+`launcher/src-tauri/src/config.rs` de vodka et vodka-rdna, `src-tauri/src/config.rs` de MiniXS-Launcher, `docs/faq.md`
+et `docs/setup-and-quickstart.md` de LarpCity, le README de larp-amd).
+
+| Lanceur | Où sont ses sauvegardes | Comment JLVI les trouve |
+|---|---|---|
+| larp.exe, vodka.exe, MiniXS ou larp-amd lancés seuls, AmericasLauncher | `%LOCALAPPDATA%\larp\data` (valeur par défaut de `LARP_DATA_DIR` dans le cœur larp) | lu là |
+| Paquet LarpCity (`series-s.cmd`, `series-x.cmd`) | `Larp\data`, à côté des `.cmd` et de `bin\` | le `data` de chaque paquet de couche trouvé par la recherche de la page Machine (ton dossier personnel et la racine de chaque disque fixe, sur 3 niveaux) ; sinon choisis le dossier `Larp` à la main |
+| larp-amd (`launcher.cmd`) | `data\` à côté de `launcher.cmd`, un par version dézippée | comme LarpCity |
+| Lanceur vodka | `paths.dataDir` de `launcher-config.json` dans `%APPDATA%\app.skuza.vodka` ; par défaut `<dossier du jeu>\data` si ce dossier existe, sinon `%APPDATA%\app.skuza.vodka\data` (`F:\UserData\larp-launcher\data` quand `F:\UserData` existe) | lit `launcher-config.json`, puis le `data` des dossiers du jeu (profils, page Machine) |
+| Lanceur vodka-rdna | la même chose, sous `%APPDATA%\app.vglalala.vodka-rdna` (`F:\UserData\vodka-rdna-launcher`) | comme vodka |
+| VIctory, FoxHound, MiniXS Launcher | `%LOCALAPPDATA%\victory\data`, et `data-profile2`… pour les autres profils de MiniXS | lu là |
+| MiniXS Launcher avec ses propres dossiers | `data_dir` d'un profil, ou `<data_root_dir>\data`, dans `%LOCALAPPDATA%\minivi-launcher\config.json` ; en mode portable, `portable-data\data` à côté de son exe | lit `config.json`, et `portable-data` de son dossier d'installation sous `%LOCALAPPDATA%` |
+| Darner | `%LOCALAPPDATA%\darner\data` | lu là |
+| Tout lanceur | le dossier nommé par `LARP_DATA_DIR` ou `VICTORY_DATA_DIR` dans ta session Windows | lu là |
+| Une copie gardée pour un banc ou une partie, un dossier `data` portable | là où tu l'as mise | **Choisir un dossier…** |
+
+Sous `%LOCALAPPDATA%`, JLVI regarde aussi chaque dossier dont le nom contient `larp`, `vodka`, `victory`, `foxhound`,
+`minixs`, `minivi`, `darner`, `americas` ou un dossier au nom du jeu, son `data`, et le `data` de chacun de ses sous-dossiers. Un fichier
+de réglages d'un autre lanceur n'est lu que s'il est un simple fichier d'au plus 1 Mio. Rien n'est jamais écrit dans
+ces dossiers, et aucun lien ni aucune jonction n'est suivi. L'ancien format de MiniXS
+(`00000000-0000-0000-0000-00007952987a` au lieu de `7952987A`) n'est pas reconnu : laisse d'abord MiniXS le convertir.
 
 ## Vérifier un profil
 

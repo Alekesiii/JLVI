@@ -6,7 +6,8 @@
 //!
 //! Ported from LarpCity (`gamingwithhomie69/larpcity` `pipeline/manifest.rs`,
 //! GPL-3.0-or-later) and adapted to VODKA's shader-cache identity and runtime
-//! switches.
+//! switches. Per-identity storage adapted from wh0am-i
+//! (skuza-oss/vodka#1314).
 //!
 //! A blob's name is a hash of the host description, which follows from the
 //! title pipeline's key only for one build of everything between them: the
@@ -16,25 +17,27 @@
 //! their value, whether the environment or the settings file asked for them),
 //! the shader replacements, the static samplers' places (`super::samplers`), the
 //! host's D3D12 runtime and the environment's switches. The file holds a hash
-//! of all of them ([`Parts`]); a file of another identity is not read, and the
-//! next save writes it anew. A name with this run's own sampler places is never
+//! of all of them ([`Parts`]); each identity has its own file and its header
+//! must still match. A name with this run's own sampler places is never
 //! kept ([`note`]). A pipeline passed over by the manifest still has its blob
 //! checked on disk (`super::blobs::on_disk`), so a missing or deleted blob is
 //! made as before.
 //!
-//! The file, `warm-manifest-v1.bin` beside the blobs: [`MAGIC`], the
-//! identity (32 bytes), then records of 32 bytes: the title pipeline's key
-//! and its blob's name, 16 bytes each (both are 32 hex digits). A torn last
-//! record is ignored; of two records of one key the later wins. It is written
-//! whole, to a temporary name renamed over it, by whoever saves the list of
-//! creations (`super::blobs::save_created`), when something changed.
+//! Each `warm-manifest-v2-<identity>.bin` beside the blobs holds [`MAGIC`], the
+//! identity (32 bytes), then records in strictly increasing key order. Each
+//! record pairs a 16-byte title pipeline key with a 16-byte blob name. The
+//! final 32 bytes are the BLAKE3 digest of the header and all records. A
+//! damaged manifest is discarded in full because even an incorrect name can
+//! refer to a usable blob for a different pipeline. When entries change,
+//! `super::blobs::save_created` publishes the whole file by atomic rename.
 //!
-//! (JLVI 0.5.3, vodka PR #1314) With `LARP_WARM_MANIFEST_SCOPED`
-//! (`crate::perf_flags::warm_manifest_scoped`, off unless 1) each identity has
-//! a file of its own, `warm-manifest-v1-<identity in hex>.bin`, of the same
-//! format ([`manifest_path`]); the legacy file above is read where this
-//! identity has none and it is of this identity, and is never written again
-//! ([`read_scoped`]). Two settings sharing the folder then keep a manifest each.
+//! (JLVI 0.6.1) JLVI 0.5.3 had ported vodka PR #1314 behind
+//! `LARP_WARM_MANIFEST_SCOPED` (off unless 1), with `v1` files of their own per
+//! identity and the legacy `warm-manifest-v1.bin` read where this identity had
+//! none. vodka v0.7.1 merged #1314 itself as above, always on, with a checked
+//! `v2` format that never imports a `v1` file (unchecked): its code is the one
+//! kept. The switch is still read and said at the start
+//! (`crate::perf_flags::warm_manifest_scoped`), and chooses nothing now.
 //!
 //! `LARP_WARM_MANIFEST` (read as `larp_core::switch::word_in` reads a word):
 //! unset, empty, `1`, `on`, `true` or `yes` on; `0`, `off`, `false` or `no`
@@ -44,20 +47,20 @@
 use std::collections::HashMap;
 use std::ffi::{OsStr, OsString};
 use std::fs::File;
-use std::io::{self, Write};
+use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Mutex, Once, OnceLock};
 
 use larp_shader::emit::Strips;
 
-/// The one file of every identity (0.5.2), and the legacy one read with
-/// `LARP_WARM_MANIFEST_SCOPED` ([`read_scoped`]).
-const LEGACY_FILE: &str = "warm-manifest-v1.bin";
-const MAGIC: &[u8; 8] = b"VICMAN01";
+const FILE_PREFIX: &str = "warm-manifest-v2-";
+/// Keep a few configurations across upgrades without accumulating a file per executable forever.
+const KEEP_MANIFESTS: usize = 8;
+const MAGIC: &[u8; 8] = b"VICMAN02";
 /// The first of the identity's parts: a change of the format or of what a
 /// name follows from changes it.
-const VERSION: &[u8] = b"warm-manifest-v1";
+const VERSION: &[u8] = b"warm-manifest-v2";
 const IDENTITY: usize = 32;
 const HEADER: usize = MAGIC.len() + IDENTITY;
 const RECORD: usize = 32;
@@ -122,6 +125,10 @@ const RUNTIME_ONLY: &[&str] = &[
     "LARP_KEEP_GRAPHICS_PIPELINES",
     "LARP_KEEP_MIN_FREE_MB",
     "LARP_TILES_AFTER_COPIES", "LARP_COMPILER_GUARD",
+    // Resource placement and which thread records the same command lists.
+    // (JLVI 0.6.1: `LARP_SHADOW_SLABS` and `LARP_COPY_SLAB`, which vodka v0.7.1 names here, are
+    // already in this list below, with JLVI's notes.)
+    "LARP_DEFER_LISTS",
     "LARP_KEEP_DRAWN_PIPELINES",
     "LARP_KEEP_WORLD_LOAD",
     "LARP_KEPT_MIPS_MB",
@@ -133,6 +140,17 @@ const RUNTIME_ONLY: &[&str] = &[
     "LARP_WORKER_STACK_MB",
     "LARP_LOG",
     "LARP_CARD_TIMES",
+    // Private recording paths, sample position and pacing have no effect
+    // on translated title shaders or the pipeline descriptions they use.
+    // (JLVI 0.6.1: vodka v0.7.1 also names `LARP_CAPTURE_FULLRES`, `_WORLD`, `_WORLD_EVERY` and
+    // `_FRAMES` here; they are already in this list below, with MiniXS #626's frame captures.)
+    "LARP_CAPTURE",
+    "LARP_REPLAY_CAPTURE",
+    "LARP_REPLAY_AFTER",
+    "LARP_REPLAY_LIVE",
+    "LARP_REPLAY_UNPACED",
+    "LARP_TABLE_REPLAY_CAPTURE",
+    "LARP_TABLE_REPLAY_AFTER",
     "LARP_TRACY_FINE",
     "LARP_TRACY_WAIT",
     "LARP_WARM_MANIFEST",
@@ -461,6 +479,13 @@ const RUNTIME_ONLY: &[&str] = &[
     // before has words or places of another size (fe21e45c); the same
     // descriptors at a bind, never a root signature or a pipeline.
     "LARP_TABLE_SIZE_CHECK",
+    // (JLVI 0.6.1, port-larpamd-061, larp-amd 4.7 / 4.7.3) `rt` `updates_drop_compaction_for`:
+    // the flags of an acceleration structure's update, built at run time, never a translation,
+    // a root signature, a description or a static sampler.
+    "LARP_RT_KEEP_UPDATE_FLAGS",
+    // (JLVI 0.6.1, larp-amd 4.7.3) `larp_hle::mouselook`: when the mouse's motion switches the
+    // button prompts; input only.
+    "LARP_PROMPT_MOTION",
     // MiniXS v2.2.0-rc.1 #626 (PEVsufferer) and JLVI's reading of larpcity's
     // changes (12/12): a list of their own (`RUNTIME_ONLY_MORE`) in the
     // minixs220 branch, so that branches adding names merged without a
@@ -652,7 +677,8 @@ const RUNTIME_ONLY: &[&str] = &[
     // which mips are streamed and when memory is let go, never a description.
     "LARP_VRAM_OVER_BUDGET",
     // `larp_hle` `xmem` `reserve_low_4gb`, `XMemVirtualAlloc`: whether low-4GiB address space
-    // is held at launch for the title's 32-bit pools (9cd83d0): where memory is, never a
+    // is held from launch for the title's 32-bit pools (9cd83d0; JLVI 0.6.1: otherwise from
+    // device creation, vodka v0.7.1's `reserve_low4g_cushion`): where memory is, never a
     // description.
     "LARP_LOW_VA_GUARD",
     // `rt` `record_jobs`: whether the ray tracing work's UAV barriers on title writes are
@@ -781,6 +807,28 @@ const RUNTIME_ONLY: &[&str] = &[
     // never a translation, a root signature, a description or a static sampler.
     "LARP_RESIDENCY_PRIORITY",
     "LARP_RESIDENCY_ALIAS_POOL",
+    // (JLVI 0.6.1) vodka v0.7.1's new runtime switches, listed and followed by vodka
+    // (`runtime_changes_reuse_entries_but_description_inputs_do_not`), the others of its list
+    // being above already: texture lookups cached per worker (`LARP_TEXTURE_AT_CACHE`), the card
+    // heaps' and texture blocks' sizes, the audio's logical cap, timing and mixer cadence, the
+    // pipeline workers' recovery, the lazy replay of drawn pipelines (hodenbaer #1201), the
+    // compaction's timing, DLSS's bias mask and the alias pool's sharing: where memory lies, when
+    // work runs and what the sound does, never a translation, a root signature, a description
+    // or a static sampler.
+    "LARP_TEXTURE_AT_CACHE",
+    "LARP_CARD_HEAP_MB",
+    "LARP_TEX_BLOCK_MB",
+    "LARP_AUDIO_LOGICAL_CAP",
+    "LARP_AUDIO_TIMING",
+    "LARP_MIXER_CADENCE",
+    "LARP_PIPELINE_RECOVERY",
+    "LARP_LAZY_DRAWN_REPLAY",
+    "LARP_COMPACT_TIMING",
+    "LARP_DLSS_BIAS_MASK",
+    "LARP_ALIAS_SHARE",
+    "LARP_ALIAS_OWN",
+    "LARP_ALIAS_WHOLE",
+    "LARP_ALIAS_SHARE_MIN",
 ];
 /// Nor do those with these prefixes.
 const RUNTIME_ONLY_PREFIXES: [&str; 3] = ["LARP_PRELOAD_", "LARP_LOG_", "LARP_FRAME_WARP"];
@@ -862,6 +910,7 @@ struct Loaded {
     path: PathBuf,
     identity: [u8; IDENTITY],
     state: Mutex<State>,
+    trimmed: Once,
 }
 
 struct State {
@@ -886,8 +935,9 @@ pub(crate) fn load() {
         return;
     }
     // (JLVI 0.5.3, vodka PR #1314) read once and said here, at the start,
-    // whatever the mode.
-    let scoped = crate::perf_flags::warm_manifest_scoped();
+    // whatever the mode. (JLVI 0.6.1) vodka v0.7.1 keeps one file per identity
+    // always ([`load_from`]): the switch chooses nothing, its line stays.
+    let _scoped = crate::perf_flags::warm_manifest_scoped();
     let mode = parse_mode(std::env::var_os("LARP_WARM_MANIFEST").as_deref());
     if mode == Mode::Off {
         tracing::info!("pipeline warm manifest: off (LARP_WARM_MANIFEST)");
@@ -899,41 +949,8 @@ pub(crate) fn load() {
     };
     let began = std::time::Instant::now();
     let Some(identity) = identity_now(dir) else { return };
-    if scoped {
-        let (entries, source) = read_scoped(dir, &identity);
-        let count = entries.len();
-        // The legacy file's entries go to this identity's own file at the
-        // next save; the legacy file itself is left as it is.
-        let dirty = source == "legacy";
-        let path = manifest_path(dir, &identity);
-        let loaded = Loaded { mode, path, identity, state: Mutex::new(State { entries, dirty }) };
-        if MANIFEST.set(loaded).is_err() {
-            return;
-        }
-        let ms = began.elapsed().as_millis() as u64;
-        tracing::info!(
-            entries = count,
-            source,
-            ?mode,
-            ms,
-            "pipeline warm manifest: checked, one file per identity (LARP_WARM_MANIFEST_SCOPED)"
-        );
-        return;
-    }
-    let path = dir.join(LEGACY_FILE);
-    let (entries, found) = match std::fs::read(&path) {
-        Ok(bytes) => match decode(&bytes, &identity) {
-            Some(entries) => (entries, "this build's"),
-            None => (Entries::new(), "another build's, replaced at the next save"),
-        },
-        Err(e) if e.kind() == io::ErrorKind::NotFound => (Entries::new(), "none"),
-        Err(e) => {
-            tracing::warn!(error = %e, path = %path.display(), "pipeline warm manifest: not read, written anew");
-            (Entries::new(), "unreadable")
-        }
-    };
-    let count = entries.len();
-    let loaded = Loaded { mode, path, identity, state: Mutex::new(State { entries, dirty: false }) };
+    let (loaded, found) = load_from(dir, identity, mode);
+    let count = state(&loaded).entries.len();
     if MANIFEST.set(loaded).is_err() {
         return;
     }
@@ -941,56 +958,49 @@ pub(crate) fn load() {
     if count > 0 {
         tracing::info!(
             entries = count,
+            file = found,
             ?mode,
             ms,
             "pipeline warm manifest: loaded, pipelines with a blob on disk are passed over undescribed"
         );
     } else {
-        tracing::debug!(file = found, ?mode, ms, "pipeline warm manifest: no entries");
+        tracing::info!(file = found, ?mode, ms, "pipeline warm manifest: no entries");
     }
 }
 
-/// (JLVI 0.5.3, vodka PR #1314.) The file of `identity`'s own manifest in
-/// `dir`: `warm-manifest-v1-` and the identity's 32 bytes in lower-case hex.
 fn manifest_path(dir: &Path, identity: &[u8; IDENTITY]) -> PathBuf {
-    use std::fmt::Write as _;
-    let hex = identity.iter().fold(String::with_capacity(2 * IDENTITY), |mut text, b| {
-        let _ = write!(text, "{b:02x}");
-        text
-    });
-    dir.join(format!("warm-manifest-v1-{hex}.bin"))
+    let hex = blake3::Hash::from_bytes(*identity).to_hex();
+    dir.join(format!("{FILE_PREFIX}{hex}.bin"))
 }
 
-/// (JLVI 0.5.3, vodka PR #1314.) The entries of the manifest at `path` where
-/// it is one of `identity`; `None` where there is no file; why it was not
-/// taken otherwise.
-fn read_manifest(path: &Path, identity: &[u8; IDENTITY]) -> Result<Option<Entries>, &'static str> {
-    match std::fs::read(path) {
-        Ok(bytes) if !bytes.starts_with(MAGIC) || bytes.len() < HEADER => Err("invalid header"),
-        Ok(bytes) => decode(&bytes, identity).map(Some).ok_or("different identity"),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
-        Err(error) => {
-            tracing::warn!(%error, path = %path.display(), "pipeline warm manifest: could not read");
+/// Rebuild missing or invalid manifests from the usual pipeline descriptions.
+/// Leave both forms of unchecked v1 manifest untouched for downgrades.
+fn load_from(dir: &Path, identity: [u8; IDENTITY], mode: Mode) -> (Loaded, &'static str) {
+    let path = manifest_path(dir, &identity);
+    let read = match std::fs::read(&path) {
+        Ok(bytes) => decode(&bytes, &identity).ok_or("invalid manifest"),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Err("none"),
+        Err(e) => {
+            tracing::warn!(error = %e, path = %path.display(), "pipeline warm manifest: not read, written anew");
             Err("unreadable")
         }
-    }
-}
-
-/// (JLVI 0.5.3, vodka PR #1314.) The entries `LARP_WARM_MANIFEST_SCOPED` loads
-/// for `identity` from `dir`, and where they came from: this identity's own
-/// file (`scoped`); where it has none, the legacy file where it is of this
-/// identity (`legacy`); else none (`missing`, or why the file was not taken).
-/// Nothing is written.
-fn read_scoped(dir: &Path, identity: &[u8; IDENTITY]) -> (Entries, &'static str) {
-    match read_manifest(&manifest_path(dir, identity), identity) {
-        Ok(Some(entries)) => (entries, "scoped"),
-        Ok(None) => match read_manifest(&dir.join(LEGACY_FILE), identity) {
-            Ok(Some(entries)) => (entries, "legacy"),
-            Ok(None) => (Entries::new(), "missing"),
-            Err(why) => (Entries::new(), why),
-        },
-        Err(why) => (Entries::new(), why),
-    }
+    };
+    let (entries, found) = match read {
+        Ok(entries) => {
+            // A fully warm configuration can run for months without a
+            // checkpoint. Count a successful load for retention too, once
+            // per process. Read-only caches remain usable.
+            if path.symlink_metadata().is_ok_and(|m| m.is_file())
+                && let Ok(file) = File::options().write(true).open(&path)
+            {
+                let _ = file.set_modified(std::time::SystemTime::now());
+            }
+            (entries, "current")
+        }
+        Err(reason) => (Entries::new(), reason),
+    };
+    let state = Mutex::new(State { entries, dirty: false });
+    (Loaded { mode, path, identity, state, trimmed: Once::new() }, found)
 }
 
 /// The mode of a loaded manifest; [`Mode::Off`] without one.
@@ -1061,9 +1071,8 @@ pub(crate) fn verified(key: &str, expected: &str, actual: Option<&str>) -> bool 
     false
 }
 
-/// (JLVI 0.5.3, vodka PR #1314.) Whether the manifest holds mappings not
-/// written yet, for the writer to save them in a run that makes no new blob
-/// (`super::blobs::save_soon`, with `LARP_WARM_MANIFEST_SCOPED`).
+/// An executable change can rebuild the manifest entirely from existing
+/// blobs. Neither new blob writes nor new title creations are required.
 pub(super) fn waiting() -> bool {
     MANIFEST.get().is_some_and(|loaded| state(loaded).dirty)
 }
@@ -1072,7 +1081,10 @@ pub(super) fn waiting() -> bool {
 /// entries written, `None` without a manifest or a change. A failed write
 /// is tried again at the next save.
 pub(crate) fn flush() -> Option<io::Result<usize>> {
-    let loaded = MANIFEST.get()?;
+    flush_loaded(MANIFEST.get()?)
+}
+
+fn flush_loaded(loaded: &Loaded) -> Option<io::Result<usize>> {
     let _one = FLUSHING.lock().unwrap_or_else(|e| e.into_inner());
     let entries: Vec<([u8; 16], [u8; 16])> = {
         let mut state = state(loaded);
@@ -1086,6 +1098,7 @@ pub(crate) fn flush() -> Option<io::Result<usize>> {
     let bytes = encode(&loaded.identity, entries);
     match write_whole(&loaded.path, &bytes) {
         Ok(()) => {
+            loaded.trimmed.call_once(|| trim_manifests(&loaded.path));
             tracing::debug!(
                 entries = count,
                 skipped = SKIPPED.load(Ordering::Relaxed),
@@ -1101,18 +1114,28 @@ pub(crate) fn flush() -> Option<io::Result<usize>> {
     }
 }
 
-/// The file's entries, if it is a manifest of `identity`.
+/// Retention only needs to recognize our own files. Reuse also requires the digest.
+fn matches_header(header: &[u8; HEADER], identity: &[u8; IDENTITY]) -> bool {
+    header.starts_with(MAGIC) && header[MAGIC.len()..] == identity[..]
+}
+
+/// Verify the entire snapshot before trusting any mapping.
 fn decode(bytes: &[u8], identity: &[u8; IDENTITY]) -> Option<Entries> {
-    if bytes.len() < HEADER || &bytes[..MAGIC.len()] != MAGIC || bytes[MAGIC.len()..HEADER] != identity[..] {
+    let (body, digest) = bytes.split_last_chunk::<{ blake3::OUT_LEN }>()?;
+    let (header, payload) = body.split_first_chunk::<HEADER>()?;
+    let (records, tail) = payload.as_chunks::<RECORD>();
+    if !matches_header(header, identity) || !tail.is_empty() || blake3::hash(body).as_bytes() != digest {
         return None;
     }
-    let mut entries = Entries::new();
-    // `chunks_exact` leaves a torn last record out.
-    for record in bytes[HEADER..].chunks_exact(RECORD) {
-        let (key, name) = record.split_at(16);
-        if let (Ok(key), Ok(name)) = (key.try_into(), name.try_into()) {
-            entries.insert(key, name);
+    let mut entries = Entries::with_capacity(records.len());
+    let mut previous = None;
+    for record in records {
+        let (key, name) = record.split_first_chunk::<16>()?;
+        if previous.is_some_and(|last| last >= key) {
+            return None;
         }
+        previous = Some(key);
+        entries.insert(*key, name.try_into().ok()?);
     }
     Some(entries)
 }
@@ -1120,13 +1143,15 @@ fn decode(bytes: &[u8], identity: &[u8; IDENTITY]) -> Option<Entries> {
 /// The file of `entries` (in sorted order, so that one content is one file).
 fn encode(identity: &[u8; IDENTITY], mut entries: Vec<([u8; 16], [u8; 16])>) -> Vec<u8> {
     entries.sort_unstable();
-    let mut bytes = Vec::with_capacity(HEADER + entries.len() * RECORD);
+    let mut bytes = Vec::with_capacity(HEADER + entries.len() * RECORD + blake3::OUT_LEN);
     bytes.extend_from_slice(MAGIC);
     bytes.extend_from_slice(identity);
     for (key, name) in entries {
         bytes.extend_from_slice(&key);
         bytes.extend_from_slice(&name);
     }
+    let digest = blake3::hash(&bytes);
+    bytes.extend_from_slice(digest.as_bytes());
     bytes
 }
 
@@ -1136,7 +1161,7 @@ fn write_whole(path: &Path, bytes: &[u8]) -> io::Result<()> {
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
     }
-    let tmp = path.with_file_name(format!("warm-manifest-v1.{}.tmp", std::process::id()));
+    let tmp = path.with_extension(format!("{}.tmp", std::process::id()));
     let written = File::create(&tmp)
         .and_then(|mut file| {
             file.write_all(bytes)?;
@@ -1147,6 +1172,45 @@ fn write_whole(path: &Path, bytes: &[u8]) -> io::Result<()> {
         let _ = std::fs::remove_file(&tmp);
     }
     written
+}
+
+/// Best effort after the first successful publication. Keep this file and
+/// the most recently used others. Never walk blob buckets or touch the
+/// older formats, temporary files, links or a file whose header doesn't match.
+fn trim_manifests(current: &Path) {
+    let Some(dir) = current.parent() else { return };
+    let Ok(files) = std::fs::read_dir(dir) else { return };
+    let mut others: Vec<_> = files.flatten().filter_map(|file| {
+        let name = file.file_name();
+        let hex = name.to_str()?.strip_prefix(FILE_PREFIX)?.strip_suffix(".bin")?;
+        let identity = *blake3::Hash::from_hex(hex).ok()?.as_bytes();
+        let path = file.path();
+        if path == current || path != manifest_path(dir, &identity) || !file.file_type().ok()?.is_file() {
+            return None;
+        }
+        Some((file.metadata().ok()?.modified().ok()?, path, identity))
+    }).collect();
+    if others.len() < KEEP_MANIFESTS {
+        return;
+    }
+    others.sort_unstable();
+    let mut kept = 1;
+    for (modified, path, identity) in others.into_iter().rev() {
+        let mut header = [0; HEADER];
+        if File::open(&path).and_then(|mut f| f.read_exact(&mut header)).is_err()
+            || !matches_header(&header, &identity)
+        {
+            continue;
+        }
+        if kept < KEEP_MANIFESTS {
+            kept += 1;
+            continue;
+        }
+        // Another process may have replaced this manifest during the scan.
+        if std::fs::symlink_metadata(&path).is_ok_and(|m| m.is_file() && m.modified().ok() == Some(modified)) {
+            let _ = std::fs::remove_file(path);
+        }
+    }
 }
 
 /// 32 lower-case hex digits as 16 bytes; `None` for anything else.
@@ -1374,6 +1438,9 @@ fn module_bytes(path: &Path) -> std::io::Result<[u8; 32]> {
 fn affects_blobs(key: &OsStr) -> bool {
     let key = key.to_string_lossy().to_ascii_uppercase();
     (key.starts_with("LARP_") || key.starts_with("VKD3D_"))
+        // translation_settings_for already hashes the selected pass mask.
+        // For example, RX 9070 auto and an explicit "on" emit the same DXIL.
+        && key != "LARP_AMD_FAST_FP"
         && !RUNTIME_ONLY.contains(&key.as_str())
         && !RUNTIME_ONLY_PREFIXES.iter().any(|prefix| key.starts_with(prefix))
         && !BY_VALUE.contains(&key.as_str())
@@ -1450,6 +1517,7 @@ mod tests {
         let vars = [
             "LARP_UPLOAD_ARENA_SHARED", "LARP_UPLOAD_ARENA_AHEAD", "LARP_HEAP_GROW_ONE", "LARP_UPLOAD_HEAP_RETAIN",
             "LARP_ASYNC_RESIDENT", "LARP_MIPS_READ_POOL", "LARP_TEXTURE_ALLOC_INFO_CACHE", "LARP_TEXHEAP_FAST_SEARCH",
+            "LARP_CARD_HEAP_MB", "LARP_TEX_BLOCK_MB", "LARP_COMPACT_TIMING", "LARP_COMPACT_TEXTURES",
             "LARP_PRELOAD", "LARP_PRELOAD_FLUSH_S", "LARP_KEEP_GRAPHICS_PIPELINES", "LARP_KEEP_DRAWN_PIPELINES",
             "LARP_KEEP_WORLD_LOAD", "LARP_QUAD_PREWARM", "LARP_QUAD_VARIANT_WAIT", "LARP_PIPELINE_BLOBS_MEMORY_MB",
             "LARP_PIPELINE_WAIT_MS", "LARP_PIPELINE_HOLD_PRIORITY", "LARP_WORKER_STACK_MB", "LARP_LOG",
@@ -1837,10 +1905,20 @@ mod tests {
             "LARP_XESS_FG", "Larp_Input_Script", "LARP_PROMPTS", "LARP_MNK_BINDINGS", "LARP_DS_TRIGGERS",
             "LARP_DS_TRIGGER_STRENGTH", "LARP_DS_TRIGGER_RUMBLE", "LARP_DS_HAPTICS", "LARP_DS_LIGHTBAR",
             "LARP_DS_TOUCHPAD", "LARP_DS_SDL", "LARP_OWNED", "LARP_DSTORAGE_CACHE_GB", "LARP_SUBRENDER_WORKERS",
-            "LARP_ASYNC_COMPUTE", "LARP_HOST_RAM_FLOOR_MB",
-            "LARP_DATA_DIR", "LARP_TILES_AFTER_COPIES", "LARP_COMPILER_GUARD",
+            "LARP_ASYNC_COMPUTE", "LARP_HOST_RAM_FLOOR_MB", "LARP_RECORD_PRIORITY", "LARP_TEXTURE_AT_CACHE",
+            "LARP_TITLE_PRIORITY_MAX", "LARP_AUDIO_LOGICAL_CAP", "LARP_AUDIO_TIMING",
+            "LARP_MIXER_CADENCE", "LARP_PIPELINE_RECOVERY",
+            "LARP_PIPELINE_WORKERS", "LARP_IN_WORLD_PIPELINE_WORKERS", "LARP_PRELOAD_THREADS", "LARP_PRELOAD_CPU",
+            "LARP_CONTROLS", "LARP_NV_COMPILER_PRIO", "LARP_LAZY_PIPELINES", "LARP_LAZY_DRAWN_REPLAY",
+            "LARP_DATA_DIR", "LARP_TILES_AFTER_COPIES", "LARP_COMPILER_GUARD", "LARP_AMD_FAST_FP",
+            "LARP_SHADOW_SLABS", "LARP_COPY_SLAB", "LARP_DEFER_LISTS",
+            "LARP_DLSS_BIAS_MASK", "LARP_ALIAS_SHARE", "LARP_ALIAS_OWN", "LARP_ALIAS_WHOLE", "LARP_ALIAS_SHARE_MIN",
             "LARP_THIN_THREADS", "LARP_THIN_EARLY_PRIORITY", "LARP_THIN_LARGEST_FIRST", "LARP_THIN_TRACE_MS",
             "LARP_DRIVER_CACHE_TRIM", "LARP_KEEP_MIN_FREE_MB", "LARP_INFLATE_CACHE_MB", "LARP_INFLATE_STATS", "LARP_ARENA_KEEP",
+            "LARP_CAPTURE", "LARP_CAPTURE_FULLRES", "LARP_CAPTURE_WORLD", "LARP_CAPTURE_WORLD_EVERY",
+            "LARP_CAPTURE_FRAMES",
+            "LARP_REPLAY_CAPTURE", "LARP_REPLAY_AFTER", "LARP_REPLAY_LIVE", "LARP_REPLAY_UNPACED",
+            "LARP_TABLE_REPLAY_CAPTURE", "LARP_TABLE_REPLAY_AFTER",
             "LARP_RR_FRESH_FRAMES", "LARP_PSO_BIND_TRACE_US", "LARP_PSO_PREBIND",
             // (JLVI 0.5.) vodka 0.6.2 kept `LARP_MFG_UNLOCKER` in the identity
             // (in the list below); MiniXS v2.2.0-rc.1 #626 followed it to
@@ -1853,6 +1931,12 @@ mod tests {
         }
         for key in [
             "LARP_INPUT_SCRIPT_2", "LARP_DS_UNKNOWN", "LARP_MIP_BIAS", "LARP_SHADER_REPLACE", "LARP_DLSS_INT8",
+            // (JLVI 0.6.1) vodka v0.7.1 keeps `LARP_MODS_DIR`, `LARP_NO_MODS` and `LARP_MNK` in
+            // the identity here; JLVI followed them (jalon 208, mods and input) and lists them
+            // above, as it does `LARP_MFG_UNLOCKER`.
+            "LARP_CAPTURE_UNKNOWN", "LARP_CAPTURE_WORLD_UNKNOWN", "LARP_CAPTUREX",
+            "LARP_REPLAY_UNKNOWN", "LARP_TABLE_REPLAY_UNKNOWN",
+            "LARP_MIXER_CADENCE_UNKNOWN", "LARP_PIPELINE_RECOVERY_UNKNOWN",
             "LARP_RT", "LARP_AMD_GLASS_PREPASS", "VKD3D_CONFIG",
         ] {
             assert!(with(key).is_none(), "{key} must stay in the identity");
@@ -2070,96 +2154,256 @@ mod tests {
         [n; 16]
     }
 
+    fn fixture(label: &str) -> io::Result<PathBuf> {
+        let nonce = std::time::UNIX_EPOCH.elapsed().unwrap().as_nanos();
+        let dir = std::env::temp_dir().join(format!("larp-manifest-{label}-{}-{nonce}", std::process::id()));
+        std::fs::create_dir(&dir)?;
+        Ok(dir)
+    }
+
     #[test]
-    fn the_file_round_trips_and_reads_safely() {
+    fn shared_blob_directory_keeps_both_identities_across_a_b_a() -> io::Result<()> {
+        let dir = fixture("shared")?;
+        // (JLVI 0.6.1: vodka's test told two identities by `LARP_MODS_DIR`, which JLVI keeps
+        // out of the identity; `LARP_MIP_BIAS` stays in it for both.)
+        let identity = |bias: &str| {
+            let mut p = parts();
+            p.env = blob_env([(OsString::from("LARP_MIP_BIAS"), OsString::from(bias))].into_iter());
+            p.identity()
+        };
+        let a = identity("-1");
+        let b = identity("-2");
+        assert_ne!(a, b);
+        for (id, blob) in [(a, name(2)), (b, name(3))] {
+            let (loaded, _) = load_from(&dir, id, Mode::On);
+            assert!(state(&loaded).entries.is_empty());
+            assert!(flush_loaded(&loaded).is_none());
+            *state(&loaded) = State { entries: Entries::from([(name(1), blob)]), dirty: true };
+            assert_eq!(flush_loaded(&loaded).unwrap()?, 1);
+        }
+        for (id, blob) in [(a, name(2)), (b, name(3))] {
+            let (loaded, _) = load_from(&dir, id, Mode::On);
+            let listed = state(&loaded).entries.get(&name(1)).copied();
+            assert_eq!(listed, Some(blob));
+            assert_eq!(warm_decision(loaded.mode, true, listed.is_some(), false), Warm::Normal);
+            assert_eq!(warm_decision(loaded.mode, true, listed.is_some(), true), Warm::Skip);
+            assert!(flush_loaded(&loaded).is_none());
+        }
+        assert_eq!(std::fs::read_dir(&dir)?.count(), 2);
+        std::fs::remove_dir_all(dir)
+    }
+
+    #[test]
+    fn v1_is_never_imported_or_overwritten_even_when_publication_retries() -> io::Result<()> {
+        let dir = fixture("rollback")?;
+        let identity = parts().identity();
+        let hex = blake3::Hash::from_bytes(identity).to_hex();
+        let v1_paths = [dir.join("warm-manifest-v1.bin"), dir.join(format!("warm-manifest-v1-{hex}.bin"))];
+        let mut v1 = b"VICMAN01".to_vec();
+        v1.extend_from_slice(&identity);
+        v1.extend_from_slice(&name(1));
+        v1.extend_from_slice(&name(2));
+        for path in &v1_paths {
+            std::fs::write(path, &v1)?;
+        }
+
+        let (loaded, found) = load_from(&dir, identity, Mode::Verify);
+        assert_eq!(found, "none");
+        assert_eq!(loaded.path, dir.join(format!("warm-manifest-v2-{hex}.bin")));
+        assert!(state(&loaded).entries.is_empty());
+        assert!(flush_loaded(&loaded).is_none());
+        *state(&loaded) = State { entries: Entries::from([(name(1), name(3))]), dirty: true };
+        // Block the final rename after the temporary file was written.
+        std::fs::create_dir(&loaded.path)?;
+        assert!(flush_loaded(&loaded).unwrap().is_err());
+        assert!(state(&loaded).dirty);
+        assert_eq!(std::fs::read_dir(&dir)?.count(), 3);
+        std::fs::remove_dir(&loaded.path)?;
+        assert_eq!(flush_loaded(&loaded).unwrap()?, 1);
+        let bytes = encode(&identity, vec![(name(1), name(3))]);
+        for _ in 0..2 {
+            let (again, found) = load_from(&dir, identity, Mode::On);
+            assert_eq!(found, "current");
+            assert_eq!(state(&again).entries.get(&name(1)), Some(&name(3)));
+            assert!(flush_loaded(&again).is_none());
+            assert_eq!(std::fs::read(&loaded.path)?, bytes);
+        }
+        for path in v1_paths {
+            assert_eq!(std::fs::read(path)?, v1);
+        }
+        std::fs::remove_dir_all(dir)
+    }
+
+    #[test]
+    fn damaged_manifest_rebuilds_from_new_descriptions_only() -> io::Result<()> {
+        let dir = fixture("recovery")?;
+        let id = parts().identity();
+        let path = manifest_path(&dir, &id);
+        std::fs::create_dir(&path)?;
+        let (unreadable, _) = load_from(&dir, id, Mode::On);
+        assert!(state(&unreadable).entries.is_empty());
+        assert!(flush_loaded(&unreadable).is_none());
+        std::fs::remove_dir(&path)?;
+        let mut damaged = encode(&id, vec![(name(1), name(2)), (name(5), name(6))]);
+        let mut truncated = damaged.clone();
+        truncated.drain(HEADER + RECORD..HEADER + 2 * RECORD);
+        damaged[HEADER + RECORD + 16] ^= 1;
+        for bytes in [damaged, truncated, vec![0; HEADER - 1], encode(&[8; IDENTITY], vec![(name(1), name(3))])] {
+            std::fs::write(&path, bytes)?;
+            let (loaded, found) = load_from(&dir, id, Mode::On);
+            assert_eq!(found, "invalid manifest");
+            assert!(state(&loaded).entries.is_empty());
+            let listed = state(&loaded).entries.contains_key(&name(1));
+            assert_eq!(warm_decision(loaded.mode, true, listed, true), Warm::Normal);
+            assert!(flush_loaded(&loaded).is_none());
+            *state(&loaded) = State { entries: Entries::from([(name(1), name(4))]), dirty: true };
+            assert_eq!(flush_loaded(&loaded).unwrap()?, 1);
+            let (recovered, _) = load_from(&dir, id, Mode::On);
+            assert_eq!(state(&recovered).entries, Entries::from([(name(1), name(4))]));
+            assert!(flush_loaded(&recovered).is_none());
+        }
+        std::fs::remove_dir_all(dir)
+    }
+
+    #[test]
+    fn publication_bounds_only_recognized_manifests() -> io::Result<()> {
+        use std::time::{Duration, UNIX_EPOCH};
+        let dir = fixture("retention")?;
+        let old = |i: usize| manifest_path(&dir, &[i as u8; IDENTITY]);
+        for i in 1..=KEEP_MANIFESTS + 1 {
+            std::fs::write(old(i), encode(&[i as u8; IDENTITY], vec![]))?;
+            let time = UNIX_EPOCH + Duration::from_secs(1_700_000_000 + i as u64 * 60);
+            File::options().write(true).open(old(i))?.set_modified(time)?;
+        }
+        let hex = blake3::Hash::from_bytes([92; IDENTITY]).to_hex();
+        let untouched = [
+            dir.join("warm-manifest-v1.bin"),
+            dir.join(format!("warm-manifest-v1-{hex}.bin")),
+            old(90),
+            old(91).with_extension("123.tmp"),
+        ];
+        for path in &untouched {
+            std::fs::write(path, encode(&[92; IDENTITY], vec![]))?;
+            File::options().write(true).open(path)?.set_modified(UNIX_EPOCH + Duration::from_secs(1_600_000_000))?;
+        }
+        std::fs::create_dir(old(93))?;
+        // The oldest file is still in use, without any new entries to save.
+        let (warm, found) = load_from(&dir, [1; IDENTITY], Mode::On);
+        assert_eq!(found, "current");
+        assert!(flush_loaded(&warm).is_none());
+        let (loaded, _) = load_from(&dir, [99; IDENTITY], Mode::On);
+        state(&loaded).dirty = true;
+        assert_eq!(flush_loaded(&loaded).unwrap()?, 0);
+        assert!(loaded.path.is_file());
+        for i in 1..=KEEP_MANIFESTS + 1 {
+            assert_eq!(old(i).is_file(), i == 1 || i > 3, "file {i}");
+        }
+        assert!(old(93).is_dir());
+        assert!(untouched.iter().all(|path| path.is_file()));
+        std::fs::remove_dir_all(dir)
+    }
+
+    #[test]
+    fn manifest_only_checkpoint_retries_after_a_write_error() -> io::Result<()> {
+        let nonce = std::time::UNIX_EPOCH.elapsed().unwrap().as_nanos();
+        let dir = std::env::temp_dir().join(format!("larp-checkpoint-{}-{nonce}", std::process::id()));
+        let entries = Entries::from([(name(1), name(2))]);
+        let (loaded, _) = load_from(&dir, [7; IDENTITY], Mode::On);
+        *state(&loaded) = State { entries: entries.clone(), dirty: true };
+        // A file in the directory's place forces a real failed write.
+        std::fs::write(&dir, b"occupied")?;
+        assert!(flush_loaded(&loaded).unwrap().is_err());
+        assert!(state(&loaded).dirty);
+        std::fs::remove_file(&dir)?;
+        assert_eq!(flush_loaded(&loaded).unwrap()?, 1);
+        assert_eq!(decode(&std::fs::read(&loaded.path)?, &loaded.identity), Some(entries));
+        assert!(!state(&loaded).dirty);
+        assert!(flush_loaded(&loaded).is_none());
+        std::fs::remove_file(&loaded.path)?;
+        std::fs::remove_dir(dir)
+    }
+
+    #[test]
+    fn v2_round_trips_deterministically_and_replaces_the_whole_file() -> io::Result<()> {
         let identity = [7u8; IDENTITY];
         let entries = vec![(name(1), name(2)), (name(3), name(4)), (name(5), name(6))];
         let bytes = encode(&identity, entries.clone());
-        assert_eq!(bytes.len(), HEADER + 3 * RECORD);
+        assert_eq!(bytes.len(), HEADER + 3 * RECORD + blake3::OUT_LEN);
+        let (body, digest) = bytes.split_at(HEADER + 3 * RECORD);
+        assert_eq!(&body[..MAGIC.len()], b"VICMAN02");
+        assert_eq!(digest, blake3::hash(body).as_bytes());
         let expected: Entries = entries.iter().copied().collect();
-        assert_eq!(decode(&bytes, &identity), Some(expected.clone()));
+        assert_eq!(decode(&bytes, &identity), Some(expected));
         assert_eq!(bytes, encode(&identity, entries.iter().rev().copied().collect()));
-
-        let mut torn = bytes.clone();
-        torn.extend_from_slice(&[9; RECORD - 1]);
-        assert_eq!(decode(&torn, &identity), Some(expected.clone()));
-
         assert_eq!(decode(&bytes, &[8u8; IDENTITY]), None);
-        let mut magic = bytes.clone();
-        magic[0] ^= 1;
-        assert_eq!(decode(&magic, &identity), None);
-        assert_eq!(decode(&bytes[..HEADER - 1], &identity), None);
-        assert_eq!(decode(&bytes[..HEADER], &identity), Some(Entries::new()));
+        let empty = encode(&identity, vec![]);
+        assert_eq!(decode(&empty, &identity), Some(Entries::new()));
 
-        let mut twice = bytes.clone();
-        twice.extend_from_slice(&name(3));
-        twice.extend_from_slice(&name(9));
-        assert_eq!(decode(&twice, &identity).unwrap().get(&name(3)), Some(&name(9)));
-
-        let nonce = std::time::UNIX_EPOCH.elapsed().unwrap_or_default().as_nanos();
-        let dir = std::env::temp_dir().join(format!("larp-manifest-test-{}-{nonce}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let path = dir.join(LEGACY_FILE);
-        write_whole(&path, &bytes).unwrap();
-        write_whole(&path, &twice).unwrap();
-        assert_eq!(std::fs::read(&path).unwrap(), twice);
-        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1, "no temporary file left");
-        let _ = std::fs::remove_dir_all(&dir);
+        let dir = fixture("replace")?;
+        let path = manifest_path(&dir, &identity);
+        write_whole(&path, &bytes)?;
+        write_whole(&path, &empty)?;
+        assert_eq!(std::fs::read(&path)?, empty);
+        assert_eq!(std::fs::read_dir(&dir)?.count(), 1, "no temporary file left");
+        std::fs::remove_dir_all(dir)
     }
 
-    /// (JLVI 0.5.3, vodka PR #1314.) The name of an identity's own file: the
-    /// legacy name with the identity's 32 bytes in lower-case hex.
+    #[test]
+    fn any_damaged_byte_truncation_or_suffix_rejects_the_whole_snapshot() {
+        let id = parts().identity();
+        let mut bytes = encode(&id, vec![(name(1), name(2)), (name(3), name(4))]);
+        for i in 0..bytes.len() {
+            assert!(decode(&bytes[..i], &id).is_none(), "truncated to {i} bytes");
+            bytes[i] ^= 1;
+            assert!(decode(&bytes, &id).is_none(), "flipped byte {i}");
+            bytes[i] ^= 1;
+        }
+        for n in 1..=RECORD {
+            bytes.push(9);
+            assert!(decode(&bytes, &id).is_none(), "{n} extra bytes");
+        }
+    }
+
+    #[test]
+    fn even_a_matching_digest_requires_a_v2_header_and_whole_sorted_unique_records() {
+        let id = parts().identity();
+        let check_invalid = |mut body: Vec<u8>| {
+            let digest = blake3::hash(&body);
+            body.extend_from_slice(digest.as_bytes());
+            assert!(decode(&body, &id).is_none());
+        };
+        let mut body = encode(&id, vec![(name(1), name(2)), (name(3), name(4))]);
+        body.truncate(HEADER + 2 * RECORD);
+        let mut v1 = body.clone();
+        v1[..MAGIC.len()].copy_from_slice(b"VICMAN01");
+        check_invalid(v1);
+        let mut torn = body.clone();
+        torn.pop();
+        check_invalid(torn);
+        body[HEADER..HEADER + 16].copy_from_slice(&name(3));
+        check_invalid(body.clone());
+        body[HEADER..HEADER + 16].copy_from_slice(&name(5));
+        check_invalid(body);
+    }
+
+    /// (JLVI 0.5.3, vodka PR #1314; JLVI 0.6.1: vodka v0.7.1's `v2` name.) The name of an
+    /// identity's own file: `warm-manifest-v2-` and the identity's 32 bytes in lower-case hex,
+    /// never the legacy `v1` names.
     #[test]
     fn a_scoped_manifest_is_named_by_its_identity() {
         let dir = Path::new("F:/cache/pipelines/blobs");
         let mut identity = [0xABu8; IDENTITY];
         identity[0] = 0x01;
-        let expected = format!("warm-manifest-v1-01{}.bin", "ab".repeat(IDENTITY - 1));
+        let expected = format!("warm-manifest-v2-01{}.bin", "ab".repeat(IDENTITY - 1));
         assert_eq!(manifest_path(dir, &identity), dir.join(expected));
-        assert_ne!(manifest_path(dir, &identity), dir.join(LEGACY_FILE));
+        assert_ne!(manifest_path(dir, &identity), dir.join("warm-manifest-v1.bin"));
         assert_ne!(manifest_path(dir, &identity), manifest_path(dir, &[0xAB; IDENTITY]));
     }
 
-    /// (JLVI 0.5.3, vodka PR #1314.) With `LARP_WARM_MANIFEST_SCOPED`: one file
-    /// per identity, each read by its own; the legacy file taken where this
-    /// identity has none and it is of this identity, and left as it was; this
-    /// identity's own file first; a file of another identity or no manifest at
-    /// all never taken.
-    #[test]
-    fn scoped_manifests_keep_one_file_per_identity_and_take_the_legacy_one() {
-        let nonce = std::time::UNIX_EPOCH.elapsed().unwrap_or_default().as_nanos();
-        let dir = std::env::temp_dir().join(format!("larp-manifest-scoped-{}-{nonce}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let (mine, other, torn) = ([7u8; IDENTITY], [8u8; IDENTITY], [9u8; IDENTITY]);
-
-        assert_eq!(read_scoped(&dir, &mine), (Entries::new(), "missing"));
-
-        // The legacy file of this identity: taken, and left as it was.
-        let legacy = encode(&mine, vec![(name(1), name(2))]);
-        write_whole(&dir.join(LEGACY_FILE), &legacy).unwrap();
-        let (entries, source) = read_scoped(&dir, &mine);
-        assert_eq!((entries.get(&name(1)), source), (Some(&name(2)), "legacy"));
-        assert_eq!(std::fs::read(dir.join(LEGACY_FILE)).unwrap(), legacy, "the legacy file is not written");
-        // Not by another identity.
-        assert_eq!(read_scoped(&dir, &other), (Entries::new(), "different identity"));
-
-        // Each identity's own file beside it; this identity's own comes first.
-        write_whole(&manifest_path(&dir, &mine), &encode(&mine, vec![(name(1), name(3))])).unwrap();
-        write_whole(&manifest_path(&dir, &other), &encode(&other, vec![(name(6), name(7))])).unwrap();
-        let (entries, source) = read_scoped(&dir, &mine);
-        assert_eq!((entries.get(&name(1)), source), (Some(&name(3)), "scoped"));
-        let (entries, source) = read_scoped(&dir, &other);
-        assert_eq!((entries.get(&name(6)), source), (Some(&name(7)), "scoped"));
-        assert_eq!(read_manifest(&manifest_path(&dir, &other), &mine), Err("different identity"));
-        assert_eq!(read_manifest(&dir.join("absent.bin"), &mine), Ok(None));
-
-        // A file of its name that is no manifest: not taken, nor the legacy one.
-        std::fs::write(manifest_path(&dir, &torn), b"torn").unwrap();
-        assert_eq!(read_scoped(&dir, &torn), (Entries::new(), "invalid header"));
-
-        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 4, "the legacy file and three of identities");
-        let _ = std::fs::remove_dir_all(&dir);
-    }
+    // (JLVI 0.6.1) JLVI 0.5.3's `scoped_manifests_keep_one_file_per_identity_and_take_the_legacy_one`
+    // tested the legacy `v1` file read where an identity had none: vodka v0.7.1 never imports a
+    // `v1` file (`v1_is_never_imported_or_overwritten_even_when_publication_retries`) and keeps one
+    // file per identity (`shared_blob_directory_keeps_both_identities_across_a_b_a`).
 
     #[test]
     fn only_32_hex_digit_keys_and_names_are_kept() {

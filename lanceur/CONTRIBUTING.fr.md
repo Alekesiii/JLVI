@@ -35,7 +35,7 @@ Le code et les tests les citent par leur numéro.
 | S1 | Le jeu ne joue jamais sur les vraies sauvegardes : seulement sur une copie, vérifiée. Les dossiers protégés sont comparés sur leur chemin final, jonctions suivies. |
 | S2 | Jamais en administrateur : refus au démarrage, manifeste `asInvoker`, aucune demande d'élévation. |
 | S3 | Aucune écriture dans le registre ni dans le système. Le diagnostic lit, et montre la marche à suivre. |
-| S4 | Aucun code réseau, aucune mise à jour automatique. Aucune crate réseau tirée par le code du dépôt. |
+| S4 | Aucun code réseau, aucune mise à jour automatique, avec une seule exception étroite depuis le lanceur 0.3.0 : le module des mises à jour (`jlvi-ui\src\mises_a_jour.rs` et les fichiers de `jlvi-ui\src\mises_a_jour\`) peut appeler WinHTTP vers les versions GitHub du projet, et rien ne s'exécute, ne se télécharge ni ne s'installe sans le clic de l'utilisateur (voir le README, Les mises à jour). Aucune crate réseau tirée par le code du dépôt. |
 | S5 | Mods et code tiers désactivés par défaut : `LARP_NO_MODS=1`, variables de code tiers refusées sans `code_tiers`, DLL inconnues refusées. |
 | S6 | Données et cache propres à chaque profil : `LARP_DATA_DIR` et `LARP_CACHE_DIR` toujours posés. |
 | S7 | Rien n'est écrit dans le dossier du jeu ni dans celui d'un paquet ; les deux sont surveillés pendant la partie. |
@@ -197,7 +197,7 @@ Chacun sort avec le code 0 quand rien n'est bloquant. Chaque script donne son ai
 
 - `rustfmt` (lignes de 120 caractères au plus, `rustfmt.toml`), et aucun nouvel avertissement de `clippy`.
 - Chaque bloc `unsafe` porte un commentaire `// SAFETY:` qui dit pourquoi il est sûr.
-- Le moins de dépendances possible, et aucune crate réseau.
+- Le moins de dépendances possible, et aucune crate réseau (le module des mises à jour passe par WinHTTP de Windows, avec `windows-sys`).
 - Une DLL de Windows qui n'est pas une « KnownDLL » (`dxgi.dll`, `powrprof.dll`…) ne s'importe pas (`#[link]`,
   fonction de `windows-sys` qui la lierait) : elle se charge par `jlvi_core::dll::fonction`, depuis System32 seulement.
   `outils\verifier-binaires.ps1` refuse un exe qui l'importe.

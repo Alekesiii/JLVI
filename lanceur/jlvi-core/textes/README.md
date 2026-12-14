@@ -66,6 +66,7 @@ Familles de clés :
 | `essai` | essai à blanc |
 | `a_propos` | écran À propos (version, empreintes, licence, vérification d'un fichier) |
 | `sommes` | vérification d'un téléchargement par ses empreintes SHA-256 (`SHA256SUMS.txt`) : page À propos et commande `verifier-sommes` |
+| `maj` | mises à jour depuis le dépôt GitHub public (Paramètres, section Mises à jour) : recherche, téléchargement vérifié, installation, refus |
 | `communaute` | serveur Discord du projet : panneau de la page À propos et bouton du bas de la barre latérale |
 | `navigateur` | ouverture d'une page dans le navigateur (page des versions, invitation Discord) : refus et échec |
 | `racine` | choix de la racine au premier démarrage |
@@ -122,6 +123,7 @@ fois.
 | Paramètre | Contenu | Exemple |
 |---|---|---|
 | `{action}` | nom d'une action de `bindings.ini`, ou son libellé | MoveUp |
+| `{actuelle}` | version en usage sur ce PC (du lanceur, ou de la couche d'un profil), pour une mise à jour | 0.3.0 |
 | `{adresse}` | adresse web ouverte dans le navigateur (page des versions du dépôt public, invitation Discord du projet) | https://github.com/exemple/JLVI/releases |
 | `{apres_s}` | secondes après l'entrée dans le monde où la mesure commence | 30 |
 | `{attendu}` | ce qu'attend un réglage, texte de `parametres.genre.*` | un entier de 0 à 2000 |
@@ -180,6 +182,7 @@ fois.
 | `{ips}` | images par seconde (consigne ou dernier bloc) | 29,7 |
 | `{jeu}` | dossier du jeu | C:\…\Game |
 | `{journal}` | nom ou chemin d'un journal de partie | G7-20261211-210405.log |
+| `{lanceur}` | nom affiché du lanceur d'où viennent des sauvegardes (`import.lanceur.*`) | Lanceur vodka |
 | `{libelle}` | libellé affiché d'un profil, d'une action ou d'un réglage de `bindings.ini`, ou nom d'une ligne du diagnostic | G7 + keep (larp v1.2.6-rc.2 …) |
 | `{libre_go}` | place libre en Go | 41,2 |
 | `{max_mo}` | mémoire vidéo la plus haute permise à un profil (85 % de la carte), en Mo | 6 963 |
@@ -200,6 +203,7 @@ fois.
 | `{nom_etape}` | texte de `shaders.etape.*` | création des pipelines |
 | `{nombre}` | un nombre d'éléments (clés, parties, instantanés, DLL) | 20 |
 | `{nouveau}` | nouveau nom d'un profil (copie, renommage) | G7-essai |
+| `{nouvelle}` | version publiée sur le dépôt GitHub du projet, pour une mise à jour | 0.6.0 |
 | `{objets}` | objets dessinés par image dans le dernier bloc | 2 380 |
 | `{objets_moyen}` | objets dessinés par image, en moyenne | 2 360 |
 | `{operation}` | texte de `operation.*` | préparation des shaders |
@@ -246,7 +250,7 @@ fois.
 | `{usage}` | texte de `diagnostic.disques.usage_*` | cache |
 | `{valeur}` | valeur à afficher avec son unité, ou valeur d'un champ | 28,4 |
 | `{variable}` | nom d'une variable d'environnement | LARP_MFG_UNLOCKER |
-| `{version}` | version de JLVI ou de Windows | 0.2.0 |
+| `{version}` | version de JLVI ou de Windows | 0.3.0 |
 | `{vraies_ips}` | vraies images par seconde | 24,46 |
 | `{vram_go}` | mémoire vidéo en Go | 8 |
 | `{vram_mo}` | mémoire vidéo dédiée de la carte rapide, en Mo | 8 192 |

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-assistant-import-dossier"
+description = "Enables the assistant_import_dossier command without any pre-configured scope."
+commands.allow = ["assistant_import_dossier"]
+
+[[permission]]
+identifier = "deny-assistant-import-dossier"
+description = "Denies the assistant_import_dossier command without any pre-configured scope."
+commands.deny = ["assistant_import_dossier"]

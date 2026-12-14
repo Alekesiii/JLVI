@@ -28,6 +28,7 @@ English. Messages are quoted here as the French version prints them, « … », 
 - [First run](#first-run)
 - [Command line reference](#command-line-reference)
 - [The window (jlvi-lanceur.exe)](#the-window-jlvi-lanceurexe)
+- [Updates](#updates)
 - [Shader warm-up (long first start)](#shader-warm-up-long-first-start)
 - [End-of-session report](#end-of-session-report)
 - [Controls](#controls)
@@ -64,12 +65,14 @@ English. Messages are quoted here as the French version prints them, « … », 
   MiniXS) is obtained separately, with its own documentation.
 - **Not a system tweaker.** JLVI changes neither Windows, nor the registry, nor drivers, nor the game folder, nor the
   package folder. When a system setting may help, it shows you how to change it: you act, if you want to.
-- **Not online.** JLVI has no network code: it downloads nothing, sends nothing and never updates itself.
+- **Not online, except for its own updates.** JLVI's only network code is the window's update check, towards its
+  public GitHub repository only: one request when it opens (if the setting is on) or when you click, then a download
+  and an install only after you click. It sends nothing else. See [Updates](#updates).
 - **Not a performance promise.** See [Performance](#performance).
 
 ## Project status
 
-Version 0.2.0, in development.
+Version 0.3.0, in development.
 
 | Part | Status |
 |---|---|
@@ -297,6 +300,13 @@ example an older backup. The finished copy is checked again before it is renamed
 readable story saves the copy holds and the date of the most recent one, or that there is none: a sign that the source
 is the wrong folder. Idea taken from vodka's 0.7.0 launcher (#886).
 
+**Coming from another launcher** (vodka, LarpCity, larp, MiniXS, larp-amd, VIctory…)? In the window, **Importer mes
+sauvegardes d'un autre lanceur…** (import saves from another launcher, Profils page) does all of this step in three
+clicks: it lists the saves found on this PC (launcher, folder, date of the last save, number of files), lets you pick
+one or choose a folder by hand, then the profile that receives them (or a new one), and makes the same verified copy.
+Your original saves are only read, never changed, and a copy that already exists is never overwritten. See
+[Coming from another launcher](docs/profiles.md#coming-from-another-launcher) for where each launcher keeps its saves.
+
 ### 5. Dry run
 
 ```powershell
@@ -415,16 +425,16 @@ The pages are in a side bar; À propos is at its bottom. **Ctrl+1** to **Ctrl+9*
 | Page | What it shows and does |
 |---|---|
 | **Jouer** (play) | Choice of the profile, the verdict and the summary of the twelve guards of the dry run, the **Jouer** button, then the list of guards and the profile's summary (package and hash, save copy, preset, shaders, render size). **Lancer en mode sans échec…** (launch in safe mode), after a confirmation, launches the same profile like `jouer --sans-echec`, without changing it. Under the shader refusal alone, **Jouer quand même…** (play anyway) asks for a confirmation first; the video memory refusal is only bypassed on the command line. The session runs in the background with the same steps as `jouer` (catch-up of missing reports included): the window is minimized during play and comes back at the end. The page reads the session state again at most every 5 seconds, without animation, follows the shader warm-up live and shows the last 5-second block of the session. **Arrêter le jeu…** (stop the game), after a confirmation, first asks the game to close, like its window's close button, then forces it after 15 seconds if it is still open; it only ever stops the game started by this window, and unsaved progress is lost. After the session: the exit diagnostic, the folder alerts and the report of the last session. |
-| **Profils** (profiles) | The valid profiles of the root, and the refused files with their reason. The selected profile's sheet: package (read only, with the layer version read from the first line of its `BUILD.txt`), save copy, cache and launch, snapshots, and **Enregistrer le paquet** (register the package, after a confirmation). The preset section also shows the render size. Under the save copy, **Importer les sauvegardes…** (import the saves) does what `importer-sauvegardes` does, after a confirmation that names the source and the copy; **Chercher des sauvegardes sur ce PC** (find saves on this PC) lists, read only, the data folders of other launchers (larp, LarpCity, vodka, victory, MiniXS under `%LOCALAPPDATA%`, vodka's `%APPDATA%\app.skuza.vodka`, the `data` folder of each profile's game) that hold readable story saves, newest first, never a folder under the JLVI root nor one reached through a link or junction; **Prendre comme source** (use as the source) writes it in the profile's `source_des_sauvegardes` with the checks of the Paramètres page (idea taken from vodka 0.7.0's launcher). **Essai à blanc** (dry run) shows the twelve guards; **Jouer avec ce profil** (play with this profile) opens the Jouer page on it. Also the protected folders. **Nouveau profil…** (new profile) copies an existing profile or an example of the repository under a new checked name, with its own save copy (`{racine}\donnees\{nom}`). **Importer un profil…** (import a profile) first shows the executable it would launch and its hash, with the warning about [profiles from someone else](#1-write-a-profile); it is saved only after a confirmation, and never over an existing profile. |
+| **Profils** (profiles) | The valid profiles of the root, and the refused files with their reason. The selected profile's sheet: package (read only, with the layer version read from the first line of its `BUILD.txt`), save copy, cache and launch, snapshots, and **Enregistrer le paquet** (register the package, after a confirmation). The preset section also shows the render size. Under the save copy, **Importer les sauvegardes…** (import the saves) does what `importer-sauvegardes` does, after a confirmation that names the source and the copy; **Chercher des sauvegardes sur ce PC** (find saves on this PC) lists, read only, the data folders of other launchers (larp, LarpCity, vodka, victory, MiniXS under `%LOCALAPPDATA%`, vodka's `%APPDATA%\app.skuza.vodka`, the `data` folder of each profile's game) that hold readable story saves, newest first, never a folder under the JLVI root nor one reached through a link or junction; **Prendre comme source** (use as the source) writes it in the profile's `source_des_sauvegardes` with the checks of the Paramètres page (idea taken from vodka 0.7.0's launcher). **Essai à blanc** (dry run) shows the twelve guards; **Jouer avec ce profil** (play with this profile) opens the Jouer page on it. Also the protected folders. **Nouveau profil…** (new profile) copies an existing profile or an example of the repository under a new checked name, with its own save copy (`{racine}\donnees\{nom}`). **Importer un profil…** (import a profile) first shows the executable it would launch and its hash, with the warning about [profiles from someone else](#1-write-a-profile); it is saved only after a confirmation, and never over an existing profile. **Importer mes sauvegardes d'un autre lanceur…** (import saves from another launcher) opens a three-step assistant: the saves found on this PC (launcher, folder, last save, number of files) or a folder chosen by hand, then the profile that receives them (a profile without a save copy, or a new one), then a confirmation and the verified copy. When at least one source is found and no profile has a save copy yet, the page offers it at the top. See [Coming from another launcher](docs/profiles.md#coming-from-another-launcher). |
 | **Shaders** | Where the shader warm-up stands, from the latest session log, read even while the game writes it, read again every 5 seconds while the page is shown and the window visible. **Préparer les shaders** (prepare the shaders) gives the same answer as `preparer-shaders` for the chosen profile. **Supprimer le cache** (delete the cache) empties the shader cache declared by a profile, after a confirmation that shows its final path, size and file count: never automatically, never by file date, and never a link or junction, the game, package or save folders, the JLVI root, a system folder or a drive root. The cache folder itself stays, empty. |
 | **Bilans** (reports) | Every session of `parties.csv`, newest first, and the detailed report of a chosen session, made again from its log. The **comparison of two profiles** (optionally for one preset) averages their real frames per second and their 30 fps hold; sessions with shaders not ready are set aside, and with fewer than two sessions on a side, it says there are too few to conclude. |
 | **Journal** (log) | The latest lines of `jlvi.log`, newest first, filtered by kind: everything, errors and warnings, refusals, copies, launches. **Suivre en direct** (follow live) shows the current (or latest) session log, read again at most every 5 seconds while the page is shown. **Copier une version assainie** (copy a cleaned version) writes a copy of a session log to `<root>\journaux\partage`, with your Windows profile folder, user name and PC name replaced: you attach it yourself, nothing is sent. |
 | **Diagnostic** | What JLVI reads from the PC, like the `diagnostic` command (page files of all drives added up), then the render size of each profile, or TAAU. **Relire les valeurs** reads them again. |
 | **Dépendances** (dependencies) | For the chosen profile, the components the layer loads next to the package's executable: Agility SDK (`D3D12Core.dll`), DLSS, DLSS Ray Reconstruction, Streamline, FSR, XeSS and SDL3. Each file's SHA-256 hash is compared with the one the JLVI layer pins in its `scripts\get-runtimes.ps1`: present and matching, other version, incomplete or missing, what the component is for, and whether the profile uses it. For what is missing, the page shows the command of the package's own `get-runtimes.ps1` with only the missing components, to copy and run yourself in a normal PowerShell: that script downloads from the publishers and writes into the package folder, so register the package again afterwards. JLVI itself downloads nothing, runs nothing and writes nothing there. |
-| **Machine** | The read-only survey of this PC, like `machine`, and the recommended configuration with the reason for each setting, like `configurer`. **Enregistrer cette configuration** writes exactly the proposal shown; replacing an existing `jlvi.json` asks for a confirmation. |
-| **Paramètres** (settings) | Every setting of `jlvi.json` and of the chosen profile, built from the launcher's schema, in three sections: launcher settings, chosen profile, variables. Each field shows its label, description, value, allowed values, default value and the effect of a change; **Enregistrer** (save) and **Valeur par défaut** (default value) go through the same checks as `parametres` and `profil`, and a refusal is shown under the field. The advanced mode shows the advanced fields, with a warning. Profiles can be created, duplicated, renamed and deleted (with a confirmation), and the whole configuration exported to or imported from a `.json` file whose path you type. |
+| **Machine** | The read-only survey of this PC, like `machine`, and the recommended configuration with the reason for each setting, like `configurer`. **Enregistrer cette configuration** writes exactly the proposal shown; replacing an existing `jlvi.json` asks for a confirmation. Once it is saved, if saves from another launcher are found and no profile has a save copy yet, the page offers the assistant **Importer mes sauvegardes d'un autre lanceur…**. |
+| **Paramètres** (settings) | Every setting of `jlvi.json` and of the chosen profile, built from the launcher's schema, in three sections: launcher settings, chosen profile, variables. Each field shows its label, description, value, allowed values, default value and the effect of a change; **Enregistrer** (save) and **Valeur par défaut** (default value) go through the same checks as `parametres` and `profil`, and a refusal is shown under the field. The advanced mode shows the advanced fields, with a warning. Profiles can be created, duplicated, renamed and deleted (with a confirmation), and the whole configuration exported to or imported from a `.json` file whose path you type. At the bottom, the **Updates** section: see [Updates](#updates). |
 | **Controls** (Touches) | The keyboard and mouse bindings of the chosen profile, group by group (on foot, vehicle, aircraft, camera, menus, mouse and sensitivity): each action's keys as chips, **Change** waits for a key or a mouse button, plus add, remove and package value; mouse settings with a slider; conflicts as warnings; export, import and **Reset all to the package…** (after a confirmation); the keyboard layout and its adaptation. See [Controls](#controls). |
-| **À propos** (about) | Version, build identifier, where the settings and data are (and portable mode), license and credits, built into the executable. JLVI never checks for updates itself: a published release has an **Ouvrir la page des versions** (open the releases page) button that opens its public repository's releases page in your browser, and nothing else; compare the hash of what you download with `SHA256SUMS.txt`. **Vérifier un téléchargement** (check a download) does it for you, like `verifier-sommes`: type the full path of `SHA256SUMS.txt` (each file it names is read again), or of a single file and paste its announced hash; the result shows each file and the verdict. It runs outside the window's thread, reads only the files named, and writes nothing. The **Join our Discord** button, here and at the bottom of the side bar, opens the project's Discord invitation (`https://discord.gg/W9fQn59dgT`, fixed in the executable) the same way as the releases page: these two addresses are the only ones JLVI opens. |
+| **À propos** (about) | Version, build identifier, where the settings and data are (and portable mode), license and credits, built into the executable. A published release has an **Ouvrir la page des versions** (open the releases page) button that opens its public repository's releases page in your browser, and nothing else (checking for, downloading and installing an update from JLVI is in Paramètres: see [Updates](#updates)); compare the hash of what you download with `SHA256SUMS.txt`. **Vérifier un téléchargement** (check a download) does it for you, like `verifier-sommes`: type the full path of `SHA256SUMS.txt` (each file it names is read again), or of a single file and paste its announced hash; the result shows each file and the verdict. It runs outside the window's thread, reads only the files named, and writes nothing. The **Join our Discord** button, here and at the bottom of the side bar, opens the project's Discord invitation (`https://discord.gg/W9fQn59dgT`, fixed in the executable) the same way as the releases page: these two addresses are the only ones JLVI opens. |
 
 Shaders, Bilans, Journal, Diagnostic and À propos only read, except the buttons named above. The page itself never
 gives a program to launch: Jouer and Profils only send a profile name (looked up among the root's profiles, like
@@ -433,7 +443,63 @@ and import the path of a `.json` file, each checked by the launcher before any w
 JLVI does not close the game; while JLVI is still working for a session (checks, safety copy of your saves, report),
 closing the window asks for a confirmation first. The window keeps its WebView data in `%LOCALAPPDATA%\JLVI\webview`
 (`donnees\webview` in portable mode).
-It allows no remote origin and has no network code.
+The page itself allows no remote origin and makes no request; the only network code is the update check, done by the
+launcher in Rust (see [Updates](#updates)).
+
+## Updates
+
+Until launcher 0.2.0, JLVI had no network code at all. Since 0.3.0, at the user's request, the window can check for,
+download and install a new release from the project's public GitHub repository (`github.com/Alekesiii/JLVI`). This is
+JLVI's only network access, and it is deliberately narrow. Everything is in the **Updates** section at the bottom of
+the **Paramètres** (settings) page; when a newer release is found, a discreet **Update available** badge appears
+above the Discord button of the side bar.
+
+1. **Check.** One HTTPS GET request to the GitHub releases API for that repository, exactly
+   (`/repos/Alekesiii/JLVI/releases/latest`): when the window opens, if **Check for updates at startup** is on (it is
+   by default; turn it off in that section), and each time you click **Check for updates**. With the setting off, no
+   request is made at startup. The setting lives in `<root>\mises-a-jour\reglage.json`; an unreadable file counts as
+   off. The answer is compared (SemVer) with this launcher's version, read from the name of the release's setup
+   program (`JLVI-launcher-<x.y.z>-windows-x64-setup.exe`), and with the layer version of each JLVI profile, read from
+   the first line of its package's `BUILD.txt`. The release title and notes are shown as plain text: nothing in them
+   is interpreted as HTML. A draft or a pre-release is refused.
+2. **Download and verify**, only after you click: `SHA256SUMS.txt`, then the release zip
+   (`JLVI-<version>-windows-x64.zip`), go to `<root>\mises-a-jour\<version>\` (`%LOCALAPPDATA%\JLVI\mises-a-jour\...`),
+   with a progress bar and a **Cancel** button. Sizes are capped (512 MB for the zip, 64 KB for the list, 1 MB for
+   the API answer) and must equal what the API announces. The zip's SHA-256 hash must match its line of
+   `SHA256SUMS.txt` and, when the API gives it, the `digest` GitHub computes itself; any difference refuses the zip and
+   deletes it. A zip already there and still matching is reused.
+   **Limit of this check:** `SHA256SUMS.txt` and the zip come from the same releases page. The hash proves the zip is
+   intact and is the one the page lists; it does not prove who published it. Someone who took over the GitHub account
+   could replace both. (The programs are not code-signed yet.)
+3. **Install**, after a confirmation that shows the folder: the verified zip is unzipped into a **new folder next to
+   the current installation** (`JLVI-<version>` next to the folder that holds `launcher\` when the launcher runs from
+   an unzipped release, else next to the package of the first JLVI profile, else `<root>\versions\`), never over an
+   existing folder (`-2`, `-3`... are added), never inside the game, saves, package or other launchers' folders (same
+   guards as the rest of JLVI). The zip is read by the launcher itself: plain zip only, names checked (no `..`, no
+   absolute path, no drive or NTFS stream, no reserved Windows name, no duplicate), sizes bounded, CRC checked; a
+   failure removes the partial folder. Nothing from the download is run. Your profiles, save copies, caches and logs
+   stay in the JLVI root: nothing is lost, and the old version is untouched.
+4. **Point a profile at the new package** (JLVI profiles only, after a confirmation): the profile's `paquet.dossier`
+   becomes the new folder, `sha256_debut` and `sha256` are read from the new executable, then the package is
+   registered again, as **Enregistrer le paquet** would. The cache and the save copy of the profile do not change. You
+   can switch back in Paramètres.
+5. **Open the new launcher**, after a confirmation (refused during a session): its `launcher\jlvi-lanceur.exe` is
+   first checked against `launcher\empreintes-sha256.txt` of the verified zip; then this window closes, gives up the
+   single-window lock and starts the new launcher, with no argument and no elevation. You can also start it yourself
+   later. Tauri cannot replace a running executable in place, so the new launcher always lives in its new folder; your
+   shortcuts still point to the old one until you change them.
+
+Network rules, checked by `outils\verifier-securite.ps1` and by the tests: the only addresses allowed, checked before
+each request and after each redirect, are `https://api.github.com/repos/Alekesiii/JLVI/releases/latest`,
+`https://github.com/Alekesiii/JLVI/releases/download/<tag>/<file>` and GitHub's file hosts it redirects to
+(`release-assets.githubusercontent.com`, `objects.githubusercontent.com`, path `/github-production-release-asset/...`).
+HTTPS only (TLS 1.2 or 1.3, certificate checked by Windows), no automatic redirect, no cookie, no authentication, the
+system proxy. The requests are made by Windows' own HTTPS stack (WinHTTP, through the `windows-sys` crate already
+used): no network crate was added, and the build stays offline. In the whole repository, only
+`jlvi-ui\src\mises_a_jour.rs`, the files of `jlvi-ui\src\mises_a_jour\` and one line of `jlvi-ui\Cargo.toml` may cite
+WinHTTP or the GitHub releases API. The page itself still has no network access (CSP), Tauri has no HTTP or updater
+plugin and no new permission besides the launcher's own commands, and `jlvi-launcher.exe` (the command line) has no
+network code. JLVI sends no statistics and no reports.
 
 ## Shader warm-up (long first start)
 
@@ -807,8 +873,11 @@ Before sharing a log, remove your user name, your PC name and your paths from it
   folder, for example): from the first line, DLL search is limited to System32, the imports Windows resolves before
   that are limited to System32 too (`/DEPENDENTLOADFLAG`), the Visual C++ runtime is built in, and `dxgi.dll` and
   `powrprof.dll` are loaded on demand from System32. `outils\verifier-binaires.ps1` checks the released executables.
-- **No network access**, no automatic update. The interface allows no remote origin (CSP) and has a single
-  capability: the launcher's commands.
+- **Network: updates from the project's GitHub repository only.** The window checks the releases API of
+  `github.com/Alekesiii/JLVI` at startup (setting on by default, can be turned off) and when you click; downloading,
+  installing and opening the new launcher each need your click, and a confirmation for the last two. Fixed addresses,
+  HTTPS only, nothing else sent (see [Updates](#updates)). The interface allows no remote origin (CSP) and has a
+  single capability: the launcher's commands. The command line has no network code.
 - **No system changes**: no registry, no page file, no driver, no NVIDIA profile. JLVI shows the steps; you act.
 - **Nothing is written to the game folder or the package folder**, and both are watched during the session
   (code 5).
@@ -866,6 +935,7 @@ your profiles on your PC.
 ├─ touches\<profile>.ini        keyboard and mouse bindings of a profile, once changed (and instantanes\, exports\)
 ├─ empreintes.json              cache of the executables' SHA-256 hashes (display only)
 ├─ shaders-chauds.json          warm-up memory: warm packages, by executable hash and NVIDIA driver
+├─ mises-a-jour\                update setting (reglage.json) and verified downloads, one folder per version
 └─ webview\                     interface window data
 ```
 

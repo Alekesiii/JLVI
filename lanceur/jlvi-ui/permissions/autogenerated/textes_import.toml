@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-textes-import"
+description = "Enables the textes_import command without any pre-configured scope."
+commands.allow = ["textes_import"]
+
+[[permission]]
+identifier = "deny-textes-import"
+description = "Denies the textes_import command without any pre-configured scope."
+commands.deny = ["textes_import"]

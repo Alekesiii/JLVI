@@ -768,6 +768,76 @@ tauri-plugin-updater = "2"
     Test-Present $v 'lock\Cargo.lock' 'S4-CRATE' 0 'S4 : ureq tire par jlvi-core dans Cargo.lock'
     Test-Present $v 'lock\Cargo.toml' 'S4-CRATE' 2 'S4 : ureq dans Cargo.toml'
     Test-Present $v 'lock\Cargo.toml' 'S4-MAJ' 3 'S4 : tauri-plugin-updater dans Cargo.toml'
+
+    # -----------------------------------------------------------------------------------------------------
+    Write-Host ''
+    Write-Host '[5] Exception etroite du module des mises a jour (lanceur 0.3.0) : WinHTTP et API des versions de GitHub'
+    $maj = Join-Path $tmpRacine 'maj'
+    New-Fichier (Join-Path $maj 'jlvi-ui\src\mises_a_jour.rs') @'
+//! Recherche des mises a jour par WinHTTP.
+pub const ADRESSE_API: &str = "https://api.github.com/repos/Alekesiii/JLVI/releases/latest";
+pub fn transport_reel() -> impl Transport { reseau::WinHttp }
+'@
+    New-Fichier (Join-Path $maj 'jlvi-ui\src\mises_a_jour\reseau.rs') @'
+use windows_sys::Win32::Networking::WinHttp::{WinHttpOpen, WINHTTP_FLAG_SECURE};
+let session = unsafe { WinHttpOpen(agent, 4, null(), null(), 0) };
+let _ = std::net::TcpStream::connect("1.2.3.4:443");
+let requete = unsafe { WinHttpOpenRequest(c, verbe, chemin, null(), null(), null(), WINHTTP_FLAG_SECURE) }; let _ = reqwest::get(adresse);
+// tauri-plugin-updater pour la suite
+'@
+    New-Fichier (Join-Path $maj 'jlvi-ui\src\mises_a_jour\api-v0.6.0.json') @'
+{
+  "url": "https://api.github.com/repos/Alekesiii/JLVI/releases/1",
+  "permissions": ["http:default"]
+}
+'@
+    New-Fichier (Join-Path $maj 'jlvi-ui\src\autre.rs') @'
+let session = unsafe { WinHttpOpen(agent, 4, null(), null(), 0) };
+const API: &str = "https://api.github.com/repos/Alekesiii/JLVI/releases/latest";
+'@
+    New-Fichier (Join-Path $maj 'jlvi-ui\src\mises_a_jour_bis.rs') @'
+let session = unsafe { WinHttpOpen(agent, 4, null(), null(), 0) };
+'@
+    New-Fichier (Join-Path $maj 'jlvi-ui\src\mises_a_jour\sous\cache.rs') @'
+let session = unsafe { WinHttpOpen(agent, 4, null(), null(), 0) };
+'@
+    New-Fichier (Join-Path $maj 'jlvi-ui\Cargo.toml') @'
+[target.'cfg(windows)'.dependencies]
+windows-sys = { workspace = true, features = [
+    "Win32_Networking_WinHttp",
+    "Win32_Networking_WinSock",
+    "Win32_Networking_WinHttp", "Win32_Networking_WinInet",
+] }
+'@
+    New-Fichier (Join-Path $maj 'jlvi-core\Cargo.toml') @'
+[target.'cfg(windows)'.dependencies]
+windows-sys = { workspace = true, features = [
+    "Win32_Networking_WinHttp",
+] }
+'@
+    $res = Invoke-Verificateur $maj 'maj'
+    $v = @(Get-Liste $res.Rapport 'violations')
+    $e = @(Get-Liste $res.Rapport 'exceptions')
+    Test-Condition ($res.Code -eq 1) ('code de sortie 1 (obtenu : ' + $res.Code + ')')
+    Test-Present $e 'jlvi-ui\src\mises_a_jour.rs' 'S4-RESEAU' 1 'exception : WinHTTP cite dans mises_a_jour.rs'
+    Test-Present $e 'jlvi-ui\src\mises_a_jour.rs' 'S4-MAJ' 2 'exception : api.github.com et /releases/latest dans mises_a_jour.rs'
+    Test-Present $e 'jlvi-ui\src\mises_a_jour.rs' 'S4-RESEAU' 3 'exception : reseau::WinHttp dans mises_a_jour.rs'
+    Test-Present $e 'jlvi-ui\src\mises_a_jour\reseau.rs' 'S4-RESEAU' 1 'exception : import WinHttp dans mises_a_jour\reseau.rs'
+    Test-Present $e 'jlvi-ui\src\mises_a_jour\reseau.rs' 'S4-RESEAU' 2 'exception : WinHttpOpen dans mises_a_jour\reseau.rs'
+    Test-Present $v 'jlvi-ui\src\mises_a_jour\reseau.rs' 'S4-RESEAU' 3 'S4 : std::net dans le module reste interdit'
+    Test-Present $v 'jlvi-ui\src\mises_a_jour\reseau.rs' 'S4-RESEAU' 4 'S4 : reqwest:: sur une ligne qui cite aussi WinHttp reste interdit'
+    Test-Present $v 'jlvi-ui\src\mises_a_jour\reseau.rs' 'S4-MAJ' 5 'S4 : tauri-plugin-updater dans le module reste interdit'
+    Test-Present $e 'jlvi-ui\src\mises_a_jour\api-v0.6.0.json' 'S4-MAJ' 2 'exception : api.github.com dans la reponse figee de l API'
+    Test-Present $v 'jlvi-ui\src\mises_a_jour\api-v0.6.0.json' 'S4-PERMISSION' 3 'S4 : permission Tauri http dans le module reste interdite'
+    Test-Present $v 'jlvi-ui\src\autre.rs' 'S4-RESEAU' 1 'S4 : WinHttpOpen hors du module signale'
+    Test-Present $v 'jlvi-ui\src\autre.rs' 'S4-MAJ' 2 'S4 : api.github.com hors du module signale'
+    Test-Present $v 'jlvi-ui\src\mises_a_jour_bis.rs' 'S4-RESEAU' 1 'S4 : un fichier au nom voisin (mises_a_jour_bis.rs) n a pas l exception'
+    Test-Present $v 'jlvi-ui\src\mises_a_jour\sous\cache.rs' 'S4-RESEAU' 1 'S4 : un sous-dossier du module n a pas l exception'
+    Test-Present $e 'jlvi-ui\Cargo.toml' 'S4-RESEAU' 3 'exception : "Win32_Networking_WinHttp", seul sur sa ligne dans jlvi-ui\Cargo.toml'
+    Test-Present $v 'jlvi-ui\Cargo.toml' 'S4-RESEAU' 4 'S4 : Win32_Networking_WinSock signale'
+    Test-Present $v 'jlvi-ui\Cargo.toml' 'S4-RESEAU' 5 'S4 : WinHttp et WinInet sur la meme ligne signales'
+    Test-Present $v 'jlvi-core\Cargo.toml' 'S4-RESEAU' 3 'S4 : la fonction WinHttp ailleurs que dans jlvi-ui\Cargo.toml signalee'
+    Test-Condition ($e.Count -eq 7) ('7 exceptions dans ce lot, pas une de plus (obtenu : ' + $e.Count + ')')
 }
 catch {
     Test-Condition $false ('erreur pendant le test : ' + $_.Exception.Message)

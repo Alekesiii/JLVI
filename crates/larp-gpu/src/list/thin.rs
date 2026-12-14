@@ -95,6 +95,8 @@ pub(crate) fn on() -> bool {
 }
 
 mod adapt;
+mod trace;
+use trace::RecordingTrace;
 
 /// `LARP_DEFER_LISTS=auto` ([`adapt`]).
 static AUTO: OnceLock<bool> = OnceLock::new();
@@ -306,7 +308,7 @@ impl Front {
                 inner.refs.extend(refs);
             }
             let newly_scheduled = !std::mem::replace(&mut inner.scheduled, true);
-            if newly_scheduled && let Some(t) = &mut inner.trace {
+            if newly_scheduled && let Some(t) = inner.trace_mut() {
                 t.queued = Some(std::time::Instant::now());
             }
             newly_scheduled
@@ -546,34 +548,9 @@ pub(crate) struct Recording {
     translated: AtomicU64,
 }
 
-// Only allocated for LARP_THIN_TRACE_MS. Times span the recording's entire
-// lifetime and overlap the submission, so they must never be added to it.
-#[derive(Default, Clone, Copy)]
-struct RecordingTrace {
-    queued: Option<std::time::Instant>,
-    finished: Option<std::time::Instant>,
-    queue_us: u64,
-    translate_us: u64,
-    longest_chunk_us: u64,
-    handoffs: usize,
-}
-
-impl RecordingTrace {
-    fn resume(&mut self, now: std::time::Instant) {
-        if let Some(queued) = self.queued.take() {
-            self.queue_us += now.saturating_duration_since(queued).as_micros() as u64;
-        }
-    }
-
-    fn chunk(&mut self, us: u64) {
-        self.translate_us += us;
-        self.longest_chunk_us = self.longest_chunk_us.max(us);
-    }
-}
-
 #[derive(Default)]
 struct Inner {
-    trace: Option<Box<RecordingTrace>>,
+    trace: Option<Arc<RecordingTrace>>,
     /// Keep translated chunks in front of the pending ones. Commands can
     /// name places in their buffers until CLOSE.
     chunks: Vec<Vec<u64>>,
@@ -593,6 +570,12 @@ struct Inner {
 }
 
 impl Inner {
+    // Only a completed recording can have a reader. Keep its snapshot stable
+    // even if a stream unexpectedly has more work after CLOSE.
+    fn trace_mut(&mut self) -> Option<&mut RecordingTrace> {
+        self.trace.as_mut().map(Arc::make_mut)
+    }
+
     fn needs_wake(&self, closed: bool, waiters: &std::sync::atomic::AtomicU32) -> bool {
         self.progress_waiters != 0 || (closed && waiters.load(Acquire) != 0)
     }
@@ -649,7 +632,7 @@ impl Recording {
         Recording {
             kind,
             inner: Mutex::new(Inner {
-                trace: (trace_us() != 0).then(Box::<RecordingTrace>::default),
+                trace: (trace_us() != 0).then(Arc::<RecordingTrace>::default),
                 ..Inner::default()
             }),
             done: AtomicBool::new(false),
@@ -746,18 +729,15 @@ impl Recording {
     fn run(self: &Arc<Self>, worker: bool) -> Option<Arc<Self>> {
         let mut completed = 0usize;
         let mut prev: Option<(Vec<u64>, bool)> = None;
-        let tracing = trace_us() != 0;
-        let mut chunk_us = 0u64;
+        let mut tracing = false;
+        let mut timing = None;
         let mut back: This = std::ptr::null();
         loop {
             let (chunk, wake_done) = {
                 let mut inner = held(&self.inner);
                 if let Some((done_chunk, closed)) = prev.take() {
-                    if let Some(t) = &mut inner.trace {
-                        t.chunk(chunk_us);
-                        if closed {
-                            t.finished = Some(std::time::Instant::now());
-                        }
+                    if let Some(t) = inner.trace_mut() && let Some(sample) = timing.take() {
+                        t.chunk(sample);
                     }
                     inner.finish_chunk(done_chunk);
                     inner.advance(&self.translated);
@@ -800,7 +780,7 @@ impl Recording {
                         {
                             // Exchange one active recording for one queued one.
                             // The number of runnable jobs has not changed.
-                            if let Some(t) = &mut inner.trace {
+                            if let Some(t) = inner.trace_mut() {
                                 t.queued = Some(std::time::Instant::now());
                                 t.handoffs += 1;
                             }
@@ -827,7 +807,8 @@ impl Recording {
                         }
                         return None;
                     };
-                    if let Some(t) = &mut inner.trace {
+                    if let Some(t) = inner.trace_mut() {
+                        tracing = true;
                         t.resume(std::time::Instant::now());
                     }
                     if inner.back == 0 {
@@ -843,10 +824,10 @@ impl Recording {
                 self.moved.notify_all();
             }
             // (A global table is read under [`reading`], at each draw.)
-            let start = tracing.then(std::time::Instant::now);
-            let (_calls, closed) = translate(back, &chunk, &self.abandoned);
+            let start = tracing.then(trace::Start::now);
+            let (calls, closed) = translate(back, &chunk, &self.abandoned);
             if let Some(start) = start {
-                chunk_us = start.elapsed().as_micros() as u64;
+                timing = Some(start.finish(calls, closed, worker));
             }
             prev = Some((chunk, closed));
         }
@@ -923,12 +904,35 @@ fn threads() -> usize {
     (cpus / 2).clamp(2, 8)
 }
 
+/// The priority of our translating threads (`LARP_THIN_PRIORITY`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ThinPriority {
+    /// `0`, `normal`, `off`: as made.
+    Normal,
+    /// Unset or any other value: above normal (the default).
+    Above,
+    /// (JLVI 0.6.1, ported from larp-amd 4.7, 3b762b7915 by iceboerg00, GPL-3.0-or-later)
+    /// `highest` or `2`: the highest priority of the normal class, only when asked for.
+    Highest,
+}
+
+/// [`ThinPriority`] of a `LARP_THIN_PRIORITY` value (case aside).
+fn thin_priority(value: Option<&str>) -> ThinPriority {
+    let v = value.map(str::trim);
+    // The words JLVI 0.6.0 took for normal, as it took them.
+    if matches!(v, Some("0" | "normal" | "off" | "NORMAL" | "OFF")) {
+        return ThinPriority::Normal;
+    }
+    if v.is_some_and(|v| v == "2" || v.eq_ignore_ascii_case("highest")) {
+        return ThinPriority::Highest;
+    }
+    ThinPriority::Above
+}
+
 fn start() {
     let n = threads();
-    let boost_prio = !matches!(
-        std::env::var("LARP_THIN_PRIORITY").ok().as_deref().map(str::trim),
-        Some("0" | "normal" | "off" | "NORMAL" | "OFF")
-    );
+    let priority = thin_priority(std::env::var("LARP_THIN_PRIORITY").ok().as_deref());
+    let boost_prio = priority != ThinPriority::Normal;
     let fast_cores = matches!(
         std::env::var("LARP_THIN_CORES").ok().as_deref().map(str::trim),
         Some("1" | "fast" | "pcores" | "FAST" | "PCORES")
@@ -945,9 +949,14 @@ fn start() {
                 // SAFETY: plain call on our own translator thread.
                 unsafe {
                     use windows::Win32::System::Threading::{
-                        GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_ABOVE_NORMAL,
+                        GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_ABOVE_NORMAL, THREAD_PRIORITY_HIGHEST,
                     };
-                    let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL);
+                    let level = if priority == ThinPriority::Highest {
+                        THREAD_PRIORITY_HIGHEST
+                    } else {
+                        THREAD_PRIORITY_ABOVE_NORMAL
+                    };
+                    let _ = SetThreadPriority(GetCurrentThread(), level);
                 }
             }
             loop {
@@ -974,7 +983,11 @@ fn start() {
     tracing::info!(
         threads = n,
         largest_first = largest_first(),
-        priority = if boost_prio { "above_normal" } else { "normal" },
+        priority = match priority {
+            ThinPriority::Normal => "normal",
+            ThinPriority::Above => "above_normal",
+            ThinPriority::Highest => "highest",
+        },
         cores = if fast_cores { "fast" } else { "all" },
         "deferred lists: list calls are written down and translated by threads of ours (LARP_DEFER_LISTS=1, or auto: as tried)"
     );
@@ -1164,26 +1177,28 @@ pub(crate) fn submitted(lists: &[This]) -> Vec<This> {
     }
     drop(priority);
     let last_done = if threshold != 0 && thin_t0.elapsed().as_micros() >= u128::from(threshold) {
-        slots.iter().flatten().filter_map(|r| {
-            let t = *held(&r.inner).trace.as_deref()?;
-            let finished = t.finished?;
-            (finished >= thin_t0).then_some((finished, t, r.translated.load(Acquire)))
-        }).max_by_key(|(finished, _, _)| *finished)
+        trace::last_done(&slots, thin_t0)
     } else {
         None
     };
-    let mut final_out = Vec::with_capacity(out.len());
+    // Resolve placeholders in submission order in the original output buffer.
+    // Only a missing translated list removes a slot, so written never passes i.
+    let mut written = 0;
     for (i, slot) in slots.into_iter().enumerate() {
-        match slot {
-            None => final_out.push(out[i]),
+        let list = match slot {
+            None => out[i],
             Some(recording) => {
                 let back = recording.back();
-                if !back.is_null() {
-                    final_out.push(back);
+                if back.is_null() {
+                    continue;
                 }
+                back
             }
-        }
+        };
+        out[written] = list;
+        written += 1;
     }
+    out.truncate(written);
     let total_us = thin_t0.elapsed().as_micros() as u64;
     crate::host::note_hitch_us(crate::host::HITCH_THIN_WAIT, total_us);
     if threshold != 0 && total_us >= threshold {
@@ -1193,18 +1208,11 @@ pub(crate) fn submitted(lists: &[This]) -> Vec<This> {
             other_us = total_us.saturating_sub(closed_us + inline_us + sleep_us),
             "deferred lists: submission time on the calling thread"
         );
-        if let Some((finished, t, chunks)) = last_done {
-            tracing::info!(
-                finished_after_submit_us = finished.duration_since(thin_t0).as_micros() as u64,
-                queue_us = t.queue_us,
-                translate_us = t.translate_us,
-                longest_chunk_us = t.longest_chunk_us,
-                handoffs = t.handoffs, chunks,
-                "deferred lists: lifetime of the last recording to finish in this batch"
-            );
+        if let Some(t) = last_done {
+            t.report(thin_t0);
         }
     }
-    final_out
+    out
 }
 
 /// Before the title rewrites a global block's table (once a frame): while the
@@ -2038,6 +2046,34 @@ mod scheduler_tests {
     }
 
     #[test]
+    fn submitted_keeps_direct_and_duplicate_slots_after_a_missing_back() {
+        let direct = super::upload_tests::closed_list();
+        let direct_ptr: This = (&raw const *direct).cast();
+        let back = super::upload_tests::closed_list();
+        let back_ptr: This = (&raw const *back).cast();
+        let finished = |ptr: This| {
+            let mut list = super::upload_tests::closed_list();
+            list.object = Object::new(&THIN_FUNCTIONS);
+            let recording = job(false);
+            // The fixture owns the list. Publish only the completed pointer,
+            // keeping it out of the recording's recycling pool.
+            recording.back_ptr.store(ptr as usize, Release);
+            recording.done.store(true, Release);
+            list.thin.recording = Some(recording);
+            list
+        };
+        let mut missing = finished(std::ptr::null());
+        let mut translated = finished(back_ptr);
+        let gap: This = (&raw mut *missing).cast_const().cast();
+        let front: This = (&raw mut *translated).cast_const().cast();
+        assert_eq!(
+            submitted(&[gap, direct_ptr, front, gap, std::ptr::null(), front]),
+            [direct_ptr, back_ptr, std::ptr::null(), back_ptr]
+        );
+        assert!(submitted(&[gap]).is_empty());
+    }
+
+    #[test]
     fn promotion_orders_only_pending_work_and_claims_each_recording_once() {
         let [small, big, tie, running, other] = std::array::from_fn(|_| job(false));
         small.handed.store(10, Release);
@@ -2171,19 +2207,25 @@ mod scheduler_tests {
         assert!(!inner.has_pending());
         assert_eq!(inner.take_finished(), [vec![0], vec![11], vec![22]]);
     }
+}
 
+#[cfg(test)]
+mod thin_priority_tests {
+    use super::{ThinPriority, thin_priority};
+
+    /// (JLVI 0.6.1, larp-amd 4.7.) `LARP_THIN_PRIORITY`: unset is above normal and the words of
+    /// JLVI 0.6.0 for normal stay normal; `highest` (or `2`) raises the threads only when asked.
     #[test]
-    fn queue_time_counts_only_scheduled_intervals() {
-        use std::time::{Duration, Instant};
-        let start = Instant::now();
-        let mut t = RecordingTrace { queued: Some(start), ..Default::default() };
-        t.resume(start + Duration::from_micros(75));
-        t.resume(start + Duration::from_micros(100));
-        t.chunk(22);
-        t.chunk(49);
-        t.queued = Some(start + Duration::from_micros(200));
-        t.resume(start + Duration::from_micros(250));
-        assert_eq!((t.queue_us, t.translate_us, t.longest_chunk_us), (125, 71, 49));
+    fn thin_priority_is_unchanged_unless_highest_is_asked() {
+        for unset in [None, Some(""), Some("1"), Some("above"), Some("Normal")] {
+            assert_eq!(thin_priority(unset), ThinPriority::Above, "{unset:?}");
+        }
+        for normal in ["0", "normal", " off ", "NORMAL", "OFF"] {
+            assert_eq!(thin_priority(Some(normal)), ThinPriority::Normal, "{normal}");
+        }
+        for highest in ["2", "highest", " HIGHEST "] {
+            assert_eq!(thin_priority(Some(highest)), ThinPriority::Highest, "{highest}");
+        }
     }
 }
 

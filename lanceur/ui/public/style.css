@@ -1508,6 +1508,26 @@ textarea {
 .boite .actions { justify-content: flex-end; margin-top: 1.25rem; }
 dialog.boite::backdrop { background: rgba(4, 9, 18, 0.72); }
 
+/* ----- Assistant d'import des sauvegardes d'un autre lanceur ----- */
+
+.boite.assistant-import { width: min(46rem, calc(100vw - 2rem)); max-width: min(46rem, calc(100vw - 2rem)); }
+.assistant-import h4 { margin: 0.9rem 0 0.4rem; }
+.sources-import { list-style: none; margin-top: 0.6rem; padding: 0; }
+.source-import {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.65rem 0.8rem;
+  border: 1px solid var(--trait-doux);
+  border-radius: 0.6rem;
+}
+.source-import + .source-import { margin-top: 0.5rem; }
+.source-import > div { min-width: 0; }
+.choix-import { display: flex; align-items: baseline; gap: 0.5rem; }
+.choix-import + .choix-import { margin-top: 0.4rem; }
+.assistant-import input[type="text"] { min-width: min(24rem, 100%); }
+
 /* ----- Page Touches : une ligne par action ou réglage, touches en puces ----- */
 
 .touches-liste {
@@ -1687,4 +1707,44 @@ input[type="range"] {
 
   .progression span,
   .jauge span { background: Highlight; }
+}
+
+/* Mises à jour (lanceur 0.3.0) : pastille « Mise à jour disponible » de la barre latérale, discrète et ambre, au-dessus
+   du lien Discord ; elle mène à la section Mises à jour de la page Paramètres. Notes de version en texte brut. */
+.pastille-maj {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  width: 100%;
+  min-height: 2.25rem;
+  margin-top: 0.75rem;
+  padding: 0.35rem 0.75rem;
+  color: var(--ambre);
+  background: var(--ambre-fond);
+  border: 1px solid rgba(247, 192, 74, 0.4);
+  border-radius: var(--rayon);
+  font-family: var(--police-titre);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+.pastille-maj .ic { width: 1.1rem; height: 1.1rem; }
+.pastille-maj:hover { border-color: var(--ambre); }
+.notes-maj { max-height: 20rem; overflow: auto; }
+#mises-a-jour .carte { margin-top: 0.75rem; }
+
+/* Barre latérale repliée : la pastille garde son icône, son libellé reste lu par les lecteurs d'écran. */
+@media (max-width: 60em) {
+  .pastille-maj .libelle {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .pastille-maj { justify-content: center; padding: 0; }
 }

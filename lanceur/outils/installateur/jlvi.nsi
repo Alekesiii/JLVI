@@ -15,8 +15,8 @@
 ;     never touched, nor any file the user added.
 ;
 ; Definitions given on the command line (/D...):
-;   VERSION        displayed version (0.2.0 or a release identifier)
-;   VERSION_NUM    four-number version (0.2.0.0)
+;   VERSION        displayed version (0.3.0 or a release identifier)
+;   VERSION_NUM    four-number version (0.3.0.0)
 ;   ICONE          installer icon (jlvi-ui\icons\icon.ico)
 ;   SORTIE         path of the installer to write
 ;   INSTALLES      generated .nsh file: one File line per installed file

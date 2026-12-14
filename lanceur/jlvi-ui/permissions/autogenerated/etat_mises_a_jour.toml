@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-etat-mises-a-jour"
+description = "Enables the etat_mises_a_jour command without any pre-configured scope."
+commands.allow = ["etat_mises_a_jour"]
+
+[[permission]]
+identifier = "deny-etat-mises-a-jour"
+description = "Denies the etat_mises_a_jour command without any pre-configured scope."
+commands.deny = ["etat_mises_a_jour"]

@@ -624,9 +624,22 @@
   // Invitation du serveur Discord du projet : dans le lanceur, la constante jlvi_core::communaute::DISCORD.
   var ADRESSE_DISCORD = "https://discord.gg/W9fQn59dgT";
 
+  // Mises à jour : réglage « Rechercher des mises à jour au démarrage » (allumé par défaut, comme dans le lanceur).
+  var majAuto = true;
+  // Assistant d'import : une source d'exemple, montrée en lecture seule.
+  var SOURCE_IMPORT = {
+    rang: 0,
+    lanceur_id: "vodka",
+    lanceur: "vodka",
+    dossier: "C:\\Jeux\\vodka\\saves",
+    derniere: "11/12/2026 21:04",
+    fichiers: "12",
+    histoires: 3,
+  };
+
   var COMMANDES = {
     identite_jlvi: function () {
-      return { nom: t("app.nom"), version: "0.2.0", libelle_version: tv("a_propos.version", { version: "0.2.0 (demo)" }), langue: LANGUE, portable: VUE_PORTABLE };
+      return { nom: t("app.nom"), version: "0.3.0", libelle_version: tv("a_propos.version", { version: "0.3.0 (demo)" }), langue: LANGUE, portable: VUE_PORTABLE };
     },
     textes_jouer_profils: function () { return TEXTES; },
     textes_interface: function () { return TEXTES; },
@@ -651,6 +664,51 @@
         remplacee: !!p.remplacer,
         message: tv(p.remplacer ? "machine.page.remplacee" : "machine.page.enregistree", { fichier: FICHIER_REGLAGES }),
       };
+    },
+    // ----- Mises à jour (commandes_mises_a_jour.rs) : la démonstration ne fait aucune requête ----------------------
+    textes_mises_a_jour: function () { return TEXTES; },
+    etat_mises_a_jour: function () {
+      return {
+        auto: majAuto,
+        reseau: t("maj.reseau"),
+        dossier: RACINE + "\\mises-a-jour",
+        recherche: null,
+        telechargement: { etape: "aucun", message: "", pourcent: 0, destination: null, bouton_installer: null },
+        installation: null,
+      };
+    },
+    reglage_mises_a_jour: function (p) {
+      majAuto = !!p.auto;
+      return t(majAuto ? "maj.reglage_allume" : "maj.reglage_coupe");
+    },
+    rechercher_mises_a_jour: function (p) {
+      var vide = { version: null, titre: null, notes: null, page: null, date: null, details: [], bouton_telecharger: null, dossier: null };
+      if (p.demarrage && !majAuto) {
+        return Object.assign({ etat: "coupee", message: t("maj.coupee") }, vide);
+      }
+      return Object.assign({ etat: "a_jour", message: tv("maj.a_jour", { version: "0.6.1" }) }, vide);
+    },
+    // ----- Assistant d'import des sauvegardes (commandes_import.rs) ------------------------------------------------
+    textes_import: function () { return TEXTES; },
+    assistant_import: function () {
+      var sources = scenario === "vide" ? [] : [SOURCE_IMPORT];
+      return {
+        proposer: false,
+        sources: sources,
+        message: sources.length ? tv("import.assistant.trouvees", { nombre: sources.length }) : t("import.assistant.aucune"),
+        profils: PROFILS.map(function (x) {
+          return { nom: x.nom, libelle: x.libelle, copie: RACINE + "\\donnees\\" + x.nom, copie_existe: true };
+        }),
+        modeles: COMMANDES.modeles_de_profil(),
+        dossier_des_copies: RACINE + "\\donnees",
+      };
+    },
+    assistant_import_dossier: function (p) {
+      return Object.assign({}, SOURCE_IMPORT, { rang: null, lanceur_id: "dossier", dossier: p.dossier });
+    },
+    assistant_import_faire: function (p) {
+      var profil = p.profil || (p.nouveau && p.nouveau.nom) || "";
+      return { etat: "fait", profil: profil, message: tv("import.assistant.fait", { profil: profil }), lignes: [] };
     },
     // ----- Compléments (commandes_partie.rs, commandes_gestion.rs) -----------------------------------------------
     textes_complements: function () { return TEXTES; },
@@ -970,8 +1028,8 @@
 
   var A_PROPOS = {
     nom: t("app.nom"),
-    version: "0.2.0",
-    libelle_version: tv("a_propos.version", { version: "0.2.0 (démo)" }),
+    version: "0.3.0",
+    libelle_version: tv("a_propos.version", { version: "0.3.0 (démo)" }),
     construction: t("a_propos.construction_dev"),
     identifiant: null,
     licence: t("a_propos.licence"),
@@ -986,7 +1044,7 @@
       "MiniXS : sa couche et son lanceur, MiniXS-Launcher.",
       "larp-amd.",
     ],
-    aucun_reseau: t("a_propos.aucun_reseau"),
+    reseau: t("a_propos.reseau"),
     donnees: tv("a_propos.donnees", { dossier: RACINE }),
     portable: VUE_PORTABLE === null ? null : VUE_PORTABLE.detail,
   };

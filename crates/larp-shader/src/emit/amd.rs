@@ -2,8 +2,9 @@
 //! (VGLALALA/vodka-rdna, GPL-3.0-or-later) and the AMD builds it cites (iceboerg00/larp-amd,
 //! larpcity/larp's AMD builds, ReVIve, SousaTrashBin/larp).
 //!
-//! Cache: none of it is part of the translator's identity. This file and
-//! `bitcode/opt/amd_folds.rs` ([`own_files`]) are not among `crate::sources()`, and a line of
+//! Cache: none of it is part of the translator's identity. This file ([`own_files`]; JLVI
+//! 0.6.0's `bitcode/opt/amd_folds.rs` went in 0.6.1: vodka v0.7.1's `amd_branches` makes its
+//! two passes, see `bitcode/opt.rs`) is not among `crate::sources()`, and a line of
 //! those sources that belongs to this code ends with [`MARK`]; a run of them stands between
 //! [`BEGIN`] and [`END`] lines. `larp-gpu`'s `shader_cache` leaves such lines out of the identity
 //! it hashes on every host ([`identity_source`]), and adds their text, this code's files and the
@@ -54,8 +55,8 @@ pub fn marked_source(source: &str) -> String {
 
 /// The AMD code's own files: `crate::sources` leaves them out, their text is in
 /// [`code_digest`] (the crate's `tests/sources.rs` checks it).
-pub fn own_files() -> [&'static str; 2] {
-    [include_str!("amd.rs"), include_str!("bitcode/opt/amd_folds.rs")]
+pub fn own_files() -> [&'static str; 1] {
+    [include_str!("amd.rs")]
 }
 
 /// The AMD code in this crate: its own files ([`own_files`]) and the marked lines of the

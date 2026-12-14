@@ -30,6 +30,9 @@ use std::cell::Cell;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering::Relaxed};
 use std::sync::{Mutex, OnceLock};
 
+#[cfg(feature = "replay")]
+pub mod replay;
+
 /// What describes a table bound by address.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum Described {
@@ -129,30 +132,72 @@ fn entries_with(described: Described, out: &mut Vec<u32>, cache: bool) -> Option
     if layout == 0 {
         return None;
     }
-    let byte = |at: u64| -> usize {
+    let byte = |at: u64| -> u8 {
         // SAFETY: a layout the title's fill or table object names, title
         // data that lives as long as the program or the object using it.
-        usize::from(unsafe { ((layout + at) as *const u8).read() })
+        unsafe { ((layout + at) as *const u8).read() }
     };
     // SAFETY: as above, its slot count.
-    let count = u32::from(unsafe { ((layout + 8) as *const u16).read_unaligned() });
-    // The runs as the title's code that fills such a table reads them.
-    let runs = if persistent {
-        [byte(10) + byte(11), byte(12) + byte(13), byte(15)]
-    } else {
-        [byte(11), byte(13), byte(15)]
+    let count = unsafe { ((layout + 8) as *const u16).read_unaligned() };
+    let header = Layout {
+        count,
+        sizes: [if persistent { byte(10) } else { 0 }, byte(11),
+                if persistent { byte(12) } else { 0 }, byte(13), byte(15)],
     };
-    let len = runs.iter().sum::<usize>();
-    if len == 0 {
-        return Some(count);
-    }
+    let words = if header.len() == 0 {
+        &[][..]
+    } else {
+        // SAFETY: the immutable layout supplies these runs at +24. Byte
+        // arrays require no alignment, including for transient layouts.
+        unsafe { std::slice::from_raw_parts((layout + 24) as *const [u8; 4], header.len()) }
+    };
+    let start = out.len();
     // (JLVI 0.5.3, lot B, `LARP_TABLEFILL_CACHE`; MiniXS v2.2.0-rc.3 53be13e) The entries
-    // this thread last read from the layout, while its header and first word are the same.
-    let key = cache.then(|| layouts::Key::of(layout, persistent));
-    if let Some(key) = &key
-        && let Some(count) = layouts::hit(key, out)
-    {
-        return Some(count);
+    // this thread last read from the layout, while its header and first word are the same
+    // (JLVI 0.6.1: around vodka v0.7.1's [`decode`], as it was around the reading before).
+    let key = (cache && header.len() != 0).then(|| layouts::Key::of(layout, persistent));
+    let slots = match key.as_ref().and_then(|key| layouts::hit(key, out)) {
+        Some(slots) => slots,
+        None => {
+            let slots = decode(header, words, out);
+            if let Some(key) = key {
+                layouts::keep(key, slots, &out[start..]);
+            }
+            slots
+        }
+    };
+    #[cfg(feature = "replay")]
+    replay::record(header, persistent, words, slots, &out[start..]);
+    Some(slots)
+}
+
+#[derive(Clone, Copy)]
+struct Layout {
+    count: u16,
+    // Layout bytes +10,+11,+12,+13,+15. Transient fills skip +10 and +12.
+    sizes: [u8; 5],
+}
+
+impl Layout {
+    #[inline]
+    fn runs(self) -> [usize; 3] {
+        let [a, b, c, d, e] = self.sizes.map(usize::from);
+        [a + b, c + d, e]
+    }
+
+    #[inline]
+    fn len(self) -> usize {
+        self.runs().iter().sum()
+    }
+}
+
+#[inline]
+fn decode(header: Layout, words: &[[u8; 4]], out: &mut Vec<u32>) -> u32 {
+    let count = u32::from(header.count);
+    let runs = header.runs();
+    let len = header.len();
+    if len == 0 {
+        return count;
     }
     // Reserve once and validate the whole layout before publishing the
     // new entries. This keeps per-entry pushes and bounds branches out of
@@ -160,15 +205,15 @@ fn entries_with(described: Described, out: &mut Vec<u32>, cache: bool) -> Option
     let start = out.len();
     out.reserve(len);
     let mut spare = &mut out.spare_capacity_mut()[..len];
-    let mut at = layout + 24;
+    let mut remaining = words;
     let mut highest = 0;
     for (class, n) in [SRV, UAV, CBV].into_iter().zip(runs) {
         let (run, rest) = spare.split_at_mut(n);
         spare = rest;
-        for entry in run {
-            // SAFETY: the layout's `len` words begin at +24.
-            let word = unsafe { (at as *const u32).read_unaligned() };
-            at += 4;
+        let (source, rest) = remaining.split_at(n);
+        remaining = rest;
+        for (entry, &bytes) in run.iter_mut().zip(source) {
+            let word = u32::from_le_bytes(bytes);
             let index = word >> 16 & 0x3FF;
             highest = highest.max(index);
             entry.write(index | class << CLASS_SHIFT);
@@ -178,12 +223,9 @@ fn entries_with(described: Described, out: &mut Vec<u32>, cache: bool) -> Option
         // SAFETY: all `len` entries in the reserved prefix were written.
         unsafe { out.set_len(start + len) };
     } else {
-        append_valid_entries(layout, count, runs, out);
+        append_valid_entries(words, count, runs, out);
     }
-    if let Some(key) = key {
-        layouts::keep(key, count, &out[start..]);
-    }
-    Some(count)
+    count
 }
 
 /// Cached decoded entries of a `rage_desc_table_layout`, validated on every
@@ -266,19 +308,17 @@ mod layouts {
 
 /// The malformed layout path compacts the valid entries in the same order.
 #[cold]
-fn append_valid_entries(layout: u64, count: u32, runs: [usize; 3], out: &mut Vec<u32>) {
-    let mut at = layout + 24;
+fn append_valid_entries(mut words: &[[u8; 4]], count: u32, runs: [usize; 3], out: &mut Vec<u32>) {
     for (class, n) in [SRV, UAV, CBV].into_iter().zip(runs) {
-        for _ in 0..n {
-            // SAFETY: as above, the layout's words.
-            let word = unsafe { (at as *const u32).read_unaligned() };
-            at += 4;
+        let (source, rest) = words.split_at(n);
+        words = rest;
+        for &bytes in source {
+            let word = u32::from_le_bytes(bytes);
             let k = word >> 16 & 0x3FF;
             if k >= count {
                 static ONCE: std::sync::Once = std::sync::Once::new();
                 ONCE.call_once(|| {
                     tracing::warn!(
-                        layout = format_args!("{layout:#x}"),
                         k,
                         count,
                         "descriptor tables: a layout names an entry past the table's size; left out (said once)"

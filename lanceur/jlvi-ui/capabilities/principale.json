@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "principale",
-  "description": "Fenêtre principale de JLVI : seulement nos commandes Rust, aucune permission de fichiers, de shell ni de réseau.",
+  "description": "Fenêtre principale de JLVI : seulement nos commandes Rust, aucune permission de fichiers, de shell ni de réseau de Tauri (la recherche des mises à jour est faite en Rust, vers GitHub seulement).",
   "local": true,
   "windows": ["principale"],
   "permissions": [
@@ -36,6 +36,10 @@
     "allow-importer-sauvegardes",
     "allow-a-propos",
     "allow-textes-complements",
+    "allow-textes-import",
+    "allow-assistant-import",
+    "allow-assistant-import-dossier",
+    "allow-assistant-import-faire",
     "allow-textes-machine",
     "allow-etat-configuration",
     "allow-releve-machine",
@@ -72,6 +76,16 @@
     "allow-rapport-lab",
     "allow-preparation-lab",
     "allow-lien-discord",
-    "allow-ouvrir-discord"
+    "allow-ouvrir-discord",
+    "allow-textes-mises-a-jour",
+    "allow-etat-mises-a-jour",
+    "allow-reglage-mises-a-jour",
+    "allow-rechercher-mises-a-jour",
+    "allow-telecharger-mise-a-jour",
+    "allow-suivre-telechargement",
+    "allow-annuler-telechargement",
+    "allow-installer-mise-a-jour",
+    "allow-mettre-a-jour-profil",
+    "allow-ouvrir-nouveau-lanceur"
   ]
 }

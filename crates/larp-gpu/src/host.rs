@@ -2127,12 +2127,19 @@ fn vkd3d_reports_faults() -> Option<String> {
         .then_some(config)
 }
 
-/// The host GPU ([`host`]); `None` inside: making it failed.
-static HOST: OnceLock<Option<Host>> = OnceLock::new();
+/// The host GPU ([`host`]); an error inside: making it failed.
+// Retain the first initialization failure. Optional consumers may decline
+// GPU work, but the title cannot run its mandatory texture readbacks.
+static HOST: OnceLock<Result<Host, String>> = OnceLock::new();
+
+#[cfg(test)]
+pub(crate) fn hardware_host_attempted() -> bool {
+    HOST.get().is_some()
+}
 
 /// Offline translation may apply replacements without ever creating a GPU.
 pub(crate) fn shadow_od() -> bool {
-    HOST.get().and_then(Option::as_ref).is_some_and(|host| host.shadow_od)
+    HOST.get().and_then(|h| h.as_ref().ok()).is_some_and(|host| host.shadow_od)
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -2157,41 +2164,140 @@ fn only_gameplay_without_xess_fg_loads_streamline() {
 
 /// Offline commands own their process. Select the same device before probing
 /// cache limits, without loading presentation plugins or their interposers.
-pub(crate) fn offline_host() -> Option<&'static Host> {
+pub(crate) fn offline_host() -> Result<&'static Host, &'static str> {
     host_for(HostUse::ShaderPreparation)
 }
 
-/// The host GPU, created on first use; `None` without one (a run then
-/// behaves as before: nothing executes).
+/// The host GPU, created on first use. Optional hooks can probe this.
 pub(crate) fn host() -> Option<&'static Host> {
-    host_for(HostUse::Gameplay)
+    host_for(HostUse::Gameplay).ok()
 }
 
-fn host_for(usage: HostUse) -> Option<&'static Host> {
+/// Called before starting title code, after the usual upscaler probes.
+/// Reuse their device or original failure without retrying initialization.
+pub fn require_gameplay_device() -> Result<(), &'static str> {
+    host_for(HostUse::Gameplay).map(|_| ())
+}
+
+struct DeviceFailure {
+    error: windows::core::Error,
+    missing_barriers: bool,
+}
+
+impl From<windows::core::Error> for DeviceFailure {
+    fn from(error: windows::core::Error) -> Self {
+        Self { error, missing_barriers: false }
+    }
+}
+
+impl DeviceFailure {
+    // A bad process-wide Agility SDK configuration remains actionable even
+    // if the next adapter fails a separate feature check. A usable adapter
+    // still wins over any previous errors.
+    fn remember(self, last: &mut Option<Self>) {
+        if !last.as_ref().is_some_and(|e| e.error.code().0 as u32 == 0x887e_0003) {
+            *last = Some(self);
+        }
+    }
+
+    fn startup_message(&self) -> String {
+        match self.error.code().0 as u32 {
+            0x887e_0003 => "The D3D12 SDK version configuration of the host exe is invalid. (0x887E0003)".into(),
+            0x887a_0004 if self.missing_barriers =>
+                "VODKA requires Direct3D 12 enhanced barriers (0x887A0004).".into(),
+            code => format!("VODKA could not initialize Direct3D 12 (0x{code:08X})."),
+        }
+    }
+}
+
+fn host_for(usage: HostUse) -> Result<&'static Host, &'static str> {
     // (JLVI : j-bugs) Counted for the tests ([`asked_here`]), whichever use
     // asks: both make the host device the first time.
     #[cfg(test)]
     ASKED.with(|n| n.set(n.get() + 1));
-    HOST.get_or_init(|| match create(usage) {
-        Ok(host) => {
-            if usage == HostUse::Gameplay {
-                sample_shadow_ram(false);
-            }
-            Some(host)
+    initialize_once(&HOST, || {
+        let host = create(usage)?;
+        if usage == HostUse::Gameplay {
+            sample_shadow_ram(false);
         }
-        Err(e) => {
-            tracing::error!(error = %e, "host device: no D3D12 device; command lists will not run");
-            None
-        }
+        Ok(host)
+    })
+}
+
+fn initialize_once<T>(
+    slot: &OnceLock<Result<T, String>>,
+    initialize: impl FnOnce() -> Result<T, DeviceFailure>,
+) -> Result<&T, &str> {
+    slot.get_or_init(|| {
+        initialize().map_err(|e| {
+            tracing::error!(error = %e.error, "host device: no D3D12 device; command lists will not run");
+            e.startup_message()
+        })
     })
     .as_ref()
+    .map_err(String::as_str)
+}
+
+#[cfg(test)]
+mod device_startup_tests {
+    use super::*;
+
+    fn failure(code: u32) -> DeviceFailure {
+        windows::core::Error::from_hresult(windows::core::HRESULT(code as i32)).into()
+    }
+
+    #[test]
+    fn optional_probe_cannot_hide_the_first_failure_or_retry_the_device() {
+        let slot = OnceLock::<Result<(), String>>::new();
+        assert!(initialize_once(&slot, || Err(failure(0x8000_4005))).ok().is_none());
+        let required = initialize_once(&slot, || panic!("retried failed device creation"));
+        assert_eq!(required, Err("VODKA could not initialize Direct3D 12 (0x80004005)."));
+    }
+
+    #[test]
+    fn only_the_feature_check_diagnoses_missing_barriers() {
+        let mut unsupported = failure(0x887a_0004);
+        assert_eq!(unsupported.startup_message(), "VODKA could not initialize Direct3D 12 (0x887A0004).");
+        unsupported.missing_barriers = true;
+        assert_eq!(unsupported.startup_message(), "VODKA requires Direct3D 12 enhanced barriers (0x887A0004).");
+        assert_eq!(
+            failure(0x887e_0003).startup_message(),
+            "The D3D12 SDK version configuration of the host exe is invalid. (0x887E0003)"
+        );
+    }
+
+    #[test]
+    fn a_failed_feature_query_is_not_an_unsupported_feature() {
+        let failed = check_barrier_support(Err(failure(0x8000_4005).error)).err().unwrap();
+        assert!(!failed.missing_barriers);
+        assert_eq!(failed.error.code().0 as u32, 0x8000_4005);
+        assert!(check_barrier_support(Ok(false)).err().unwrap().missing_barriers);
+        assert!(check_barrier_support(Ok(true)).is_ok());
+    }
+
+    #[test]
+    fn a_later_adapter_rejection_preserves_the_sdk_failure() {
+        let mut last = None;
+        for code in [0x8000_4005, 0x887e_0003, 0x887a_0004] {
+            failure(code).remember(&mut last);
+        }
+        assert_eq!(last.unwrap().error.code().0 as u32, 0x887e_0003);
+    }
+
+    #[test]
+    fn successful_optional_probe_reuses_the_device() {
+        let slot = OnceLock::new();
+        let probe = initialize_once(&slot, || Ok(42)).unwrap();
+        let required = initialize_once(&slot, || panic!("created a second device")).unwrap();
+        assert!(std::ptr::eq(probe, required));
+    }
 }
 
 /// The host GPU if it has been made already, without making it and without
 /// waiting for a thread that is making it: for what has to do with flights
 /// only ([`settle_now`]), as nothing flies before the host is made.
 pub(crate) fn host_made() -> Option<&'static Host> {
-    HOST.get().and_then(Option::as_ref)
+    HOST.get().and_then(|h| h.as_ref().ok())
 }
 
 #[cfg(test)]
@@ -2218,7 +2324,7 @@ type SelectedDevice = (ID3D12Device, IDXGIAdapter1, DXGI_ADAPTER_DESC1);
 /// Use the launcher's high-performance ordering. Older DXGI and some
 /// Wine versions only provide EnumAdapters1, in display order. Prefer
 /// dedicated memory there, and keep a usable UMA device as a fallback.
-fn select_device(usage: HostUse) -> windows::core::Result<SelectedDevice> {
+fn select_device(usage: HostUse) -> Result<SelectedDevice, DeviceFailure> {
     // SAFETY: each interface and descriptor is returned by this factory.
     let factory = unsafe { CreateDXGIFactory2::<IDXGIFactory4>(DXGI_CREATE_FACTORY_FLAGS(0))? };
     let preferred = factory.cast::<IDXGIFactory6>().ok();
@@ -2249,14 +2355,14 @@ fn select_device(usage: HostUse) -> windows::core::Result<SelectedDevice> {
         match checked_device(&adapter, desc.VendorId, usage) {
             Ok((device, integrated)) => Some(((device, adapter, desc), integrated)),
             Err(error) => {
-                tracing::warn!(vendor = desc.VendorId, device = desc.DeviceId, %error, "host device: skipping unsupported adapter");
-                last_error = Some(error);
+                tracing::warn!(vendor = desc.VendorId, device = desc.DeviceId, error = %error.error, "host device: skipping unsupported adapter");
+                error.remember(&mut last_error);
                 None
             }
         }
     });
     prefer_discrete(usable).ok_or_else(|| {
-        last_error.unwrap_or_else(|| windows::core::Error::new(DXGI_ERROR_UNSUPPORTED, "no D3D12 hardware adapter"))
+        last_error.unwrap_or_else(|| windows::core::Error::new(DXGI_ERROR_UNSUPPORTED, "no D3D12 hardware adapter").into())
     })
 }
 
@@ -2271,6 +2377,39 @@ fn prefer_discrete<T>(usable: impl IntoIterator<Item = (T, bool)>) -> Option<T> 
         uma.get_or_insert(candidate);
     }
     uma
+}
+
+/// (JLVI 0.6.1, from larp-amd 4.7.3) The value `LARP_NO_LIVE_QUADS` is given on a host whose
+/// adapter has PCI vendor `vendor`, when it is not set (`set`: it is): `1` on an Intel card
+/// (0x8086), whose shader compiler crashes on the other form; nothing anywhere else, and
+/// nothing where the switch is set, so NVIDIA and AMD hosts are as they were.
+fn intel_no_live_quads_default(vendor: u32, set: bool) -> Option<&'static str> {
+    (vendor == 0x8086 && !set).then_some("1")
+}
+
+#[test]
+fn intel_no_live_quads_default_leaves_nvidia_and_amd_alone() {
+    // NVIDIA and AMD: never set, with the switch unset or set.
+    for vendor in [0x10de, 0x1002, 0x1414, 0] {
+        assert_eq!(intel_no_live_quads_default(vendor, false), None, "{vendor:#06x}");
+        assert_eq!(intel_no_live_quads_default(vendor, true), None, "{vendor:#06x}");
+    }
+    // Intel: `1` (the form larp-shader's `no_live_quads` reads as on) unless set by hand.
+    assert_eq!(intel_no_live_quads_default(0x8086, false), Some("1"));
+    assert_eq!(intel_no_live_quads_default(0x8086, true), None);
+}
+
+#[test]
+fn intel_default_is_set_outside_the_translation_cache_sources() {
+    // The translation cache's key hashes larp-shader's sources and `shader_cache.rs`
+    // (`shader_cache::build`): the Intel default lives here, in `host.rs`, which is not
+    // among them, so an NVIDIA host's key does not move with it.
+    let host = include_str!("host.rs");
+    assert!(host.contains("fn intel_no_live_quads_default"));
+    for source in larp_shader::sources().iter().copied().chain([include_str!("shader_cache.rs")]) {
+        assert!(!source.contains("0x8086"), "a key source names the Intel vendor");
+        assert!(!source.contains("intel_no_live_quads_default"));
+    }
 }
 
 #[test]
@@ -2289,7 +2428,7 @@ fn checked_device(
     adapter: &IDXGIAdapter1,
     vendor: u32,
     usage: HostUse,
-) -> windows::core::Result<(ID3D12Device, bool)> {
+) -> Result<(ID3D12Device, bool), DeviceFailure> {
     if vendor == 0x10de {
         // NVIDIA's interposers and profile must be ready before its device.
         static PREPARE: std::sync::Once = std::sync::Once::new();
@@ -2306,12 +2445,14 @@ fn checked_device(
     // SAFETY: a hardware adapter and feature buffers of the indicated sizes.
     unsafe {
         let mut device: Option<ID3D12Device> = None;
-        D3D12CreateDevice(adapter, D3D_FEATURE_LEVEL_12_0, &mut device)?;
+        D3D12CreateDevice(adapter, D3D_FEATURE_LEVEL_12_0, &mut device)
+            .inspect_err(|error| tracing::warn!(%error, "host device: D3D12CreateDevice failed"))?;
         let device = device.ok_or_else(windows::core::Error::empty)?;
         let mut sm = D3D12_FEATURE_DATA_SHADER_MODEL { HighestShaderModel: D3D_SHADER_MODEL_6_6 };
-        device.CheckFeatureSupport(D3D12_FEATURE_SHADER_MODEL, (&raw mut sm).cast(), size_of_val(&sm) as u32)?;
+        device.CheckFeatureSupport(D3D12_FEATURE_SHADER_MODEL, (&raw mut sm).cast(), size_of_val(&sm) as u32)
+            .inspect_err(|error| tracing::warn!(%error, "host device: shader model query failed"))?;
         if sm.HighestShaderModel.0 < D3D_SHADER_MODEL_6_6.0 {
-            return Err(windows::core::Error::new(DXGI_ERROR_UNSUPPORTED, "host device requires Shader Model 6.6"));
+            return Err(windows::core::Error::new(DXGI_ERROR_UNSUPPORTED, "host device requires Shader Model 6.6").into());
         }
         enhanced_barriers(&device)?;
         let mut arch = D3D12_FEATURE_DATA_ARCHITECTURE1::default();
@@ -2353,7 +2494,7 @@ pub(crate) fn amd_test_device() -> windows::core::Result<ID3D12Device> {
                 desc.AdapterLuid
             );
             let (device, integrated) =
-                checked_device(&adapter, desc.VendorId, HostUse::ShaderPreparation)?;
+                checked_device(&adapter, desc.VendorId, HostUse::ShaderPreparation).map_err(|e| e.error)?;
             assert_eq!(device.GetAdapterLuid(), desc.AdapterLuid);
             let mut arch = D3D12_FEATURE_DATA_ARCHITECTURE1::default();
             let mut rt = D3D12_FEATURE_DATA_D3D12_OPTIONS5::default();
@@ -2392,6 +2533,43 @@ pub(crate) fn amd_test_device() -> windows::core::Result<ID3D12Device> {
 }
 
 #[test]
+#[ignore = "requires a D3D12 device with WriteBufferImmediate"]
+fn indirect_budget_only_maps_counters_for_diagnostics() {
+    let device = host().expect("D3D12 host");
+    let list = device.new_list().expect("open list");
+    let submit = || {
+        let queue = crate::queues::GRAPHICS;
+        let previous = device.signalled[queue].load(Ordering::Acquire);
+        device.execute(&[&list]);
+        // SAFETY: this host keeps its fence alive. execute waits for this list.
+        let completed = unsafe { device.fences[queue].GetCompletedValue() };
+        assert_ne!(completed, u64::MAX, "device removed");
+        assert!(completed > previous, "the budget commands did not execute");
+    };
+    let address = list.budget_with_notes(false).expect("GPU budget");
+    assert_ne!(address, 0);
+    assert!(matches!(list.card_budget.get(), Some(Some(_))));
+    assert_eq!(list.budget_with_notes(false), Some(address));
+    assert!(list.deferred().budget_zeroed);
+    assert!(list.budget.get().is_none());
+    list.close();
+    submit();
+    submit(); // Each execution has to start in COMMON and clear the budget.
+    list.reset();
+    assert!(!list.deferred().budget_zeroed);
+    assert_eq!(list.budget_with_notes(false), Some(address));
+    assert!(list.budget.get().is_none());
+    list.close();
+    submit();
+    list.reset();
+    assert_eq!(list.budget_with_notes(true), Some(address));
+    assert!(matches!(list.budget.get(), Some(Some(_))));
+    assert!(list.deferred().budget_zeroed);
+    list.close();
+    submit();
+}
+
+#[test]
 fn adapter_filter_rejects_software_and_accepts_both_hardware_vendors() {
     let mut desc = DXGI_ADAPTER_DESC1 { VendorId: 0x1002, ..Default::default() };
     assert!(hardware_adapter(&desc));
@@ -2405,7 +2583,7 @@ fn adapter_filter_rejects_software_and_accepts_both_hardware_vendors() {
     assert!(!hardware_adapter(&desc));
 }
 
-fn create(usage: HostUse) -> windows::core::Result<Host> {
+fn create(usage: HostUse) -> Result<Host, DeviceFailure> {
     // Before the device: vkd3d-proton reads its options when it is made.
     crate::pipeline::prepare_host();
     // And PIX's capture libraries hook its making.
@@ -2419,6 +2597,8 @@ fn create(usage: HostUse) -> windows::core::Result<Host> {
     crate::perf_ports::say();
     // (JLVI, port-minixs-amd-1213) The switches of that branch, each said with its state.
     crate::perf_flags::say_minixs_amd_1213();
+    // (JLVI 0.6.1, port-larpamd-061) The switches of that branch, each said with its state.
+    crate::perf_flags::say_larpamd_061();
     // SAFETY: plain D3D12 object creation with valid descriptions.
     unsafe {
         // The debug layer under its switch, in every build: a fault that
@@ -2502,8 +2682,29 @@ fn create(usage: HostUse) -> windows::core::Result<Host> {
         // (JLVI 0.6, vodka-rdna c9d5ed1) An RX 9000 card (RDNA 4): full fast float math there by default.
         let rdna4 = amd && larp_shader::emit::rdna4_device(desc.DeviceId);
         larp_shader::emit::set_host_rdna4(rdna4);
+        // (vodka v0.7.1, vodka-rdna #76) The RX 9000 cards whose v0.7.0 passes are kept: they
+        // choose `larp_shader::emit::shader_opt`'s passes (and so the translation's identity).
+        let rx_9000 = larp_shader::emit::set_host_rx_9000(desc.VendorId, desc.DeviceId);
         if amd {
             crate::pipeline::set_glass_safe_device(desc.DeviceId);
+        }
+        // (JLVI 0.6.1, ported from larp-amd 4.7.3 3b762b7915 by iceboerg00, GPL-3.0-or-later)
+        // Intel (VendorId 0x8086): Intel Arc's shader compiler (igc-default64.dll) crashes on
+        // pixel programs whose killed lanes go on with their quad (larp-amd issues 619, 346,
+        // 433). Unset, `LARP_NO_LIVE_QUADS` is `1` there ([`intel_no_live_quads_default`]),
+        // set here, before the first translation and the translation cache's key read it, as
+        // larp-amd does: larp-shader's sources stay as they were, so no other card's key
+        // changes. `LARP_NO_LIVE_QUADS=0` turns it off.
+        if let Some(value) =
+            intel_no_live_quads_default(desc.VendorId, std::env::var_os("LARP_NO_LIVE_QUADS").is_some())
+        {
+            // SAFETY: inside this function's unsafe block, once while the host device is made,
+            // before any worker or translation reads the environment (larp-amd's form).
+            std::env::set_var("LARP_NO_LIVE_QUADS", value);
+            tracing::info!(
+                device = format_args!("{:#06x}", desc.DeviceId),
+                "Intel GPU: LARP_NO_LIVE_QUADS defaulted to 1 (set LARP_NO_LIVE_QUADS=0 to turn it off)"
+            );
         }
         let description = String::from_utf16_lossy(&desc.Description);
         let name = description.trim_end_matches('\0');
@@ -2589,6 +2790,7 @@ fn create(usage: HostUse) -> windows::core::Result<Host> {
             tracing::info!(
                 rdna2,
                 rdna4,
+                rx_9000,
                 strict_fp = larp_shader::emit::amd_strict_fp(),
                 shader_opt = larp_shader::emit::shader_opt(),
                 bvh_fences = larp_shader::emit::bvh_fences_enabled(),
@@ -2596,6 +2798,7 @@ fn create(usage: HostUse) -> windows::core::Result<Host> {
                 coherent_views = larp_shader::emit::coherent_views_enabled(),
                 no_live_quads = larp_shader::emit::no_live_quads(),
                 kills_go_on = larp_shader::emit::kills_go_on_key().as_deref().unwrap_or("off"),
+                classifier_uint = larp_shader::emit::classifier_uint(),
                 "host device: AMD card, its workarounds are on"
             );
         }
@@ -2666,21 +2869,13 @@ fn create(usage: HostUse) -> windows::core::Result<Host> {
 /// barriers (`crate::barriers`), and a title texture's host texture is
 /// made in the layout the title names, which `ID3D12Device10` takes. The
 /// error names the missing one; a device without it is no host device.
-fn enhanced_barriers(device: &ID3D12Device) -> windows::core::Result<()> {
+fn enhanced_barriers(device: &ID3D12Device) -> Result<(), DeviceFailure> {
     let mut options = D3D12_FEATURE_DATA_D3D12_OPTIONS12::default();
     // SAFETY: writes `options` of the given size.
-    let ok = unsafe {
-        device
-            .CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS12, (&raw mut options).cast(), size_of_val(&options) as u32)
-            .is_ok()
+    let query = unsafe {
+        device.CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS12, (&raw mut options).cast(), size_of_val(&options) as u32)
     };
-    if !ok || !options.EnhancedBarriersSupported.as_bool() {
-        return Err(windows::core::Error::new(
-            DXGI_ERROR_UNSUPPORTED,
-            "the host device has no D3D12 enhanced barriers (D3D12_OPTIONS12.EnhancedBarriersSupported), which \
-             the layer requires",
-        ));
-    }
+    check_barrier_support(query.map(|_| options.EnhancedBarriersSupported.as_bool()))?;
     device.cast::<ID3D12Device10>().map_err(|e| {
         windows::core::Error::new(
             e.code(),
@@ -2697,7 +2892,22 @@ fn enhanced_barriers(device: &ID3D12Device) -> windows::core::Result<()> {
                 "the host device's command lists are no ID3D12GraphicsCommandList7 (D3D12 enhanced barriers), \
                  which the layer requires",
             )
-        })
+        })?;
+    Ok(())
+}
+
+fn check_barrier_support(query: windows::core::Result<bool>) -> Result<(), DeviceFailure> {
+    if query.inspect_err(|error| tracing::warn!(%error, "host device: enhanced barriers query failed"))? {
+        return Ok(());
+    }
+    Err(DeviceFailure {
+        error: windows::core::Error::new(
+            DXGI_ERROR_UNSUPPORTED,
+            "the host device has no D3D12 enhanced barriers (D3D12_OPTIONS12.EnhancedBarriersSupported), which \
+             the layer requires",
+        ),
+        missing_barriers: true,
+    })
 }
 
 /// The bits of a place of a list's `held_lately`: 256 places (JLVI 0.5.2, A8:
@@ -2847,7 +3057,7 @@ pub(crate) struct HostList {
     budget: OnceLock<Option<(ID3D12Resource, usize)>>,
     /// The same words in the card's own memory ([`card_budget`]), which the
     /// clamp uses instead when there is one: zeroed in the list before its
-    /// first clamp, its notes copied to `budget` when the list closes.
+    /// first clamp, its notes copied to `budget` only for diagnostics.
     card_budget: OnceLock<Option<ID3D12Resource>>,
     /// Device-local scratch buffer for clamped indirect arguments (`indirect`),
     /// grown to the largest indirect execution recorded on the list.
@@ -4708,7 +4918,7 @@ struct CardRange {
     /// As declared (title addresses), for the statistics.
     declared: (usize, usize),
     span: crate::shadow::CardSpan,
-    /// Its first piece's dword in the compare's results.
+    /// Its first piece's dword in the compare's results, if compared.
     at: u32,
     /// Whether the card compares it; else every piece is fetched.
     compared: bool,
@@ -4735,6 +4945,82 @@ struct CardPlan {
     /// tickets got a slot ([`inflight_gets_slot`]).
     inflight_landed: u32,
 }
+
+/// One dispatch of CARD_COMPARE_WIDE and, when enabled, CARD_FETCH.
+/// Only GPU work is joined (Xyzstk, larpcity/larp#3392). Each CardRange
+/// still lands just its own bytes, even when it shares a flag and ticket.
+struct CardCompare {
+    /// Index of the first CardRange for this shadow in the plan.
+    owner: usize,
+    first: u32,
+    skew: u32,
+    pieces: u32,
+    at: u32,
+}
+
+impl CardCompare {
+    /// The compare and fetch must address the same pieces and result dwords.
+    fn constants(&self, size: u64) -> [u32; 5] {
+        [self.first, self.skew, size as u32, self.pieces, self.at * 4]
+    }
+}
+
+struct CardCompares {
+    runs: smallvec::SmallVec<[CardCompare; 4]>,
+    next: u32,
+    capacity: u32,
+}
+
+impl CardCompares {
+    fn new(taken: u32, bytes: u64) -> Self {
+        Self {
+            runs: smallvec::SmallVec::new(),
+            next: taken,
+            // The shaders take a byte offset, the CPU indexes dwords.
+            capacity: (bytes.min(u64::from(u32::MAX)) / 4) as u32,
+        }
+    }
+
+    /// Ranges arrive in address order per shadow, so only the last run
+    /// can overlap or touch. Reserve the entire span or leave it for the
+    /// unconditional fetch, without consuming any additional flags.
+    fn add(&mut self, owner: usize, span: &crate::shadow::CardSpan, twin: bool) -> Option<u32> {
+        // Both shaders form the exclusive piece end in 32-bit bytes.
+        // This also bounds the dispatch (card copies are below 1 GiB).
+        if !twin || span.pieces == 0 || span.first.checked_add(span.pieces)? > 65_535 {
+            return None;
+        }
+        let last = self.runs.last_mut().filter(|run| {
+            run.owner == owner
+                && run.skew == span.skew
+                && (run.first..=run.first + run.pieces).contains(&span.first)
+        });
+        let at = match &last {
+            Some(run) => run.at + (span.first - run.first),
+            None => self.next,
+        };
+        let end = at.checked_add(span.pieces)?;
+        if end > self.capacity {
+            return None;
+        }
+        if let Some(run) = last {
+            run.pieces = run.pieces.max(end - run.at);
+        } else {
+            self.runs.push(CardCompare {
+                owner,
+                first: span.first,
+                skew: span.skew,
+                pieces: span.pieces,
+                at,
+            });
+        }
+        self.next = self.next.max(end);
+        Some(at)
+    }
+}
+
+#[cfg(test)]
+mod card_compare_tests;
 
 /// What made a copy or fill step (`Step::Copy`, `Step::Fill`), for the
 /// steps' counts (`crate::safecopy::steps_line`).
@@ -7993,6 +8279,8 @@ fn declared_writes(runs: &[&HostList]) -> Vec<Declared> {
 /// without it, so the title read a buffer nobody wrote, as before read-backs
 /// were made (the exposure metering's two small float targets, every frame).
 fn read_backs(list: &HostList) {
+    #[cfg(feature = "replay")]
+    crate::sharpen::replay::record::land(list);
     // Diagnostics: the constants the list read in the heap view, against
     // what they held at its submission.
     #[cfg(feature = "diagnostics")]
@@ -8155,37 +8443,44 @@ impl Drop for CutExecuted {
     }
 }
 
+/// Query the supplied device, including WARP for offline preparation.
+/// An inconclusive query leaves offline pipeline checks to the driver.
+/// Adapted from hodenbaer (6d68f383, #1430).
+pub fn mesh_shader_support(device: &ID3D12Device) -> Option<bool> {
+    let mut options = D3D12_FEATURE_DATA_D3D12_OPTIONS7::default();
+    let mut model = D3D12_FEATURE_DATA_SHADER_MODEL {
+        HighestShaderModel: D3D_SHADER_MODEL_6_6,
+    };
+    // SAFETY: each query writes its own structure of the given size.
+    unsafe {
+        device
+            .CheckFeatureSupport(
+                D3D12_FEATURE_D3D12_OPTIONS7,
+                (&raw mut options).cast(),
+                size_of_val(&options) as u32,
+            )
+            .ok()?;
+        if options.MeshShaderTier == D3D12_MESH_SHADER_TIER_NOT_SUPPORTED {
+            return Some(false);
+        }
+        device
+            .CheckFeatureSupport(
+                D3D12_FEATURE_SHADER_MODEL,
+                (&raw mut model).cast(),
+                size_of_val(&model) as u32,
+            )
+            .ok()?;
+    }
+    Some(model.HighestShaderModel.0 >= D3D_SHADER_MODEL_6_6.0)
+}
+
 impl Host {
     /// Whether the host runs mesh shaders at shader model 6.6 (translated
     /// mesh shaders need both); logged once.
     pub(crate) fn mesh_shaders(&self) -> bool {
         static MESH: OnceLock<bool> = OnceLock::new();
         *MESH.get_or_init(|| {
-            let mut options = D3D12_FEATURE_DATA_D3D12_OPTIONS7::default();
-            let mut model = D3D12_FEATURE_DATA_SHADER_MODEL {
-                HighestShaderModel: D3D_SHADER_MODEL_6_6,
-            };
-            // SAFETY: each query writes its own structure of the given size.
-            let ok = unsafe {
-                self.device
-                    .CheckFeatureSupport(
-                        D3D12_FEATURE_D3D12_OPTIONS7,
-                        (&raw mut options).cast(),
-                        size_of_val(&options) as u32,
-                    )
-                    .is_ok()
-                    && self
-                        .device
-                        .CheckFeatureSupport(
-                            D3D12_FEATURE_SHADER_MODEL,
-                            (&raw mut model).cast(),
-                            size_of_val(&model) as u32,
-                        )
-                        .is_ok()
-            };
-            let mesh = ok
-                && options.MeshShaderTier != D3D12_MESH_SHADER_TIER_NOT_SUPPORTED
-                && model.HighestShaderModel.0 >= D3D_SHADER_MODEL_6_6.0;
+            let mesh = mesh_shader_support(&self.device).unwrap_or(false);
             tracing::info!(supported = mesh, "host device: mesh shaders");
             mesh
         })
@@ -10115,29 +10410,27 @@ impl Host {
         };
         // Each byte once, as the copy-back joins the declared ranges. The
         // results go behind those of plans still in the air.
-        let mut at = work.taken;
+        let mut compares = CardCompares::new(work.taken, work.differs.2);
         for (shadow, mut ranges) in declared {
             join_ranges(&mut ranges, []);
+            let owner = plan.ranges.len();
             let twin = shadow.card_sides().is_some_and(|(_, before, _)| before.is_some());
             for (from, to) in ranges {
                 let Some(span) = shadow.card_span(from, to) else {
                     continue;
                 };
-                let compared = twin && u64::from(at + span.pieces) * 4 <= work.differs.2;
+                let at = compares.add(owner, &span, twin);
                 plan.ranges.push(CardRange {
                     shadow: shadow.clone(),
                     declared: (from, to),
                     span,
-                    at,
-                    compared,
+                    at: at.unwrap_or(0),
+                    compared: at.is_some(),
                 });
-                if compared {
-                    at += span.pieces;
-                }
             }
         }
-        work.taken = at;
-        if plan.ranges.iter().any(|r| r.compared) {
+        work.taken = compares.next;
+        if !compares.runs.is_empty() {
             let check = new_tail_list_if_needed(tail.is_some(), || {
                 work.check.pop().or_else(|| self.own_pair()).unwrap_or_else(|| {
                     fail(format_args!("no host list for the compare of host copies in the card's memory"))
@@ -10173,16 +10466,17 @@ impl Host {
                     list.SetComputeRootSignature(&work.root);
                     list.SetPipelineState(&work.pso);
                     list.SetComputeRootUnorderedAccessView(3, work.differs.0.GetGPUVirtualAddress());
-                    for r in plan.ranges.iter().filter(|r| r.compared) {
-                        let Some((_, Some(before), size)) = r.shadow.card_sides() else {
+                    for run in &compares.runs {
+                        let shadow = &plan.ranges[run.owner].shadow;
+                        let Some((_, Some(before), size)) = shadow.card_sides() else {
                             continue;
                         };
-                        let store = flown;
-                        let constants = [r.span.first, r.span.skew, size as u32, r.span.pieces, r.at * 4, if store { 2 } else { 1 }];
+                        let [first, skew, size, pieces, out_at] = run.constants(size);
+                        let constants = [first, skew, size, pieces, out_at, if flown { 2 } else { 1 }];
                         list.SetComputeRoot32BitConstants(0, 6, constants.as_ptr().cast(), 0);
-                        list.SetComputeRootShaderResourceView(1, r.shadow.buffer.GetGPUVirtualAddress());
+                        list.SetComputeRootShaderResourceView(1, shadow.buffer.GetGPUVirtualAddress());
                         list.SetComputeRootUnorderedAccessView(2, before.GetGPUVirtualAddress());
-                        list.Dispatch(r.span.pieces, 1, 1);
+                        list.Dispatch(pieces, 1, 1);
                         CARD_PASSES[2].fetch_add(1, Ordering::Relaxed);
                     }
                     // The fetch inside the flight (`inflight_fetch`): behind
@@ -10205,16 +10499,17 @@ impl Host {
                         list.SetComputeRootUnorderedAccessView(3, inflight.table.0.GetGPUVirtualAddress());
                         list.SetComputeRootUnorderedAccessView(4, inflight.fetched.0.GetGPUVirtualAddress());
                         let mut every = true;
-                        for r in plan.ranges.iter().filter(|r| r.compared) {
-                            let Some((_, Some(_), size)) = r.shadow.card_sides() else {
+                        for run in &compares.runs {
+                            let shadow = &plan.ranges[run.owner].shadow;
+                            let Some((_, Some(_), size)) = shadow.card_sides() else {
                                 every = false;
                                 continue;
                             };
-                            let groups = r.span.pieces.clamp(1, 65535);
-                            let constants =
-                                [r.span.first, r.span.skew, size as u32, r.span.pieces, r.at * 4, inflight.landed, inflight.fetched.2, groups];
+                            let [first, skew, size, pieces, out_at] = run.constants(size);
+                            let groups = pieces;
+                            let constants = [first, skew, size, pieces, out_at, inflight.landed, inflight.fetched.2, groups];
                             list.SetComputeRoot32BitConstants(0, 8, constants.as_ptr().cast(), 0);
-                            list.SetComputeRootShaderResourceView(1, r.shadow.buffer.GetGPUVirtualAddress());
+                            list.SetComputeRootShaderResourceView(1, shadow.buffer.GetGPUVirtualAddress());
                             list.Dispatch(groups, 1, 1);
                         }
                         plan.inflight = every;
@@ -14218,6 +14513,27 @@ impl HostList {
     /// The host address of the list's indirect-work budget, zeroed at each
     /// submission of the list from the first use after a reset on.
     pub(crate) fn budget(&self) -> Option<u64> {
+        self.budget_with_notes(cfg!(feature = "diagnostics") || tracing::enabled!(tracing::Level::DEBUG))
+    }
+
+    fn budget_with_notes(&self, notes: bool) -> Option<u64> {
+        let card = self.card_budget.get_or_init(|| self.make_card_budget()).as_ref();
+        // The clamp reads and updates this budget entirely on the GPU.
+        // Only the per-frame debug reports consume the copy in mapped RAM.
+        // Keep a list on its mapped path once it has started collecting notes.
+        if let Some(card) = card
+            && !notes
+            && self.budget.get().is_none()
+        {
+            let mut deferred = self.deferred();
+            if !deferred.budget_zeroed {
+                deferred.budget_zeroed = true;
+                drop(deferred);
+                self.zero_card_budget(card);
+            }
+            // SAFETY: the card buffer lives for the lifetime of this list.
+            return Some(unsafe { card.GetGPUVirtualAddress() });
+        }
         let (buffer, data) = self
             .budget
             .get_or_init(|| {
@@ -14225,7 +14541,6 @@ impl HostList {
                 Some((b, d as usize))
             })
             .as_ref()?;
-        let card = self.card_budget.get_or_init(|| self.make_card_budget()).as_ref();
         let mut deferred = self.deferred();
         if !deferred.budget_zeroed {
             deferred.budget_zeroed = true;
@@ -14329,21 +14644,27 @@ impl HostList {
     }
 
     /// Before the list closes, if this recording charged the card's copy
-    /// of the budget: its notes on mesh records go to the mapped words
-    /// (read at the next submission), and it goes back to common.
+    /// of the budget, return it to common for reuse. Only a list collecting
+    /// diagnostics needs to stage the counters for the next submission.
     fn card_budget_out(&self) {
         if !self.deferred().budget_zeroed {
             return;
         }
-        let (Some(Some(card)), Some(Some((mapped, _)))) =
-            (self.card_budget.get(), self.budget.get())
-        else {
+        let Some(Some(card)) = self.card_budget.get() else {
             return;
         };
         self.note_gpu_work();
         // SAFETY: an open list; both buffers are the list's own. The
         // mapped one is promoted from common to the copy destination.
         unsafe {
+            let Some(Some((mapped, _))) = self.budget.get() else {
+                self.list.ResourceBarrier(&[transition(
+                    card,
+                    D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
+                    D3D12_RESOURCE_STATE_COMMON,
+                )]);
+                return;
+            };
             self.list.ResourceBarrier(&[transition(
                 card,
                 D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
@@ -16026,6 +16347,8 @@ impl Meter {
     fn frame(&mut self, hwnd: HWND) {
         let now = std::time::Instant::now();
         let h_us = HITCH_US.each_ref().map(|c| c.swap(0, Ordering::Relaxed));
+        #[cfg(feature = "diagnostics")]
+        let fence_waits = crate::fence::waits::drain();
         let drawn_now = crate::draw::drawn();
         let frame_draws = drawn_now.saturating_sub(HITCH_DRAWN_PREV.swap(drawn_now, Ordering::Relaxed));
         let thresh = hitch_threshold_us();
@@ -16067,6 +16390,18 @@ impl Meter {
                     making = crate::pipeline::making(),
                     "hitch: frame interval exceeded threshold"
                 );
+                #[cfg(feature = "diagnostics")]
+                if let Some([(title_count, title_us), (null_count, null_us)]) = fence_waits {
+                    tracing::warn!(
+                        dt_us,
+                        title_wait_on_address_count = title_count,
+                        title_wait_on_address_us = title_us,
+                        null_event_condvar_count = null_count,
+                        null_event_condvar_us = null_us,
+                        "fence waits: cumulative CPU elapsed for waits completed since last present across all threads \
+                         (may overlap, neither GPU time nor frame attribution)"
+                    );
+                }
             }
         }
         #[cfg(feature = "diagnostics")]
@@ -16104,9 +16439,24 @@ impl Meter {
         }
         let [copy_ms, copy_mb] = [0, 1].map(|i| prep[i] as f64 / [1e3, 1e6][i] / frames);
         let [back_ms, back_mb] = [0, 1].map(|i| back[i] as f64 / [1e3, 1e6][i] / frames);
-        let dropped = crate::draw::take_dropped() as f64 / frames;
+        let dropped_count = crate::draw::take_dropped();
+        let dropped = dropped_count as f64 / frames;
         self.plots.taken(&TAKEN_EACH_SECOND);
-        let indirect = crate::list::take_indirect() as f64 / frames;
+        let indirect_count = crate::list::take_indirect();
+        let indirect = indirect_count as f64 / frames;
+        // A single lost draw can round to zero in the per-frame summary.
+        // Reuse the same interval and counters without draining them twice.
+        #[cfg(feature = "replay")]
+        if crate::capture::folder().is_some() {
+            tracing::info!(
+                target: "larp_gpu::visual",
+                frames = frames as u32,
+                pending = crate::pipeline::making(),
+                dropped_count,
+                indirect_count,
+                "capture: render interval totals"
+            );
+        }
         let mesh_largest = MESH_GROUPS[0].swap(0, Ordering::Relaxed);
         let mesh_groups = MESH_GROUPS[1].swap(0, Ordering::Relaxed) as f64 / frames;
         let [spent, full] = [0, 1].map(|i| BUDGET_SPENT[i].swap(0, Ordering::Relaxed));
@@ -16606,13 +16956,6 @@ impl Host {
             // Its card time under its own name; it goes with the
             // submission made of it below (`crate::cardzones::layer`).
             crate::cardzones::layer(list, false, "layer: the present's copy");
-            let (mut read, mut unread) = crate::barriers::bracket(shown, crate::barriers::ACCESS_COPY_SOURCE);
-            for plane in &over {
-                let (there, from) = crate::barriers::bracket(plane.0, crate::barriers::ACCESS_SHADER_RESOURCE);
-                read.extend(there);
-                unread.extend(from);
-            }
-            crate::barriers::record_textures(list, &read);
             // The picture: the first plane, then the others over it. With
             // planes drawn, a saved frame is read from the picture.
             let drawn = !over.is_empty();
@@ -16628,28 +16971,34 @@ impl Host {
             let sl_warped = crate::dlssfg::take_streamline_warped();
             let direct_warped = if sl_warped.is_none() && !xefg && crate::framewarp::active() {
                 crate::dlssfg::take_for_framewarp().and_then(|fw_in| {
-                    let res = crate::framewarp::record_warp(
+                    let mut work = crate::framewarp::WarpWork::default();
+                    let target = crate::framewarp::record_warp(
                         self,
                         list,
-                        texture,
-                        D3D12_RESOURCE_STATE_COPY_SOURCE,
+                        shown,
                         size,
                         format,
                         &fw_in,
-                        false,
+                        crate::framewarp::WarpPath::Direct,
+                        &mut work,
                     );
-                    copy.hold(Box::new(fw_in.depth));
+                    let res = target.and_then(|_| work.output.clone());
+                    copy.hold(Box::new((fw_in.depth, work)));
                     res
                 })
             } else {
                 None
             };
             let copy_src = sl_warped.as_ref().or(direct_warped.as_ref()).unwrap_or(texture);
+            let (mut read, mut unread) = crate::barriers::bracket(shown, crate::barriers::ACCESS_COPY_SOURCE);
+            for plane in &over {
+                let (there, from) = crate::barriers::bracket(plane.0, crate::barriers::ACCESS_SHADER_RESOURCE);
+                read.extend(there);
+                unread.extend(from);
+            }
+            crate::barriers::record_textures(list, &read);
             list.CopyResource(&back, copy_src);
             if let Some(ref w) = sl_warped {
-                copy.hold(Box::new(w.clone()));
-            }
-            if let Some(ref w) = direct_warped {
                 copy.hold(Box::new(w.clone()));
             }
             if xefg {

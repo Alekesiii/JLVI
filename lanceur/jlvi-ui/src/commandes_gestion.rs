@@ -289,7 +289,7 @@ pub struct ExamenImportVue {
 pub struct AProposVue {
     pub nom: String,
     pub version: String,
-    /// « Version 0.2.0 », avec l'identifiant d'une version publiée.
+    /// « Version 0.3.0 », avec l'identifiant d'une version publiée.
     pub libelle_version: String,
     /// Identifiant de construction, ou construction de développement.
     pub construction: String,
@@ -304,7 +304,7 @@ pub struct AProposVue {
     pub remerciements: String,
     /// Section « Crédits et licence » de `README.fr.md`, sans mise en forme.
     pub credits: Vec<String>,
-    pub aucun_reseau: String,
+    pub reseau: String,
     /// `a_propos.donnees` : racine par défaut, celle de `jlvi.json` (`%LOCALAPPDATA%\JLVI`, ou `donnees` à côté de
     /// l'exe en mode portable).
     pub donnees: String,
@@ -472,7 +472,7 @@ pub fn a_propos() -> AProposVue {
             .into_iter()
             .map(|credit| credit.strip_prefix("- ").map(str::to_owned).unwrap_or(credit))
             .collect(),
-        aucun_reseau: texte("a_propos.aucun_reseau"),
+        reseau: texte("a_propos.reseau"),
         donnees: texte_avec(
             "a_propos.donnees",
             &[(
@@ -497,7 +497,7 @@ pub fn textes_complements() -> BTreeMap<&'static str, String> {
 }
 
 /// Travail hors du fil de la fenêtre.
-async fn en_tache_de_fond<T: Send + 'static>(
+pub(crate) async fn en_tache_de_fond<T: Send + 'static>(
     travail: impl FnOnce() -> Result<T, String> + Send + 'static,
 ) -> Result<T, String> {
     tauri::async_runtime::spawn_blocking(travail)
@@ -789,25 +789,31 @@ pub fn modeles(contexte: &Contexte) -> Result<ModelesVue, String> {
     })
 }
 
-/// Crée le profil `nom` d'après le modèle `modele` (`profil:<nom>` ou `exemple:<identifiant>`).
-pub fn creer(contexte: &Contexte, modele: &str, nom: &str, libelle: &str) -> Result<ProfilCreeVue, String> {
-    let config = contexte.charger_config()?;
-    let (modele, nom, libelle) = (texte_recu(modele)?, nom.trim(), texte_recu(libelle).unwrap_or_default());
+/// Le profil modèle `profil:<nom>` (de la racine) ou `exemple:<identifiant>` (du dépôt), reçu de la page.
+pub fn modele_par_identifiant(config: &config::Config, modele: &str) -> Result<profils::Profil, String> {
+    let modele = texte_recu(modele)?;
     let inconnu = || texte_avec("refus.modele_inconnu", &[("profil", &affichable(modele))]);
-    let modele = if let Some(nom_modele) = modele.strip_prefix(MODELE_PROFIL) {
-        profils_de_la_racine(&config)?
+    if let Some(nom_modele) = modele.strip_prefix(MODELE_PROFIL) {
+        profils_de_la_racine(config)?
             .into_iter()
             .find(|profil| profil.nom.eq_ignore_ascii_case(nom_modele))
-            .ok_or_else(inconnu)?
+            .ok_or_else(inconnu)
     } else if let Some(identifiant) = modele.strip_prefix(MODELE_EXEMPLE) {
         nouveaux_profils::exemples()
             .into_iter()
             .find(|(exemple, _)| *exemple == identifiant)
             .map(|(_, profil)| profil)
-            .ok_or_else(inconnu)?
+            .ok_or_else(inconnu)
     } else {
-        return Err(inconnu());
-    };
+        Err(inconnu())
+    }
+}
+
+/// Crée le profil `nom` d'après le modèle `modele` (`profil:<nom>` ou `exemple:<identifiant>`).
+pub fn creer(contexte: &Contexte, modele: &str, nom: &str, libelle: &str) -> Result<ProfilCreeVue, String> {
+    let config = contexte.charger_config()?;
+    let (nom, libelle) = (nom.trim(), texte_recu(libelle).unwrap_or_default());
+    let modele = modele_par_identifiant(&config, modele)?;
     let (cree, fichier) = nouveaux_profils::creer(&config.dossier_profils(), &config.racine, &modele, nom, libelle)?;
     let fichier = fichier.display().to_string();
     Ok(ProfilCreeVue {
@@ -1109,7 +1115,7 @@ pub fn importer_sauvegardes_de(contexte: &Contexte, profil: &str) -> Result<Impo
     })
 }
 
-fn profils_de_la_racine(config: &config::Config) -> Result<Vec<profils::Profil>, String> {
+pub(crate) fn profils_de_la_racine(config: &config::Config) -> Result<Vec<profils::Profil>, String> {
     let dossier = config.dossier_profils();
     if !dossier.is_dir() {
         return Ok(Vec::new());
@@ -1124,7 +1130,7 @@ fn profils_de_la_racine(config: &config::Config) -> Result<Vec<profils::Profil>,
 // ---------------------------------------------------------------------------------------------------------------
 
 /// Texte reçu de la page : borné, sans caractère de contrôle.
-fn texte_recu(texte_page: &str) -> Result<&str, String> {
+pub(crate) fn texte_recu(texte_page: &str) -> Result<&str, String> {
     let texte_page = texte_page.trim();
     if texte_page.chars().count() > LONGUEUR_TEXTE_MAX || texte_page.chars().any(char::is_control) {
         return Err(texte_avec("erreur.interne", &[("detail", &affichable(texte_page))]));

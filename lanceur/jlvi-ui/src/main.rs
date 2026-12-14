@@ -13,7 +13,13 @@
 //! 3. données de la WebView dans `<racine JLVI>\webview` (règle S6).
 //!
 //! La page (dossier `ui\`) n'a droit qu'aux commandes Rust de ce paquet (`capabilities\principale.json`), sous une
-//! CSP sans aucune origine distante (`tauri.conf.json`). Aucun plugin, aucun code réseau (règle S4).
+//! CSP sans aucune origine distante (`tauri.conf.json`) : la page elle-même ne joint jamais le réseau. Aucun plugin.
+//! Le seul code réseau de JLVI est la recherche des mises à jour, en Rust ([`mises_a_jour`], HTTPS de Windows), vers les seules
+//! adresses du dépôt GitHub public du projet (exception étroite à la règle S4, vérifiée par
+//! `outils\verifier-securite.ps1`).
+//!
+//! Après « Ouvrir le nouveau lanceur » (mise à jour installée), la fenêtre se ferme ; à la fin de l'application, le
+//! verrou de la fenêtre unique est rendu, puis le nouveau `jlvi-lanceur.exe` est lancé, sans argument ni élévation.
 //!
 //! Codes de sortie : 0 normal (ou fenêtre déjà ouverte), 1 erreur de démarrage, 3 refus en administrateur.
 
@@ -33,6 +39,8 @@ mod commandes_lecture;
 // Compléments : arrêt du jeu, shaders, comparaison, journal en direct, nouveaux profils, À propos.
 mod commandes_gestion;
 mod commandes_partie;
+// Assistant « Importer mes sauvegardes d'un autre lanceur » (vodka, LarpCity, MiniXS, larp-amd, VIctory…).
+mod commandes_import;
 
 // Installation temporaire des tests de bout en bout de jlvi-cli (faux paquet jlvi-faux-larp), partagée par les tests
 // des commandes : un seul chargement du fichier.
@@ -57,6 +65,10 @@ mod commandes_lab;
 mod commandes_communaute;
 // Ouverture d'une page dans le navigateur par défaut, pour ces deux boutons seulement : liste blanche fermée.
 mod navigateur;
+// Mises à jour depuis le dépôt GitHub public (lanceur 0.3.0) : le seul code réseau, dans mises_a_jour.rs et
+// mises_a_jour\, et ses commandes (section Mises à jour de la page Paramètres, pastille de la barre latérale).
+mod commandes_mises_a_jour;
+mod mises_a_jour;
 
 use std::process::ExitCode;
 
@@ -112,8 +124,8 @@ fn main() -> ExitCode {
         }
     }
 
-    // 2. Fenêtre unique. Le verrou vit jusqu'à la fin de `main`, donc de l'application.
-    let _verrou = match demarrage::prendre_instance() {
+    // 2. Fenêtre unique. Le verrou vit jusqu'à la fin de l'application (rendu plus tôt pour ouvrir un nouveau lanceur).
+    let mut verrou = match demarrage::prendre_instance() {
         Instance::Premiere(verrou) => Some(verrou),
         Instance::DejaOuverte => {
             eprintln!("jlvi-lanceur : {}", texte("app.deja_ouvert"));
@@ -136,7 +148,7 @@ fn main() -> ExitCode {
         Err(detail) => return erreur_de_demarrage(&detail),
     };
 
-    let resultat = tauri::Builder::default()
+    let application = tauri::Builder::default()
         // Pages Jouer et Profils : réglages et profils de la racine, partie en tâche de fond.
         .manage(commandes_jouer::EtatJouer::reel())
         // Compléments : un arrêt du jeu à la fois, position du journal suivi en direct.
@@ -144,6 +156,8 @@ fn main() -> ExitCode {
         .manage(commandes_gestion::EtatJournalDirect::default())
         // Page Machine : `jlvi.json` à écrire, relevé de ce PC et dernière proposition affichée.
         .manage(commandes_machine::EtatMachine::reel())
+        // Mises à jour : dernière recherche, téléchargement et installation de la session.
+        .manage(commandes_mises_a_jour::EtatMisesAJour::default())
         // Fermer pendant une copie de sécurité ou un bilan demande confirmation (revue M10).
         .on_window_event(commandes_jouer::evenement_fenetre)
         .invoke_handler(tauri::generate_handler![
@@ -184,6 +198,12 @@ fn main() -> ExitCode {
             commandes_gestion::a_propos,
             commandes_gestion::textes_complements,
             // Fin des compléments.
+            // Assistant d'import des sauvegardes d'un autre lanceur.
+            commandes_import::textes_import,
+            commandes_import::assistant_import,
+            commandes_import::assistant_import_dossier,
+            commandes_import::assistant_import_faire,
+            // Fin de l'assistant d'import.
             // Page Machine et premier lancement.
             commandes_machine::textes_machine,
             commandes_machine::etat_configuration,
@@ -235,12 +255,53 @@ fn main() -> ExitCode {
             commandes_communaute::lien_discord,
             commandes_communaute::ouvrir_discord,
             // Fin du serveur Discord.
+            // Mises à jour (src\commandes_mises_a_jour.rs).
+            commandes_mises_a_jour::textes_mises_a_jour,
+            commandes_mises_a_jour::etat_mises_a_jour,
+            commandes_mises_a_jour::reglage_mises_a_jour,
+            commandes_mises_a_jour::rechercher_mises_a_jour,
+            commandes_mises_a_jour::telecharger_mise_a_jour,
+            commandes_mises_a_jour::suivre_telechargement,
+            commandes_mises_a_jour::annuler_telechargement,
+            commandes_mises_a_jour::installer_mise_a_jour,
+            commandes_mises_a_jour::mettre_a_jour_profil,
+            commandes_mises_a_jour::ouvrir_nouveau_lanceur,
+            // Fin des mises à jour.
         ])
         .setup(move |app| fenetre::creer(app, donnees_webview))
-        .run(tauri::generate_context!());
-    match resultat {
-        Ok(()) => ExitCode::SUCCESS,
-        Err(erreur) => erreur_de_demarrage(&texte_avec("erreur.interne", &[("detail", &erreur.to_string())])),
+        .build(tauri::generate_context!());
+    let application = match application {
+        Ok(application) => application,
+        Err(erreur) => {
+            return erreur_de_demarrage(&texte_avec("erreur.interne", &[("detail", &erreur.to_string())]));
+        }
+    };
+    application.run(move |app, evenement| {
+        if let tauri::RunEvent::Exit = evenement {
+            use tauri::Manager;
+            if let Some(exe) = app.state::<commandes_mises_a_jour::EtatMisesAJour>().relance() {
+                // Le verrou de la fenêtre unique est rendu d'abord : sinon le nouveau lanceur se croirait en double.
+                drop(verrou.take());
+                ouvrir_nouveau_lanceur(&exe);
+            }
+        }
+    });
+    ExitCode::SUCCESS
+}
+
+/// Lance le nouveau `jlvi-lanceur.exe` (vérifié par `mises_a_jour::verifier_nouveau_lanceur`), sans argument, dans
+/// son dossier, sans shell ni élévation (son manifeste est `asInvoker`). Un échec est montré dans une boîte de message.
+fn ouvrir_nouveau_lanceur(exe: &std::path::Path) {
+    let dossier = exe.parent().unwrap_or_else(|| std::path::Path::new("."));
+    if let Err(erreur) = std::process::Command::new(exe).current_dir(dossier).spawn() {
+        demarrage::message(
+            &texte("app.titre"),
+            &texte_avec(
+                "maj.lanceur.echec",
+                &[("fichier", &exe.display().to_string()), ("detail", &erreur.to_string())],
+            ),
+            Genre::Erreur,
+        );
     }
 }
 
@@ -337,6 +398,13 @@ mod tests {
                 .map(|commande| format!("allow-{}", commande.replace('_', "-"))),
         );
         // Fin des compléments.
+        // Assistant d'import des sauvegardes d'un autre lanceur.
+        attendues.extend(
+            commandes_import::COMMANDES_IMPORT
+                .iter()
+                .map(|commande| format!("allow-{}", commande.replace('_', "-"))),
+        );
+        // Fin de l'assistant d'import.
         // Page Machine et premier lancement.
         attendues.extend(
             commandes_machine::COMMANDES_MACHINE
@@ -379,6 +447,13 @@ mod tests {
                 .map(|commande| format!("allow-{}", commande.replace('_', "-"))),
         );
         // Fin du serveur Discord.
+        // Mises à jour.
+        attendues.extend(
+            commandes_mises_a_jour::COMMANDES_MISES_A_JOUR
+                .iter()
+                .map(|commande| format!("allow-{}", commande.replace('_', "-"))),
+        );
+        // Fin des mises à jour.
         // Même ordre que COMMANDES de build.rs (vérifié par une_permission_par_commande), sans doublon.
         assert_eq!(accordees, attendues, "permissions accordées");
         let mut triees = accordees.clone();

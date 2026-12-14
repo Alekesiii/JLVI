@@ -1,9 +1,11 @@
-//! Page des versions publiées de JLVI : à la place de la mise à jour en un clic des autres lanceurs, que JLVI refuse
-//! (règle S4 : aucun accès réseau, aucune mise à jour automatique).
+//! Page des versions publiées de JLVI, ouverte dans le navigateur de l'utilisateur.
 //!
-//! JLVI ne cherche jamais lui-même s'il existe une version plus récente. Une version publiée connaît l'adresse de son
-//! dépôt public, donnée à la compilation par `outils\construire-version.ps1 -DepotPublic` dans la variable
-//! `JLVI_DEPOT_PUBLIC` ; le bouton de la page À propos ouvre alors la page des versions de ce dépôt dans le
+//! Ce module ne fait aucune requête. Depuis le lanceur 0.3.0, la recherche des mises à jour existe aussi dans la
+//! fenêtre (`jlvi-ui\src\mises_a_jour.rs`, seule exception à la règle S4, vers le seul dépôt GitHub public du
+//! projet) ; ce bouton reste, pour qui préfère passer par la page des versions.
+//!
+//! Une version publiée connaît l'adresse de son dépôt public, donnée à la compilation par
+//! `outils\construire-version.ps1 -DepotPublic` dans la variable `JLVI_DEPOT_PUBLIC` ; le bouton de la page À propos ouvre alors la page des versions de ce dépôt dans le
 //! navigateur de l'utilisateur, et c'est tout : aucune requête n'est faite par JLVI. Une construction de
 //! développement, sans cette variable, n'a pas de bouton.
 //!

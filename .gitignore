@@ -28,3 +28,9 @@
 /logs/
 /saves/
 /storage/
+
+# Private developer captures include game-derived data.
+*.vkr
+*.vkt
+*.vkt.*.partial
+/replay-output/

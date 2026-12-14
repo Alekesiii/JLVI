@@ -1,6 +1,6 @@
 [package]
 name = "jlvi-ui"
-description = "jlvi-lanceur.exe : interface Tauri 2 du lanceur JLVI (fenêtre unique, sans réseau, jamais en administrateur)"
+description = "jlvi-lanceur.exe : interface Tauri 2 du lanceur JLVI (fenêtre unique, réseau limité aux mises à jour depuis GitHub, jamais en administrateur)"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -20,7 +20,12 @@ jlvi-core.workspace = true
 # jlvi-launcher.exe : pages Jouer et Profils (src\commandes_jouer.rs).
 jlvi-cli = { path = "../jlvi-cli" }
 serde.workspace = true
+# Réponse de l'API des versions de GitHub (src\mises_a_jour.rs).
+serde_json.workspace = true
 tauri.workspace = true
+# Décompression « deflate » du zip d'une mise à jour vérifiée (src\mises_a_jour\zip.rs). Déjà dans Cargo.lock (tirée
+# par Tauri, via png) : aucune nouvelle crate, compilation hors ligne.
+miniz_oxide = "0.8.9"
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { workspace = true, features = [
@@ -31,10 +36,12 @@ windows-sys = { workspace = true, features = [
     # sans requête de JLVI (src\navigateur.rs, liste blanche fermée).
     "Win32_UI_Shell",
     "Win32_UI_WindowsAndMessaging",
+    # Pile HTTPS de Windows : la seule requête réseau de JLVI, vers le dépôt GitHub public, pour les mises à jour
+    # (src\mises_a_jour\reseau.rs ; seule ligne permise par l'exception étroite de outils\verifier-securite.ps1).
+    "Win32_Networking_WinHttp",
 ] }
 
 [dev-dependencies]
-serde_json.workspace = true
 
 [build-dependencies]
 tauri-build.workspace = true

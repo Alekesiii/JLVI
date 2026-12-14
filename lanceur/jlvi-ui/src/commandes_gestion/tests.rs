@@ -118,7 +118,7 @@ fn cles_utilisees_par_rust_presentes() {
         "a_propos.licence",
         "a_propos.licence_spdx",
         "a_propos.credits",
-        "a_propos.aucun_reseau",
+        "a_propos.reseau",
         "unite.pourcent",
         "bilans.journal_refuse",
         "journal.assainie.ecrite",
@@ -568,6 +568,7 @@ fn sauvegardes_trouvees_choisies_puis_importees() {
         local: Some(local.clone()),
         itinerant: None,
         jeux: vec![installation.racine.join("donnees").join("AUTRE")],
+        ..sources_sauvegardes::Emplacements::default()
     };
     let vue = sources_de(&contexte, PROFIL, &emplacements).unwrap();
     assert_eq!(vue.profil, PROFIL);

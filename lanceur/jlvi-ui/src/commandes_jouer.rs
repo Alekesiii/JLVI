@@ -53,7 +53,7 @@ use crate::commandes_partie::{ProcessusJeu, ProcessusPartage};
 pub const CLES_PAGES: &[&str] = &[
     "app.nom",
     "app.navigation",
-    "app.aucun_reseau",
+    "app.reseau",
     "onglet.jouer",
     "onglet.profils",
     "commun.annuler",

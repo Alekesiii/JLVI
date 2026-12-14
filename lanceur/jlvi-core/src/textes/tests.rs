@@ -241,7 +241,7 @@ fn texte_simple() {
 
 #[test]
 fn parametres_remplaces() {
-    assert_eq!(texte_avec("a_propos.version", &[("version", "0.2.0")]), "Version 0.2.0");
+    assert_eq!(texte_avec("a_propos.version", &[("version", "0.3.0")]), "Version 0.3.0");
     assert_eq!(
         texte_avec("cli.commande_inconnue", &[("commande", "jouer2")]),
         "Commande inconnue\u{a0}: jouer2. Lance jlvi-launcher.exe sans argument pour en voir la liste."

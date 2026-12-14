@@ -725,6 +725,13 @@ pub fn relever() -> Machine {
     relever_avec(disques, &bases)
 }
 
+/// Seulement la recherche du jeu et des paquets dans les emplacements usuels (pour les sources de sauvegardes de
+/// l'assistant d'import). Lecture seule, bornée comme [`relever`].
+pub fn rechercher_jeux_et_paquets() -> recherche::Trouvailles {
+    let disques = lire_disques();
+    recherche::rechercher(&recherche::bases_usuelles(disques.as_deref().unwrap_or_default()))
+}
+
 /// Relève la machine en cherchant le jeu et les paquets dans `bases` seulement.
 pub fn relever_dans(bases: &[recherche::Base]) -> Machine {
     relever_avec(lire_disques(), bases)

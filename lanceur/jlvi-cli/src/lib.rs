@@ -419,7 +419,7 @@ pub fn texte_aide() -> String {
         texte("cli.aide.reglages_codes"),
         String::new(),
         texte("a_propos.licence"),
-        texte("a_propos.aucun_reseau"),
+        texte("a_propos.reseau"),
     ]
     .join("\n")
 }
@@ -723,7 +723,7 @@ mod tests {
             "app.description",
             "a_propos.version",
             "a_propos.licence",
-            "a_propos.aucun_reseau",
+            "a_propos.reseau",
             "cli.utilisation",
             "cli.commandes",
             "cli.options_generales",

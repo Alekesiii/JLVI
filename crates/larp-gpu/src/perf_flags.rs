@@ -984,6 +984,26 @@ pub(crate) fn say_minixs_amd_1213() {
     }
 }
 
+/// (JLVI 0.6.1, port-larpamd-061; larp-amd 4.7 / 4.7.3 `updates_drop_compaction`, 3b762b7915
+/// by iceboerg00, GPL-3.0-or-later.) An in-place update of an acceleration structure keeps the
+/// flags of the build it updates (ALLOW_COMPACTION among them) on every card but NVIDIA's,
+/// Intel's included (`rt::updates_drop_compaction_for`); default off: as JLVI 0.6.0, only
+/// AMD cards keep them. NVIDIA and AMD hosts do the same on or off.
+pub(crate) fn rt_keep_update_flags() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    env_bool_asked(
+        &ON,
+        "LARP_RT_KEEP_UPDATE_FLAGS",
+        "ray tracing: updates keep the build's flags on every card but NVIDIA's, Intel's included (larp-amd 4.7)",
+    )
+}
+
+/// The switches of the port-larpamd-061 branch, read once when the host is made, so that
+/// each says its state at the start of every log (`perf: ... (VAR) on=false`).
+pub(crate) fn say_larpamd_061() {
+    let _ = rt_keep_update_flags();
+}
+
 #[cfg(test)]
 mod minixs_amd_1213_tests {
     /// (JLVI, port-minixs-amd-1213.) Nothing asked, every switch of the branch is off: JLVI

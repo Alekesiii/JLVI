@@ -38,6 +38,16 @@
     hyper-util; a network crate pulled in ONLY by tauri (or by a network crate that is itself tolerated) is
     tolerated and listed. Any other origin (a crate of the repository, another crate) is a violation.
 
+    Narrow exception, the update module (launcher 0.3.0, asked by the user): JLVI may check, download and install its
+    own releases from its public GitHub repository. Only the files of that module, jlvi-ui\src\mises_a_jour.rs and the
+    files directly in jlvi-ui\src\mises_a_jour\ (.rs, and the frozen API answer in .json), may cite WinHTTP
+    (WinHttp*, WINHTTP_*, Win32::Networking::WinHttp) and the GitHub releases API (api.github.com, /releases/latest),
+    under the rules S4-RESEAU and S4-MAJ only; and in jlvi-ui\Cargo.toml, only the line "Win32_Networking_WinHttp", (the
+    windows-sys feature). On such a line, EVERY match of the rule must be one of these names: any other network API
+    (socket, reqwest, fetch, Invoke-WebRequest...), another update word (updater, self-update...) or another rule
+    (Tauri http permission, elevation, registry...) stays a violation, in the module as everywhere else. Each accepted
+    line is listed as an exception.
+
     The script changes nothing: it reads the files and, if -Rapport is given, writes that single file.
     It does not follow junctions or symbolic links of folders (reported as warnings).
 
@@ -352,6 +362,15 @@ $ReMarque = [regex]::new('jlvi-s[e\u00e9]curit[e\u00e9]\s*:\s*lecture seule', $O
 # source des sauvegardes, listes de dossiers proteges ou interdits, script du bilan.
 $ReCleLectureJson = [regex]::new('"(?:jeu|dossier_du_jeu|dossier_jeu|game_?dir|LARP_GAME_DIR|dossier|exe|drapeau\w*|flag\w*|dossiers?_proteg\w*|proteg\w*|interdits?|refuses?|source\w*|script_bilan|summary_?script)"\s*:', $OptI)
 
+# Exception etroite du module des mises a jour (lanceur 0.3.0) : fichiers permis, regles concernees, et noms seuls
+# acceptes sur leurs lignes (chaque correspondance de la regle doit en etre un).
+$ReModuleMisesAJour = [regex]::new('^jlvi-ui[\\/]src[\\/]mises_a_jour(?:\.rs|[\\/][A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*\.(?:rs|json))$', $OptI)
+$ReNomsPermisMisesAJour = [regex]::new('^(?:WinHttp\w*|Win32(?:_|::)Networking(?:_|::)WinHttp|api\.github\.com|/releases/latest)$', $OptI)
+$CodesMisesAJour = @('S4-RESEAU', 'S4-MAJ')
+$CargoMisesAJour = 'jlvi-ui\Cargo.toml'
+$ReLigneCargoMisesAJour = [regex]::new('^\s*"Win32_Networking_WinHttp",\s*$', $OptC)
+$RaisonMisesAJour = 'module des mises a jour : WinHTTP et API des versions de GitHub seulement (exception etroite S4)'
+
 if ($ListerRegles) {
     Write-Host 'Catalogue des regles de verifier-securite.ps1'
     foreach ($r in $script:Regles) {
@@ -360,6 +379,7 @@ if ($ListerRegles) {
         Write-Host ('  {0,-14} {1,-4} exception={2,-3} types={3,-28} {4}' -f $r.Code, $r.Regle, $exc, ($r.Types -join ','), $r.Titre)
     }
     Write-Host '  S4-CSP         S4   exception=non types=tauriconf                    CSP absente, sans default-src ou avec une origine distante'
+    Write-Host ('  (exception)    S4   S4-RESEAU et S4-MAJ : seulement WinHTTP et l API des versions de GitHub, dans jlvi-ui\src\mises_a_jour.rs, jlvi-ui\src\mises_a_jour\*.rs|json et la ligne "Win32_Networking_WinHttp", de ' + $CargoMisesAJour)
     Write-Host '  (Cargo.lock)   S4   crates reseau ou de mise a jour, sauf si tirees seulement par : ' -NoNewline
     Write-Host ($PorteursToleres -join ', ')
     exit 0
@@ -473,6 +493,20 @@ function Register-Constat($r, [string]$Fichier, [string]$Type, [int]$Ligne, [str
     Add-Violation $Fichier $Ligne $r.Code $r.Regle $message $Motif $Extrait
 }
 
+# Vrai si la ligne releve de l'exception du module des mises a jour : regle S4-RESEAU ou S4-MAJ, fichier du module
+# (ou la seule ligne permise de jlvi-ui\Cargo.toml), et chaque correspondance de la regle sur la ligne est un nom permis.
+function Test-ExceptionMisesAJour($r, [string]$Fichier, [string]$Ligne) {
+    if ($CodesMisesAJour -notcontains $r.Code) { return $false }
+    if ($Fichier -ieq $CargoMisesAJour) {
+        return ($r.Code -eq 'S4-RESEAU' -and $ReLigneCargoMisesAJour.IsMatch($Ligne))
+    }
+    if (-not $ReModuleMisesAJour.IsMatch($Fichier)) { return $false }
+    foreach ($m in $r.Re.Matches($Ligne)) {
+        if (-not $ReNomsPermisMisesAJour.IsMatch($m.Value)) { return $false }
+    }
+    return $true
+}
+
 function Test-LignesFichier([string]$Fichier, [string]$Type, [string]$Texte, [string[]]$Lignes) {
     foreach ($r in $script:Regles) {
         if (-not (Test-TypeRegle $r $Type)) { continue }
@@ -482,6 +516,10 @@ function Test-LignesFichier([string]$Fichier, [string]$Type, [string]$Texte, [st
             $m = $r.Re.Match($Lignes[$i])
             if (-not $m.Success) { continue }
             if ($null -eq $r.Suite) {
+                if (Test-ExceptionMisesAJour $r $Fichier $Lignes[$i]) {
+                    Add-Exception $Fichier ($i + 1) $r.Code $r.Regle $r.Titre $m.Value $Lignes[$i] $RaisonMisesAJour
+                    continue
+                }
                 Register-Constat $r $Fichier $Type ($i + 1) $m.Value $Lignes[$i] @($Lignes[$i]) $m.Index
                 continue
             }

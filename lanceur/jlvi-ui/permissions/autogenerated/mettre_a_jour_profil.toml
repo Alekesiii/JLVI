@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-mettre-a-jour-profil"
+description = "Enables the mettre_a_jour_profil command without any pre-configured scope."
+commands.allow = ["mettre_a_jour_profil"]
+
+[[permission]]
+identifier = "deny-mettre-a-jour-profil"
+description = "Denies the mettre_a_jour_profil command without any pre-configured scope."
+commands.deny = ["mettre_a_jour_profil"]

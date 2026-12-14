@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-reglage-mises-a-jour"
+description = "Enables the reglage_mises_a_jour command without any pre-configured scope."
+commands.allow = ["reglage_mises_a_jour"]
+
+[[permission]]
+identifier = "deny-reglage-mises-a-jour"
+description = "Denies the reglage_mises_a_jour command without any pre-configured scope."
+commands.deny = ["reglage_mises_a_jour"]

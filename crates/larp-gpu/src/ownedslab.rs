@@ -206,25 +206,60 @@ static SHARED_COUNTS: Counts = Counts {
 static SLABS: Mutex<Slabs<ID3D12Heap>> = Mutex::new(Slabs { counts: &COUNTS, now: None });
 static SHARED: Mutex<Slabs<ID3D12Heap>> = Mutex::new(Slabs { counts: &SHARED_COUNTS, now: None });
 
-/// A fresh range for an owned copy, or None to commit on its own.
-/// (JLVI 0.6, vodka-rdna `72a4ee1`.) `LARP_COPY_SLAB=0` (or `off`) commits
-/// every owned copy on its own; on otherwise, as JLVI 0.6.0.
-pub(crate) fn place(size: u64) -> Option<(ID3D12Heap, u64, Placed)> {
+/// Owned-copy slab placement defaults on (VGLALALA, vodka#1634; JLVI 0.6 had
+/// the same switch from vodka-rdna `72a4ee1`, whose line our tools read:
+/// « perf: owned-copy slab heaps (vodka-rdna 72a4ee1) (LARP_COPY_SLAB) on=… »).
+fn enabled() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    if !crate::perf_flags::env_bool(&ON, "LARP_COPY_SLAB", "owned-copy slab heaps (vodka-rdna 72a4ee1)") {
+    crate::perf_flags::env_bool(&ON, "LARP_COPY_SLAB", "owned-copy slab heaps (vodka-rdna 72a4ee1)")
+}
+
+/// A fresh range for an owned copy, or None to commit on its own.
+/// (JLVI 0.6, vodka-rdna `72a4ee1`; vodka v0.7.1 #1634.) `LARP_COPY_SLAB=0`
+/// (or `off`) commits every owned copy on its own; on otherwise, as JLVI 0.6.0.
+pub(crate) fn place(size: u64) -> Option<(ID3D12Heap, u64, Placed)> {
+    // (The card's figures are asked for only with the switches: off, a
+    // placement takes no lock more than in JLVI 0.6.0.)
+    let how = || {
+        if crate::perf_flags::copy_slab_tight() {
+            let tight = crate::cardmem::tight_budget();
+            let at_target = tight && crate::cardmem::figures().is_some_and(|f| f.used >= f.target());
+            growth(true, tight, at_target)
+        } else {
+            growth(false, false, false)
+        }
+    };
+    place_owned_with(&SLABS, size, enabled(), how, || make(false))
+}
+
+/// vodka v0.7.1's `place_owned` (#1634): nothing placed, and nothing made,
+/// when the switch is off; else a placement as JLVI 0.6.0's ([`SLACK`]).
+#[cfg(test)]
+fn place_owned<H: Clone>(
+    slabs: &Mutex<Slabs<H>>,
+    size: u64,
+    enabled: bool,
+    make: impl FnOnce() -> Option<H>,
+) -> Option<(H, u64, Placed)> {
+    place_owned_with(slabs, size, enabled, || (true, SLACK), make)
+}
+
+/// [`place_owned`] with how it may grow ([`growth`], asked only when
+/// `enabled`). The heap let go for a new one is dropped after the lock, as
+/// in [`place_in`].
+fn place_owned_with<H: Clone>(
+    slabs: &Mutex<Slabs<H>>,
+    size: u64,
+    enabled: bool,
+    how: impl FnOnce() -> (bool, u64),
+    make: impl FnOnce() -> Option<H>,
+) -> Option<(H, u64, Placed)> {
+    if !enabled {
         return None;
     }
-    // (The card's figures are asked for only with the switch: off, a placement
-    // takes no lock more than in JLVI 0.6.0.)
-    let how = if crate::perf_flags::copy_slab_tight() {
-        let tight = crate::cardmem::tight_budget();
-        let at_target = tight && crate::cardmem::figures().is_some_and(|f| f.used >= f.target());
-        growth(true, tight, at_target)
-    } else {
-        growth(false, false, false)
-    };
-    let p = SLABS.lock().unwrap_or_else(|e| e.into_inner()).place_with(size, how, || make(false));
-    // After the lock, as `place_in`.
+    let how = how();
+    let p = slabs.lock().unwrap_or_else(|e| e.into_inner()).place_with(size, how, make);
+    // After the lock (let go at the end of the statement above).
     drop(p.gone);
     p.placed
 }
@@ -314,6 +349,19 @@ mod tests {
 
     fn counts() -> &'static Counts {
         Box::leak(Box::default())
+    }
+
+    #[test]
+    fn disabled_copy_slabs_fall_back_without_allocating_or_consuming_a_range() {
+        let c = counts();
+        let slabs = Mutex::new(Slabs { counts: c, now: None });
+        assert!(place_owned(&slabs, ALIGN, false, || unreachable!()).is_none());
+        assert!(place_owned(&slabs, ALIGN, true, || None).is_none());
+        let a = place_owned(&slabs, ALIGN, true, || Some(1u32)).unwrap();
+        assert!(place_owned(&slabs, ALIGN, false, || unreachable!()).is_none());
+        let b = place_owned(&slabs, ALIGN, true, || unreachable!()).unwrap();
+        assert_eq!((a.0, a.1, b.0, b.1), (1, 0, 1, ALIGN));
+        assert_eq!((c.live.load(Relaxed), c.kept.load(Relaxed)), (2 * ALIGN, HEAP));
     }
 
     #[test]

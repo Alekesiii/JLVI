@@ -184,6 +184,74 @@ fn ptr_ok(at: u64) -> bool {
     at >= 0x1_0000 && (at >> 47) == 0 && (at & 3) == 0
 }
 
+// (JLVI 0.6.1) Ported from larp-amd 4.7.3 (3b762b7915, iceboerg00/larp-amd,
+// GPL-3.0-or-later; larp-amd issue 1108): the mouse's motion as a use of the
+// mouse, for the prompts that follow the device used last. A mouse at rest
+// sends a count now and then (a sensor that jitters, a desk that is bumped);
+// each took the prompts from a pad in use. Under `LARP_PROMPT_MOTION` (off by
+// default: JLVI's 4 counts in one packet stay the rule) the mouse counts as used
+// once it has moved [`PROMPT_MOTION_COUNTS`] counts within [`PROMPT_MOTION_WINDOW`].
+
+/// `LARP_PROMPT_MOTION` as set: on with `1`, `on`, `true` or `yes`; off otherwise.
+fn prompt_motion_asked(value: Option<&str>) -> bool {
+    value.is_some_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "on" | "true" | "yes"))
+}
+
+/// Whether `LARP_PROMPT_MOTION` is on for this run (read once).
+fn prompt_motion_on() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| prompt_motion_asked(std::env::var("LARP_PROMPT_MOTION").ok().as_deref()))
+}
+
+/// Says `LARP_PROMPT_MOTION`'s state in the log, once, before the title runs.
+fn say_prompt_motion() {
+    static SAID: std::sync::Once = std::sync::Once::new();
+    SAID.call_once(|| {
+        tracing::info!(
+            on = prompt_motion_on(),
+            "button prompts: the mouse counts as used after 48 counts within 250 ms (larp-amd 4.7.3) (LARP_PROMPT_MOTION)"
+        );
+    });
+}
+
+/// Counts of motion that add up to a use of the mouse ([`PromptMotion`]).
+struct PromptMotion {
+    /// When the counts began to add up.
+    since: Option<std::time::Instant>,
+    counts: u32,
+}
+
+const PROMPT_MOTION_COUNTS: u32 = 48;
+const PROMPT_MOTION_WINDOW: std::time::Duration = std::time::Duration::from_millis(250);
+
+static PROMPT_MOTION: std::sync::Mutex<PromptMotion> =
+    std::sync::Mutex::new(PromptMotion { since: None, counts: 0 });
+
+impl PromptMotion {
+    /// A raw report of `dx`, `dy` counts at `now`: whether the mouse was used.
+    fn moved(&mut self, dx: i32, dy: i32, now: std::time::Instant) -> bool {
+        let step = dx.unsigned_abs().saturating_add(dy.unsigned_abs());
+        if step == 0 {
+            return false;
+        }
+        match self.since {
+            Some(since) if now.duration_since(since) <= PROMPT_MOTION_WINDOW => {
+                self.counts = self.counts.saturating_add(step);
+            }
+            _ => {
+                self.since = Some(now);
+                self.counts = step;
+            }
+        }
+        if self.counts < PROMPT_MOTION_COUNTS {
+            return false;
+        }
+        self.since = None;
+        self.counts = 0;
+        true
+    }
+}
+
 /// The look hook is in: the mouse aims 1:1.
 pub fn installed() -> bool {
     BASE.load(Ordering::Acquire) != 0
@@ -193,6 +261,7 @@ pub fn installed() -> bool {
 /// `NativeAim` not off and the image (`blake3_hex`) is [`BUILD`]. Call
 /// before the title runs.
 pub fn install_for(blake3_hex: &str, base: usize) {
+    say_prompt_motion();
     let Some(aim) = crate::modules::gameinput::aim_settings() else { return };
     if !aim.native {
         tracing::info!("mouse aiming: through the right stick (NativeAim = 0)");
@@ -856,8 +925,17 @@ fn raw_input(lparam: isize, captured: bool) {
             crate::vehicle::note_mouse_motion();
         }
         // Require at least 4 raw counts in a single packet so nudging the desk
-        // does not switch live prompts back to keyboard/mouse.
-        if mouse.lLastX.saturating_abs().saturating_add(mouse.lLastY.saturating_abs()) >= 4 {
+        // does not switch live prompts back to keyboard/mouse; or, under
+        // `LARP_PROMPT_MOTION` (larp-amd 4.7.3), 48 counts within 250 ms.
+        let used = if prompt_motion_on() {
+            PROMPT_MOTION
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .moved(mouse.lLastX, mouse.lLastY, std::time::Instant::now())
+        } else {
+            mouse.lLastX.saturating_abs().saturating_add(mouse.lLastY.saturating_abs()) >= 4
+        };
+        if used {
             crate::modules::gameinput::note_input(crate::modules::gameinput::LastInput::KeyboardMouse);
         }
         if STICK_ROUTED.load(Ordering::Relaxed) {
@@ -1840,6 +1918,37 @@ unsafe fn install_menus(base: usize) {
 #[cfg(test)]
 mod tests {
     use super::{AtomicPair, MouseOwner, mouse_owner, rect_inside, registered_raw_devices, share_latched, window_class};
+
+    /// (larp-amd 4.7.3, issue 1108) A mouse at rest that reports a count now and then is not a
+    /// mouse in use; one that is moved is.
+    #[test]
+    fn the_prompts_take_the_mouse_for_used_only_when_it_moves() {
+        use super::PromptMotion;
+        let start = std::time::Instant::now();
+        let at = |ms: u64| start + std::time::Duration::from_millis(ms);
+        let mut m = PromptMotion { since: None, counts: 0 };
+        // A count every 100 ms, for ten seconds: each window sees three at most.
+        assert!((0..100).all(|i| !m.moved(1, 0, at(i * 100))));
+        // A report with no motion in it counts for nothing.
+        assert!(!m.moved(0, 0, at(10_000)));
+        // A sweep: 8 counts a millisecond.
+        let mut m = PromptMotion { since: None, counts: 0 };
+        assert_eq!((0..10).position(|i| m.moved(6, -2, at(20_000 + i))), Some(5));
+        // Used, it begins to count again.
+        assert!(!m.moved(1, 1, at(20_010)));
+    }
+
+    /// `LARP_PROMPT_MOTION` is off unless asked for: JLVI's rule (4 counts in one packet) stays.
+    #[test]
+    fn prompt_motion_is_off_unless_asked_for() {
+        use super::prompt_motion_asked;
+        for off in [None, Some(""), Some("0"), Some("off"), Some("no"), Some("2")] {
+            assert!(!prompt_motion_asked(off), "{off:?}");
+        }
+        for on in ["1", "on", " TRUE ", "yes"] {
+            assert!(prompt_motion_asked(Some(on)), "{on}");
+        }
+    }
 
     #[test]
     fn slow_camera_ticks_still_receive_recent_motion() {

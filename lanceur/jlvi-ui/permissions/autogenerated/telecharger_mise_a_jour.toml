@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-telecharger-mise-a-jour"
+description = "Enables the telecharger_mise_a_jour command without any pre-configured scope."
+commands.allow = ["telecharger_mise_a_jour"]
+
+[[permission]]
+identifier = "deny-telecharger-mise-a-jour"
+description = "Denies the telecharger_mise_a_jour command without any pre-configured scope."
+commands.deny = ["telecharger_mise_a_jour"]

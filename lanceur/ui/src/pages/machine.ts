@@ -11,6 +11,7 @@ import { bouton, chemin, el, encadre, erreurBloc } from "../dom.js";
 import type { Page } from "../coquille.js";
 import { appeler, texteErreur } from "../tauri.js";
 import { t, tv } from "../textes.js";
+import { propositionImport } from "./import-sauvegardes.js";
 
 /** Commande Rust qui rend les textes de cette page (CLES_MACHINE de commandes_machine.rs). */
 const COMMANDE_TEXTES = "textes_machine";
@@ -148,7 +149,9 @@ function decisions(vue: VueProposition): HTMLElement[] {
 async function enregistrer(zone: HTMLElement, vue: VueProposition, remplacer: boolean): Promise<void> {
   try {
     const ecrit = await appeler<VueEcriture>("enregistrer_configuration", { numero: vue.numero, remplacer });
-    zone.replaceChildren(encadre("ok", null, el("p", {}, ecrit.message)));
+    // Premier lancement : des sauvegardes d'un autre lanceur trouvées, et aucun profil n'a de copie ? L'assistant
+    // d'import se propose ici.
+    zone.replaceChildren(encadre("ok", null, el("p", {}, ecrit.message)), propositionImport());
   } catch (erreur: unknown) {
     zone.replaceChildren(erreurBloc(texteErreur(erreur)));
   }

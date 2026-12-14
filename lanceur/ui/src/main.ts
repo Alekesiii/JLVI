@@ -1,8 +1,8 @@
 // Fenêtre du lanceur JLVI : coquille (barre du nom, onglets, page, pied) et enregistrement des pages, un bloc par page
 // pour que des pages ajoutées en parallèle se fusionnent sans se toucher. L'ordre des onglets vient de Page.ordre, pas
 // de l'ordre des blocs. Aucun accès réseau : la seule sortie des pages est l'IPC de Tauri vers nos commandes (CSP de
-// tauri.conf.json, capacité capabilities/principale.json). L'API vient de window.__TAURI__ (withGlobalTauri), sans
-// paquet npm.
+// tauri.conf.json, capacité capabilities/principale.json) ; la recherche des mises à jour est faite par Rust, vers le
+// seul dépôt GitHub public du projet. L'API vient de window.__TAURI__ (withGlobalTauri), sans paquet npm.
 
 import { demarrer, enregistrerPage } from "./coquille.js";
 
@@ -54,7 +54,12 @@ import { installerRaccourcisOnglets } from "./raccourcis.js";
 installerRaccourcisOnglets();
 // ----- fin des raccourcis ----------------------------------------------------------------------------------------
 
-// Sans jlvi.json, la fenêtre s'ouvre sur la page Machine (premier lancement) ; rien n'y est écrit sans un clic.
-void premierLancement().finally(() => void demarrer());
+// ----- Mises à jour : recherche au démarrage si le réglage est allumé (sinon aucune requête), pastille ---------------
+import { rechercherAuDemarrage } from "./pages/mises-a-jour.js";
+// ----- fin des mises à jour --------------------------------------------------------------------------------------
+
+// Sans jlvi.json, la fenêtre s'ouvre sur la page Machine (premier lancement) ; rien n'y est écrit sans un clic. Puis,
+// une fois la fenêtre dessinée, la recherche des mises à jour du démarrage.
+void premierLancement().finally(() => void demarrer().then(() => rechercherAuDemarrage()));
 
 export {};

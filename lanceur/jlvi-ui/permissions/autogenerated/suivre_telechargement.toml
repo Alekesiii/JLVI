@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-suivre-telechargement"
+description = "Enables the suivre_telechargement command without any pre-configured scope."
+commands.allow = ["suivre_telechargement"]
+
+[[permission]]
+identifier = "deny-suivre-telechargement"
+description = "Denies the suivre_telechargement command without any pre-configured scope."
+commands.deny = ["suivre_telechargement"]

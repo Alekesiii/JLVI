@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-annuler-telechargement"
+description = "Enables the annuler_telechargement command without any pre-configured scope."
+commands.allow = ["annuler_telechargement"]
+
+[[permission]]
+identifier = "deny-annuler-telechargement"
+description = "Denies the annuler_telechargement command without any pre-configured scope."
+commands.deny = ["annuler_telechargement"]

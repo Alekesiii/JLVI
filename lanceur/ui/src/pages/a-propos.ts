@@ -22,7 +22,7 @@ interface AProposVue {
   texte_licence: string;
   remerciements: string;
   credits: string[];
-  aucun_reseau: string;
+  reseau: string;
   /** Racine par défaut, celle de jlvi.json : %LOCALAPPDATA%\JLVI, ou donnees à côté de l'exe en mode portable. */
   donnees: string;
   /** Mode portable : le marqueur et le dossier des données ; null avec la racine habituelle. */
@@ -174,7 +174,7 @@ function rendre(vue: AProposVue): HTMLElement[] {
         el("div", "panneau-tete", el("h2", null, t("a_propos.titre"))),
         el("p", null, el("strong", null, `${vue.nom} · ${vue.libelle_version}`)),
         el("p", "sous", vue.construction),
-        el("p", "sous", vue.aucun_reseau),
+        el("p", "sous", vue.reseau),
         el("p", "sous", vue.donnees),
         vue.portable === null ? null : el("p", "sous", vue.portable),
       ),

@@ -42,7 +42,7 @@ Tick what is right, note the rest.
       space as thousands separator (83 521). Only technical names (DLSS, SHA-256, `LARP_*`, file names) and the
       layer's raw lines in the Journal screen stay in English.
 - [ ] No game or publisher name or logo. The tool looks like a technical tool, not like a game.
-- [ ] The bar at the bottom of the window always recalls: root `D:\JLVI`, no network access, not as administrator.
+- [ ] The bar at the bottom of the window always recalls: root `D:\JLVI`, network: GitHub only, for updates, not as administrator.
 
 ### Play (`jouer.html`)
 

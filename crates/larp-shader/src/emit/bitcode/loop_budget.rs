@@ -527,6 +527,8 @@ mod tests {
     }
 
     /// Any other store, to a private global too, is still refused as before.
+    /// (JLVI 0.6.1) vodka v0.7.1's pairing tells a store to memory other than the
+    /// thread group's apart from thread-group memory: the reason is its own now.
     #[test]
     fn other_private_state_still_refuses_the_pairing() {
         let mut m = module(|m, b| {
@@ -536,7 +538,7 @@ mod tests {
             m.store(b, g, one);
             b
         });
-        assert_eq!(m.pair_lanes(None), Err(MEMORY));
+        assert_eq!(m.pair_lanes(None), Err("lane pairs: a write to memory other than the thread group's"));
     }
 
     /// A barrier is found only in the blocks a lane can reach from the given ones.

@@ -32,7 +32,7 @@ Code and tests cite them by number.
 | S1 | The game never plays on the real saves: only on a verified copy. Protected folders are compared on their final path, junctions followed. |
 | S2 | Never as administrator: refusal at start, `asInvoker` manifest, no elevation request. |
 | S3 | No write to the registry or the system. The diagnostic reads, and shows the steps. |
-| S4 | No network code, no automatic update. No network crate pulled in by the repository's code. |
+| S4 | No network code, no automatic update, with one narrow exception since launcher 0.3.0: the update module (`jlvi-ui\src\mises_a_jour.rs` and the files of `jlvi-ui\src\mises_a_jour\`) may call WinHTTP towards the project's GitHub releases only, and nothing runs, downloads or installs without the user's click (see the README, Updates). No network crate pulled in by the repository's code. |
 | S5 | Mods and third-party code off by default: `LARP_NO_MODS=1`, third-party code variables refused without `code_tiers`, unknown DLLs refused. |
 | S6 | Data and cache owned by each profile: `LARP_DATA_DIR` and `LARP_CACHE_DIR` always set. |
 | S7 | Nothing is written to the game folder or to a package folder; both are watched during the session. |
@@ -194,7 +194,7 @@ Each one exits with code 0 when nothing is blocking. Each script prints its full
 
 - `rustfmt` (lines of 120 characters at most, `rustfmt.toml`), and no new `clippy` warning.
 - Every `unsafe` block carries a `// SAFETY:` comment that says why it is safe.
-- As few dependencies as possible, and no network crate.
+- As few dependencies as possible, and no network crate (the update module uses Windows' own WinHTTP through `windows-sys`).
 - A Windows DLL that is not a "KnownDLL" (`dxgi.dll`, `powrprof.dll`…) is never imported (`#[link]`, or a
   `windows-sys` function that would link it): it is loaded through `jlvi_core::dll::fonction`, from System32 only.
   `outils\verifier-binaires.ps1` refuses an executable that imports it.

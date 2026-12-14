@@ -20,6 +20,7 @@ import {
 } from "./lanceur.js";
 import { detailsEssai, listeVerifications, phraseVerdict, resumeVerifications } from "./vues-lanceur.js";
 import { actionsProfils, enregistrementPaquet, importSauvegardes, messageProfilAjoute } from "./complements.js";
+import { propositionImport } from "./import-sauvegardes.js";
 
 /** Ligne de fiche : libellé et valeur. */
 function ligneFiche(libelle: string, ...valeur: (Node | string | null)[]): HTMLElement[] {
@@ -45,7 +46,7 @@ class EcranProfils {
   constructor(private readonly conteneur: HTMLElement) {}
 
   async demarrer(demande: string | undefined): Promise<void> {
-    this.conteneur.append(el("div", "tete-page", el("h1", null, t("profils.titre")), actionsProfils()), el("div", null, messageProfilAjoute()));
+    this.conteneur.append(el("div", "tete-page", el("h1", null, t("profils.titre")), actionsProfils()), el("div", null, messageProfilAjoute(), propositionImport()));
     try {
       this.liste = await listerProfils();
     } catch (erreur) {

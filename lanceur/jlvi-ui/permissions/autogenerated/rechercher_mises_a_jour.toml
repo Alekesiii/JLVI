@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-rechercher-mises-a-jour"
+description = "Enables the rechercher_mises_a_jour command without any pre-configured scope."
+commands.allow = ["rechercher_mises_a_jour"]
+
+[[permission]]
+identifier = "deny-rechercher-mises-a-jour"
+description = "Denies the rechercher_mises_a_jour command without any pre-configured scope."
+commands.deny = ["rechercher_mises_a_jour"]

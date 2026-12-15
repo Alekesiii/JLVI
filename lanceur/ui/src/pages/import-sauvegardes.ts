@@ -146,6 +146,7 @@ class Assistant {
   private source: SourceVue | null = null;
   private cible: Cible | null = null;
   private numero = 0;
+  private copieEnCours = false;
 
   constructor(private vue: AssistantVue | null) {}
 
@@ -161,6 +162,7 @@ class Assistant {
   }
 
   private fermer(): void {
+    if (this.copieEnCours) return;
     this.numero++;
     this.boite.close();
     this.boite.remove();
@@ -172,6 +174,7 @@ class Assistant {
     ajouter(this.corps, ...contenu);
     const annuler = bouton(t("commun.annuler"), () => this.fermer());
     this.pied.replaceChildren(annuler, ...boutons);
+    annuler.disabled = this.copieEnCours;
     (boutons.at(-1) ?? annuler).focus();
   }
 
@@ -502,6 +505,8 @@ class Assistant {
       return;
     }
     const numero = ++this.numero;
+    if (this.copieEnCours) return;
+    this.copieEnCours = true;
     this.montrer([this.attente(t("import.assistant.copie_en_cours"))], []);
     let resultat: ResultatImportVue;
     try {
@@ -512,7 +517,9 @@ class Assistant {
           nouveau: cible.genre === "nouveau" ? { modele: "jlvi", paquet: cible.paquet, jeu: cible.jeu, nom: cible.nom, libelle: cible.libelle } : null,
         },
       });
+      this.copieEnCours = false;
     } catch (erreur: unknown) {
+      this.copieEnCours = false;
       if (numero === this.numero) {
         this.montrer([erreurBloc(texteErreur(erreur))], [bouton(t("import.assistant.retour"), () => this.etapeConfirmation())]);
       }

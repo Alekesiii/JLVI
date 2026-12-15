@@ -20,7 +20,7 @@
 //!   n'est pas directement dans `<racine>\copies-de-securite`, qui est un lien ou une jonction, qui contient un lien
 //!   ou une jonction, ou qui ne porte pas le marqueur `.jlvi-copie`.
 //!
-//! Rien n'est jamais écrasé : un dossier de destination ou `.partiel` déjà présent donne une erreur. Les liens
+//! Rien n'est jamais écrasé : un dossier de destination déjà présent donne une erreur. Les imports interrompus sont conservés à part. Les liens
 //! symboliques et les jonctions rencontrés dans une arborescence sont refusés, jamais suivis. Un lien ou une jonction
 //! à la place de `copies-de-securite` lui-même est refusé aussi ([`Erreur::DossierInstantanesLien`]) : rien n'y est
 //! écrit, listé, restauré ni supprimé, car il mènerait ailleurs que sous la racine (dossier du jeu, vraies
@@ -363,7 +363,7 @@ pub fn empreinte_arborescence(dossier: &Path) -> Result<Empreinte, Erreur> {
 ///
 /// `suivi(étape, fait, total)` est appelé avant chaque fichier, puis une fois à la fin de chaque étape
 /// (`fait == total`) ; il rend `ControlFlow::Break(())` pour arrêter. Après un arrêt ou un échec, `destination`
-/// n'existe pas et le dossier `.partiel` est laissé pour examen : un nouvel import refuse tant qu'il est là.
+/// n'existe pas et le dossier `.partiel` est laissé pour examen : un nouvel import le met de côté sans écraser ses fichiers.
 pub fn importer_sauvegardes<F>(source: &Path, destination: &Path, mut suivi: F) -> Result<RapportCopie, Erreur>
 where
     F: FnMut(Etape, u64, u64) -> ControlFlow<()>,
@@ -377,13 +377,57 @@ where
             source: source.to_path_buf(),
         });
     }
-    let partiel = chemin_partiel(&destination);
-    for chemin in [&destination, &partiel] {
-        if existe(chemin) {
-            return Err(Erreur::DejaPresent { chemin: chemin.clone() });
+    let identite = Sha256::digest(destination_resolue.to_string_lossy().to_lowercase().as_bytes());
+    let identite: String = identite.iter().map(|octet| format!("{octet:02x}")).collect();
+    let _verrou = crate::verrou::VerrouPartie::prendre(&format!(r"Local\JLVI.Import.{identite}")).map_err(|e| {
+        Erreur::Ecriture {
+            chemin: destination.clone(),
+            detail: match e {
+                crate::verrou::ErreurVerrou::Pris => textes::texte("import.occupe"),
+                _ => e.message(),
+            },
         }
+    })?;
+    if existe(&destination) {
+        return Err(Erreur::DejaPresent { chemin: destination });
     }
+    let partiel = chemin_partiel(&destination);
     verifier_conteneurs(source)?;
+    if existe(&partiel) {
+        // Never follow a link, move the source, or reuse any bytes of an interrupted copy.
+        let meta = fs::symlink_metadata(&partiel).map_err(|e| lecture_impossible(&partiel, &e))?;
+        #[cfg(windows)]
+        let lien = {
+            use std::os::windows::fs::MetadataExt;
+            meta.file_attributes() & 0x400 != 0
+        };
+        #[cfg(not(windows))]
+        let lien = meta.is_symlink();
+        if lien || !meta.is_dir() {
+            return Err(Erreur::DejaPresent { chemin: partiel });
+        }
+        let ancien = canonique(&partiel)?;
+        if source_resolue.starts_with(&ancien) || ancien.starts_with(&source_resolue) {
+            return Err(Erreur::DansLaSource {
+                chemin: partiel,
+                source: source.to_path_buf(),
+            });
+        }
+        let mut archive = None;
+        for i in 1..=9999 {
+            let mut nom = partiel.as_os_str().to_owned();
+            nom.push(format!("-{i}"));
+            let candidat = PathBuf::from(nom);
+            if !existe(&candidat) {
+                archive = Some(candidat);
+                break;
+            }
+        }
+        let archive = archive.ok_or_else(|| Erreur::DejaPresent {
+            chemin: partiel.clone(),
+        })?;
+        renommer(&partiel, &archive)?;
+    }
     let rapport = copier_verifie(source, &partiel, &mut suivi)?;
     // La copie est identique à la source relue pendant la copie ; elle est examinée de nouveau, au cas où la source
     // aurait changé entre le premier examen et la copie.
@@ -1197,6 +1241,35 @@ mod tests {
     }
 
     #[test]
+    fn import_concurrent_et_source_dans_partiel_refuses() {
+        let temp = DossierTemp::nouveau("double-import");
+        let source = temp.chemin().join("source");
+        fausse_source(&source);
+        let cible = temp.chemin().join("JLVI");
+        let partiel = chemin_partiel(&cible);
+        let mut tentative = false;
+        importer_sauvegardes(&source, &cible, |etape, _, _| {
+            if etape == Etape::Copie && !tentative {
+                tentative = true;
+                assert!(importer_sauvegardes(&source, &cible, continuer).is_err());
+                assert!(partiel.exists());
+            }
+            ControlFlow::Continue(())
+        })
+        .unwrap();
+        assert!(tentative && cible.is_dir());
+        let autre = temp.chemin().join("autre");
+        let dedans = chemin_partiel(&autre).join("source");
+        fausse_source(&dedans);
+        assert!(importer_sauvegardes(&dedans, &autre, continuer).is_err());
+        assert!(dedans.is_dir());
+        let dernier = temp.chemin().join("fichier");
+        fs::write(chemin_partiel(&dernier), b"garder").unwrap();
+        assert!(importer_sauvegardes(&source, &dernier, continuer).is_err());
+        assert_eq!(fs::read(chemin_partiel(&dernier)).unwrap(), b"garder");
+    }
+
+    #[test]
     fn import_interrompu_ne_laisse_aucun_profil_a_moitie_fait() {
         let temp = DossierTemp::nouveau("interrompu");
         let source = temp.chemin().join("source");
@@ -1220,10 +1293,18 @@ mod tests {
         assert_eq!(empreinte_arborescence(&source).unwrap(), empreinte_avant);
         assert_eq!(etat_disque(&source), disque_avant);
 
-        // Un nouvel import n'écrase pas le .partiel laissé, et ne crée toujours pas le profil.
-        let resultat = importer_sauvegardes(&source, &destination, continuer);
-        assert_eq!(resultat, Err(Erreur::DejaPresent { chemin: partiel }));
-        assert!(!destination.exists());
+        let avant = empreinte_arborescence(&partiel).unwrap();
+        let premier = destination.with_file_name("G7.partiel-1");
+        fs::create_dir(&premier).unwrap();
+        fs::write(premier.join("temoin"), b"conserver").unwrap();
+        importer_sauvegardes(&source, &destination, continuer).unwrap();
+        assert_eq!(fs::read(premier.join("temoin")).unwrap(), b"conserver");
+        assert_eq!(
+            empreinte_arborescence(&destination.with_file_name("G7.partiel-2")).unwrap(),
+            avant
+        );
+        assert!(!partiel.exists());
+        assert_eq!(empreinte_arborescence(&destination).unwrap(), empreinte_avant);
         assert_eq!(etat_disque(&source), disque_avant);
     }
 

@@ -1541,7 +1541,7 @@ dependencies = [
 
 [[package]]
 name = "jlvi-cli"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "jlvi-core",
  "windows-sys 0.61.2",
@@ -1549,7 +1549,7 @@ dependencies = [
 
 [[package]]
 name = "jlvi-core"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "jlvi-faux-larp",
  "libc",
@@ -1561,14 +1561,14 @@ dependencies = [
 
 [[package]]
 name = "jlvi-faux-larp"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "windows-sys 0.61.2",
 ]
 
 [[package]]
 name = "jlvi-ui"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "gtk",
  "jlvi-cli",

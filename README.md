@@ -8,7 +8,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Alekesiii/JLVI/releases/tag/launcher-v0.4.2"><img src="https://img.shields.io/github/v/release/Alekesiii/JLVI?label=version&color=d23a7a" alt="Latest version"></a>
+  <a href="https://github.com/Alekesiii/JLVI/releases/tag/launcher-v0.4.3"><img src="https://img.shields.io/github/v/release/Alekesiii/JLVI?label=version&color=d23a7a" alt="Latest version"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0--or--later-5b1a6e" alt="License: GPL-3.0-or-later"></a>
   <img src="https://img.shields.io/badge/platform-Windows%2010%20%7C%2011%20%C2%B7%20Linux-0078D6" alt="Platform: Windows 10 or 11, and Linux">
   <img src="https://img.shields.io/badge/graphics-NVIDIA%20%C2%B7%20AMD%20%C2%B7%20Intel-ff7a4f" alt="Graphics: NVIDIA, AMD and Intel">
@@ -17,7 +17,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Alekesiii/JLVI/releases/tag/launcher-v0.4.2"><img src="https://img.shields.io/badge/Download-latest%20release-d23a7a?style=for-the-badge" alt="Download the latest release"></a>
+  <a href="https://github.com/Alekesiii/JLVI/releases/tag/launcher-v0.4.3"><img src="https://img.shields.io/badge/Download-latest%20release-d23a7a?style=for-the-badge" alt="Download the latest release"></a>
   &nbsp;
   <a href="https://discord.gg/W9fQn59dgT"><img src="https://img.shields.io/badge/Join-Discord-5865F2?style=for-the-badge&logo=discord&logoColor=white" alt="Join the Discord"></a>
   &nbsp;
@@ -26,16 +26,20 @@
 
 <p align="center"><b>English</b> · <a href="README.fr.md">Français</a></p>
 
-### [Windows · Download JLVI 0.6.3 with launcher 0.4.2](https://github.com/Alekesiii/JLVI/releases/download/launcher-v0.4.2/JLVI-0.6.3-launcher-0.4.2-windows-x64.zip)
+### [Windows · Download JLVI 0.6.3 with launcher 0.4.3](https://github.com/Alekesiii/JLVI/releases/download/launcher-v0.4.3/JLVI-0.6.3-launcher-0.4.3-windows-x64.zip)
 
 1. Extract the full ZIP to a new folder on any drive and open `launcher\jlvi-lanceur.exe`. On first launch, review and save the proposed configuration.
 2. Click **Set up JLVI**. To fix an existing profile, open **Profiles**, select it and click **Connect this profile to JLVI**. This changes paths and engine references. Create a separate profile to keep old settings separate.
 3. Check the detected folder containing `jlvi.exe`, then choose the game and saves folders. If you have no saves, create a separate empty folder. Confirm, review and register the package, import a copy of your saves and run a dry run.
 4. For a local build, select your own complete package folder. The launcher calculates its hash. Published hashes verify official downloads.
 
+**First session or recovery** — Close Vodka, extract the complete ZIP into a new folder and open the launcher from there. In **Profiles**, select the existing profile, choose **Connect this profile to JLVI** and point it to the new package. Review the files and click **Register the package…**. If the save copy is missing, retry importing into that profile. Interrupted copies are preserved under numbered names such as `JLVI.partiel-1`. Resolve any other refusals first, then choose **Play anyway…** for initial shader compilation.
+
+The Windows ZIP includes Microsoft D3D12Core.dll (Agility SDK 1.620.2). Use and redistribution of this component require agreement to the Microsoft terms in D3D12/LICENSE.txt.
+
 **Save import** — Select the save source, then the JLVI and game folders. Review both paths before copying. No specific drive is required.
 
-**Windows notice** — Antivirus engines flagged the 0.4.0 launcher and setup program. Avoid both files pending review. Version 0.4.2 is unsigned. SHA-256 checksums verify download integrity and do not guarantee safety.
+**Windows notice** — Antivirus engines flagged the 0.4.0 launcher and setup program. Avoid both files pending review. Version 0.4.3 is unsigned. SHA-256 checksums verify download integrity and do not guarantee safety.
 
 JLVI lets one current-generation Xbox Series title, made with the Microsoft GDK, run on a PC from a copy of that title which you own. Two programs share this repository:
 
@@ -60,17 +64,17 @@ The layer descends from vodka by skuza, a member of the larp family, and JLVI 0.
 
 ### Windows
 
-1. **Download and check.** On the [Releases](https://github.com/Alekesiii/JLVI/releases) page, take `JLVI-0.6.3-launcher-0.4.2-windows-x64.zip` and `SHA256SUMS.txt` from the same release, then compare them in PowerShell. Discard any file whose hash differs.
+1. **Download and check.** On the [Releases](https://github.com/Alekesiii/JLVI/releases) page, take `JLVI-0.6.3-launcher-0.4.3-windows-x64.zip` and `SHA256SUMS.txt` from the same release, then compare them in PowerShell. Discard any file whose hash differs.
 
    ```powershell
-   Get-FileHash -Algorithm SHA256 .\JLVI-0.6.3-launcher-0.4.2-windows-x64.zip
+   Get-FileHash -Algorithm SHA256 .\JLVI-0.6.3-launcher-0.4.3-windows-x64.zip
    ```
 
 2. **Extract to a folder of your own**, for example `C:\JLVI\`: not inside the title folder, not under `Program Files`, not on a network drive. The layer `jlvi.exe` sits at the root of the archive and the launcher in `launcher\`.
 3. **Add the prerequisites.** Get the Microsoft Visual C++ 2015-2022 Redistributable (x64), then fetch the third-party runtimes. The script takes each one from its publisher and checks the SHA-256 digest pinned in it.
 
    ```powershell
-   powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\get-runtimes.ps1 -Components D3D12,DLSS,Streamline,FSR,SDL3
+   powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\get-runtimes.ps1 -Components DLSS,Streamline,FSR,SDL3
    ```
 
 4. **Open the launcher** (`launcher\jlvi-lanceur.exe`). It surveys the PC read-only, proposes settings and a graphics quality for your hardware, and asks for your title folder and the layer folder. Your saves are copied, checked, and the title plays on that copy. Coming from another launcher? Its import assistant brings your saves over.

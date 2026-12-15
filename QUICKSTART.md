@@ -54,7 +54,7 @@ The programs are not code-signed: if Windows SmartScreen shows "Windows protecte
 
    ```powershell
    cd C:\JLVI\JLVI-0.6.3
-   powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\get-runtimes.ps1 -Components D3D12,DLSS,Streamline,FSR,SDL3
+   powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\get-runtimes.ps1 -Components DLSS,Streamline,FSR,SDL3
    ```
 
    `D3D12` (Direct3D 12 Agility SDK) and `DLSS` are needed for the protocol below; `SDL3` is for game controllers.
@@ -63,7 +63,11 @@ The programs are not code-signed: if Windows SmartScreen shows "Windows protecte
 
 ### 3. Set up your profile
 
-**Launcher 0.4.2 for Windows** — Open `launcher\jlvi-lanceur.exe`, review and save the proposed configuration, then click **Set up JLVI**. Select the folder containing `jlvi.exe`, your game folder and the source of your saves. For a fresh start, select a separate empty folder.
+**First session or recovery** — Close Vodka, extract the complete ZIP into a new folder and open the launcher from there. In **Profiles**, select the existing profile, choose **Connect this profile to JLVI** and point it to the new package. Review the files and click **Register the package…**. If the save copy is missing, retry importing into that profile. Interrupted copies are preserved under numbered names such as `JLVI.partiel-1`. Resolve any other refusals first, then choose **Play anyway…** for initial shader compilation.
+
+The Windows ZIP includes Microsoft D3D12Core.dll (Agility SDK 1.620.2). Use and redistribution of this component require agreement to the Microsoft terms in D3D12/LICENSE.txt.
+
+**Launcher 0.4.3 for Windows** — Open `launcher\jlvi-lanceur.exe`, review and save the proposed configuration, then click **Set up JLVI**. Select the folder containing `jlvi.exe`, your game folder and the source of your saves. For a fresh start, select a separate empty folder.
 
 Already have a profile pointing to the wrong drive? Go to **Profiles**, select it and click **Connect this profile to JLVI**. Check the three folders before confirming. This updates the package settings and reads the hash of your own executable. Only use a trusted download or your own build. Review the package before registering it, import your saves if needed and run a dry run. Existing saves are left in place.
 

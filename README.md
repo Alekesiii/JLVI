@@ -464,8 +464,13 @@ cargo build -p larp
 $env:RUSTFLAGS = '-C target-cpu=x86-64-v3'; cargo build --release -p larp
 # release package and SHA256SUMS.txt in dist\
 .\scripts\build-release.ps1
-# launcher
-cd lanceur; cargo build --workspace
+# launcher (Node.js 22 + pnpm)
+Set-Location lanceur
+pnpm --dir ui install --frozen-lockfile
+if ($LASTEXITCODE) { throw 'pnpm install' }
+pnpm --dir ui run build
+if ($LASTEXITCODE) { throw 'pnpm build' }
+cargo build --workspace --locked
 ```
 
 Tests: `cargo test --workspace` at the root for the layer (the proof run of the final 0.6.3 commit passed 2,698 tests), and in `lanceur/` for the launcher, where `outils\tester-tout.ps1` adds the acceptance, privacy and security checks.

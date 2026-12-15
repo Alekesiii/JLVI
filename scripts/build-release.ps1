@@ -7,11 +7,13 @@ compiled into it (apps/larp/build.rs). Before and after zipping, the script chec
 executable carries that ID, so an executable left over from an earlier build or another
 target folder can never be packaged (vodka v0.4.14 shipped a stale executable that way). It
 also refuses a checkout with uncommitted changes and versions that disagree between the
-workspace Cargo.toml and CHANGELOG.md.
-The JLVI launcher lives in its own repository and is not built or packaged here.
+JLVI_VERSION constant and the latest JLVI entry in CHANGELOG.md.
+The JLVI launcher lives in lanceur/ and is not built or packaged here.
 The package holds JLVI's own files only: never a game file, save, cache or asset.
 .PARAMETER TargetDir
 Cargo output directory. Defaults to CARGO_TARGET_DIR, then the checkout's target directory.
+.PARAMETER CheckVersion
+Validate the JLVI version and exit without building or packaging.
 .PARAMETER SkipBuild
 Packages an existing build. It must carry a build ID of the current commit, from a run of
 this script.
@@ -23,6 +25,7 @@ Packages a checkout with uncommitted changes to tracked files (test builds only)
 [CmdletBinding()]
 param(
     [string]$TargetDir = $env:CARGO_TARGET_DIR,
+    [switch]$CheckVersion,
     [switch]$SkipBuild,
     [switch]$AllowDirty,
     [switch]$Help
@@ -122,16 +125,17 @@ if ($dirty -and -not $AllowDirty) {
     throw "The checkout has uncommitted changes:`n$($dirty -join "`n")`nCommit them or pass -AllowDirty."
 }
 
-# One version everywhere: the workspace's (Cargo.toml [workspace.package]) and the newest
-# CHANGELOG.md entry's.
-$version = ([regex]::Match((Get-Content -Raw -LiteralPath (Join-Path $repo 'Cargo.toml')),
-    '(?ms)^\[workspace\.package\].*?^version\s*=\s*"([^"]+)"')).Groups[1].Value
-$versions = [ordered]@{
-    'Cargo.toml' = $version
-    'CHANGELOG.md' = ([regex]::Match((Get-Content -Raw -LiteralPath (Join-Path $repo 'CHANGELOG.md')), '(?m)^## (\d+\.\d+\.\d+)')).Groups[1].Value
+# The workspace and upstream changelog entries have independent versions.
+$source = Get-Content -Raw -LiteralPath (Join-Path $repo 'apps\larp\src\main.rs')
+$changelog = Get-Content -Raw -LiteralPath (Join-Path $repo 'CHANGELOG.md')
+$version = [regex]::Match($source, '(?m)^const JLVI_VERSION:\s*&str\s*=\s*"(\d+\.\d+\.\d+)";').Groups[1].Value
+$documented = [regex]::Match($changelog, '(?m)^## JLVI (\d+\.\d+\.\d+)(?=\s|$)').Groups[1].Value
+if (-not $version -or $version -ne $documented) {
+    throw "Versions disagree: JLVI_VERSION=$version, CHANGELOG.md (JLVI)=$documented."
 }
-if (-not $version -or @($versions.Values | Select-Object -Unique).Count -ne 1) {
-    throw "Versions disagree: $(($versions.GetEnumerator() | ForEach-Object { "$($_.Key)=$($_.Value)" }) -join ', ')."
+if ($CheckVersion) {
+    Write-Output "JLVI $version"
+    return
 }
 
 $exe = Join-Path $TargetDir "$targetTriple\release\jlvi.exe"

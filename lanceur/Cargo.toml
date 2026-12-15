@@ -13,14 +13,14 @@ resolver = "3"
 members = ["jlvi-core", "jlvi-cli", "jlvi-faux-larp", "jlvi-ui"]
 
 [workspace.package]
-version = "0.4.1"
+version = "0.4.2"
 edition = "2024"
 rust-version = "1.98"
 license = "GPL-3.0-or-later"
 publish = false
 
 [workspace.dependencies]
-jlvi-core = { path = "jlvi-core", version = "0.4.1" }
+jlvi-core = { path = "jlvi-core", version = "0.4.2" }
 serde = { version = "1.0.217", features = ["derive"] }
 serde_json = "1.0.137"
 # SHA-256 en flux, sans fonction par défaut (ni « alloc » ni « oid ») : seulement le calcul (T13, T14).

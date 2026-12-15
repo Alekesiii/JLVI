@@ -73,6 +73,8 @@ fn demande(source: DemandeSource, profil: Option<&str>, nouveau: Option<(&str, &
         source,
         profil: profil.map(str::to_owned),
         nouveau: nouveau.map(|(modele, nom)| DemandeNouveauProfil {
+            paquet: None,
+            jeu: None,
             modele: modele.to_owned(),
             nom: nom.to_owned(),
             libelle: String::new(),
@@ -385,4 +387,27 @@ fn source_par_une_jonction_refusee() {
     assert!(!installation.copie().exists());
     commun::jonction::retirer(&jonction);
     assert_eq!(commun::etat_arborescence(&vraie), avant);
+}
+
+#[test]
+fn import_local_sans_modele_ni_disque_impose() {
+    let (installation, larp, sources) = installation_avec_source("import-guide");
+    let contexte = contexte(&installation);
+    let mut requete = demande(trouvee(0, &larp), None, Some(("jlvi", "LOCAL")));
+    let paquet = installation.dossier.join("mon paquet");
+    let jeu = installation.dossier.join("mon jeu");
+    for dossier in [&paquet, &jeu] {
+        std::fs::create_dir(dossier).unwrap();
+    }
+    std::fs::write(paquet.join("jlvi.exe"), b"test").unwrap();
+    requete.nouveau.as_mut().unwrap().paquet = Some(paquet.display().to_string());
+    requete.nouveau.as_mut().unwrap().jeu = Some(jeu.display().to_string());
+    assert!(faire(&contexte, &requete, &sources).is_err());
+    assert!(!installation.racine.join("profils/local.json").exists());
+    std::fs::write(jeu.join("game_scarlett_master.exe"), b"test").unwrap();
+    let resultat = faire(&contexte, &requete, &sources).unwrap();
+    assert_eq!(resultat.etat, "fait", "{resultat:?}");
+    let (profil, config) = trouver_profil(&contexte, "LOCAL").unwrap();
+    assert_eq!(profil.dossier_jeu().unwrap(), jeu);
+    assert!(profil.chemin_donnees(&config.racine).join("7952987A/saves").is_dir());
 }

@@ -91,7 +91,11 @@ pub const CLES_IMPORT: &[&str] = &[
     "import.assistant.proposition",
     "import.assistant.plus_tard",
     "import.assistant.choix_profil",
-    "profils.creation.modele",
+    "assistant.browse",
+    "assistant.paquet",
+    "assistant.jeu",
+    "assistant.paquet_error",
+    "assistant.jeu_error",
     "profils.creation.nom",
     "profils.creation.libelle",
     "commun.annuler",
@@ -189,6 +193,8 @@ pub struct DemandeSource {
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DemandeNouveauProfil {
+    pub paquet: Option<String>,
+    pub jeu: Option<String>,
     pub modele: String,
     pub nom: String,
     pub libelle: String,
@@ -420,6 +426,48 @@ fn vers_nouveau_profil(
     demande: &DemandeNouveauProfil,
     source: &SourceTrouvee,
 ) -> Result<ResultatImportVue, String> {
+    if demande.modele == "jlvi" {
+        use crate::commandes_gestion::assistant_dossiers;
+        use crate::commandes_parametres::{Demande, faire};
+        let paquet = assistant_dossiers("paquet".into(), demande.paquet.clone())
+            .ok_or_else(|| texte("assistant.paquet_error"))?;
+        let jeu = assistant_dossiers("jeu".into(), demande.jeu.clone()).ok_or_else(|| texte("assistant.jeu_error"))?;
+        let nom = demande.nom.trim();
+        nouveaux_profils::verifier_nom(nom, &config.dossier_profils())?;
+        let copie = config.racine.join("donnees").join(nom);
+        if existe(&copie) {
+            return Err(texte_avec(
+                "import.assistant.copie_nouveau_existe",
+                &[("profil", nom), ("dossier", &copie.display().to_string())],
+            ));
+        }
+        let fichier = contexte
+            .config
+            .as_ref()
+            .ok_or_else(|| texte_avec("erreur.interne", &[("detail", "jlvi.json")]))?;
+        let nouveau = jlvi_core::edition::NouveauProfil {
+            nom: nom.to_owned(),
+            libelle: texte_recu(&demande.libelle)
+                .ok()
+                .filter(|v| !v.is_empty())
+                .map(str::to_owned),
+            paquet,
+            exe: Some("jlvi.exe".into()),
+            famille: Some("jlvi".into()),
+            sha256: None,
+            jeu: Some(jeu),
+            source_des_sauvegardes: source.dossier.display().to_string(),
+        };
+        faire(fichier, Demande::CreerProfil(nouveau)).map_err(|e| e.message)?;
+        return importer_sauvegardes_de(contexte, nom)
+            .map(|import| fait(nom.to_owned(), import.lignes))
+            .map_err(|refus| {
+                texte_avec(
+                    "import.assistant.cree_import_refuse",
+                    &[("profil", nom), ("raison", &refus)],
+                )
+            });
+    }
     let modele = modele_par_identifiant(config, &demande.modele)?;
     let nom = demande.nom.trim();
     let dossier_profils = config.dossier_profils();

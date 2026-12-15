@@ -57,7 +57,7 @@ interface ResultatImportVue {
 /** Le profil qui reçoit les sauvegardes : existant, ou nouveau. */
 type Cible =
   | { genre: "profil"; profil: ProfilImportVue }
-  | { genre: "nouveau"; modele: string; libelleModele: string; nom: string; libelle: string };
+  | { genre: "nouveau"; paquet: string; jeu: string; nom: string; libelle: string };
 
 let textes: Promise<void> | null = null;
 /** La proposition a été écartée (« Plus tard ») ou l'assistant ouvert : elle ne revient pas dans cette session. */
@@ -312,11 +312,19 @@ class Assistant {
     });
     choix.append(radio("import-profil-nouveau", null, el("strong", null, t("import.assistant.nouveau"))));
 
-    // Champs du nouveau profil, comme « Nouveau profil… » de la page Profils.
-    const modele = el("select", { id: "import-modele" });
-    for (const option of vue.modeles.modeles) {
-      modele.append(el("option", { value: option.identifiant }, option.libelle));
-    }
+    const paquet = el("input", { id: "import-paquet", type: "text", spellcheck: "false" });
+    const jeu = el("input", { id: "import-jeu", type: "text", spellcheck: "false" });
+    const dossier = (action: string, chemin: string | null = null) =>
+      appeler<string | null>("assistant_dossiers", { action, chemin });
+    const parcourir = (entree: HTMLInputElement): HTMLElement =>
+      el("div", "ligne", entree, bouton(t("assistant.browse"), () => {
+        void dossier("parcourir").then((value) => {
+          if (value) entree.value = value;
+        }).catch((e: unknown) => retour.replaceChildren(erreurBloc(texteErreur(e))));
+      }, "btn", "dossier"));
+    void dossier("detecter").then((value) => {
+      if (value && !paquet.value) paquet.value = value;
+    }).catch(() => undefined);
     const nom = el("input", { id: "import-nom", type: "text", maxlength: "32", autocomplete: "off", spellcheck: "false" });
     const libelle = el("input", { id: "import-libelle", type: "text", maxlength: "200", autocomplete: "off" });
     const champ = (id: string, texte: string, entree: HTMLElement): HTMLElement =>
@@ -327,20 +335,21 @@ class Assistant {
       el(
         "dl",
         "fiche serree",
-        champ("import-modele", t("profils.creation.modele"), modele),
+        champ(paquet.id, t("assistant.paquet"), parcourir(paquet)),
+        champ(jeu.id, t("assistant.jeu"), parcourir(jeu)),
         champ("import-nom", t("profils.creation.nom"), nom),
         champ("import-libelle", t("profils.creation.libelle"), libelle),
       ),
-      el("p", "sous", vue.modeles.aide),
+
     );
     const retour = el("div", { "aria-live": "polite" });
 
-    // Choix de départ : le choix précédent, sinon le premier profil sans copie, sinon un nouveau profil.
+    // Choix de départ : le choix précédent, sinon un nouveau profil indépendant.
     const precedent = this.cible;
     const depart =
       radios.find((r) =>
         precedent === null
-          ? r.profil !== null && !r.profil.copie_existe
+          ? r.profil === null
           : precedent.genre === "profil"
             ? r.profil?.nom === precedent.profil.nom
             : r.profil === null,
@@ -349,11 +358,16 @@ class Assistant {
       depart.radio.checked = true;
     }
     if (precedent?.genre === "nouveau") {
-      if (precedent.modele !== "") {
-        modele.value = precedent.modele;
-      }
+      paquet.value = precedent.paquet;
+      jeu.value = precedent.jeu;
       nom.value = precedent.nom;
       libelle.value = precedent.libelle;
+    }
+    if (!nom.value) {
+      let n = 1;
+      const noms = new Set(vue.profils.map((p) => p.nom.toUpperCase()));
+      while (noms.has(n === 1 ? "JLVI" : "JLVI-" + n)) n++;
+      nom.value = n === 1 ? "JLVI" : "JLVI-" + n;
     }
     const suivreChoix = (): void => {
       nouveau.hidden = !radios.some((r) => r.radio.checked && r.profil === null);
@@ -386,8 +400,22 @@ class Assistant {
             nom.focus();
             return;
           }
-          const libelleModele = modele.selectedOptions[0]?.textContent ?? modele.value;
-          this.cible = { genre: "nouveau", modele: modele.value, libelleModele, nom: nom.value.trim(), libelle: libelle.value };
+          const numero = this.numero;
+          suivant.disabled = true;
+          void Promise.all([dossier("paquet", paquet.value.trim()), dossier("jeu", jeu.value.trim())])
+            .then(([pkg, game]) => {
+              if (numero !== this.numero || !coche.radio.checked) return;
+              if (!pkg || !game) {
+                retour.replaceChildren(erreurBloc(!pkg ? t("assistant.paquet_error") : t("assistant.jeu_error")));
+                (!pkg ? paquet : jeu).focus();
+                return;
+              }
+              this.cible = { genre: "nouveau", paquet: pkg, jeu: game, nom: nom.value.trim(), libelle: libelle.value };
+              this.etapeConfirmation();
+            })
+            .catch((e: unknown) => retour.replaceChildren(erreurBloc(texteErreur(e))))
+            .finally(() => { suivant.disabled = false; });
+          return;
         } else if (coche.profil.copie_existe) {
           // Jamais d'écrasement : nouveau profil ou annulation.
           retour.replaceChildren(this.copieExiste(coche.profil.nom, coche.profil.copie, choisirNouveau));
@@ -443,7 +471,7 @@ class Assistant {
         ? tv("import.assistant.vers_profil", { profil: cible.profil.nom, destination: cible.profil.copie })
         : tv("import.assistant.vers_nouveau", {
             profil: cible.nom,
-            libelle: cible.libelleModele,
+            libelle: cible.paquet + " · " + cible.jeu,
             destination: `${vue.dossier_des_copies}\\${cible.nom}`,
           });
     this.montrer(
@@ -481,7 +509,7 @@ class Assistant {
         demande: {
           source: { rang: source.rang, dossier: source.dossier },
           profil: cible.genre === "profil" ? cible.profil.nom : null,
-          nouveau: cible.genre === "nouveau" ? { modele: cible.modele, nom: cible.nom, libelle: cible.libelle } : null,
+          nouveau: cible.genre === "nouveau" ? { modele: "jlvi", paquet: cible.paquet, jeu: cible.jeu, nom: cible.nom, libelle: cible.libelle } : null,
         },
       });
     } catch (erreur: unknown) {
@@ -501,7 +529,7 @@ class Assistant {
           bouton(
             t("import.assistant.nouveau"),
             () => {
-              this.cible = { genre: "nouveau", modele: "", libelleModele: "", nom: "", libelle: "" };
+              this.cible = { genre: "nouveau", paquet: "", jeu: "", nom: "", libelle: "" };
               this.etapeProfil();
             },
             "btn btn-primaire",

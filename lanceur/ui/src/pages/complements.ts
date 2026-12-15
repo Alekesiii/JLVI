@@ -939,6 +939,7 @@ async function formulaireCreation(): Promise<void> {
     dialogue(t("profils.creation.titre"), [erreurBloc(messageErreur(erreur))], null);
     return;
   }
+  if (!modeles.modeles.length) { void assistant(); return; }
   const modele = liste(
     "nouveau-modele",
     modeles.modeles.map((choix) => ({ valeur: choix.identifiant, texte: choix.libelle })),

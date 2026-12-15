@@ -266,7 +266,7 @@ pub struct CopieAssainieVue {
 /// Un modèle de nouveau profil.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ModeleVue {
-    /// `profil:<nom>` ou `exemple:<identifiant>`.
+    /// `profil:<nom>`.
     pub identifiant: String,
     pub libelle: String,
 }
@@ -376,7 +376,7 @@ pub async fn copie_assainie(jouer: tauri::State<'_, EtatJouer>, journal: String)
     en_tache_de_fond(move || copier_assaini(&contexte, &journal, &Identite::de_la_session())).await
 }
 
-/// Modèles d'un nouveau profil : profils de la racine, puis exemples du dépôt.
+/// Modèles d'un nouveau profil : profils de la racine uniquement.
 #[tauri::command]
 pub async fn modeles_de_profil(jouer: tauri::State<'_, EtatJouer>) -> Result<ModelesVue, String> {
     let contexte = jouer.contexte().clone();
@@ -776,12 +776,11 @@ fn lire_debut_et_fin(chemin: &Path) -> io::Result<(String, Option<u64>)> {
 
 /// Préfixes des identifiants de modèle.
 const MODELE_PROFIL: &str = "profil:";
-const MODELE_EXEMPLE: &str = "exemple:";
 
-/// Profils valides de la racine, puis exemples du dépôt.
+/// Profils locaux uniquement.
 pub fn modeles(contexte: &Contexte) -> Result<ModelesVue, String> {
     let config = contexte.charger_config()?;
-    let mut modeles: Vec<ModeleVue> = profils_de_la_racine(&config)?
+    let modeles: Vec<ModeleVue> = profils_de_la_racine(&config)?
         .into_iter()
         .map(|profil| ModeleVue {
             identifiant: format!("{MODELE_PROFIL}{}", profil.nom),
@@ -791,17 +790,6 @@ pub fn modeles(contexte: &Contexte) -> Result<ModelesVue, String> {
             ),
         })
         .collect();
-    modeles.extend(
-        nouveaux_profils::exemples()
-            .into_iter()
-            .map(|(identifiant, profil)| ModeleVue {
-                identifiant: format!("{MODELE_EXEMPLE}{identifiant}"),
-                libelle: texte_avec(
-                    "profils.creation.exemple",
-                    &[("libelle", &format!("{} — {}", profil.nom, profil.libelle))],
-                ),
-            }),
-    );
     Ok(ModelesVue {
         modeles,
         aide: texte_avec(
@@ -814,7 +802,7 @@ pub fn modeles(contexte: &Contexte) -> Result<ModelesVue, String> {
     })
 }
 
-/// Le profil modèle `profil:<nom>` (de la racine) ou `exemple:<identifiant>` (du dépôt), reçu de la page.
+/// Le profil modèle `profil:<nom>` (de la racine), reçu de la page.
 pub fn modele_par_identifiant(config: &config::Config, modele: &str) -> Result<profils::Profil, String> {
     let modele = texte_recu(modele)?;
     let inconnu = || texte_avec("refus.modele_inconnu", &[("profil", &affichable(modele))]);
@@ -823,18 +811,12 @@ pub fn modele_par_identifiant(config: &config::Config, modele: &str) -> Result<p
             .into_iter()
             .find(|profil| profil.nom.eq_ignore_ascii_case(nom_modele))
             .ok_or_else(inconnu)
-    } else if let Some(identifiant) = modele.strip_prefix(MODELE_EXEMPLE) {
-        nouveaux_profils::exemples()
-            .into_iter()
-            .find(|(exemple, _)| *exemple == identifiant)
-            .map(|(_, profil)| profil)
-            .ok_or_else(inconnu)
     } else {
         Err(inconnu())
     }
 }
 
-/// Crée le profil `nom` d'après le modèle `modele` (`profil:<nom>` ou `exemple:<identifiant>`).
+/// Crée le profil `nom` d'après le modèle `modele` (`profil:<nom>`).
 pub fn creer(contexte: &Contexte, modele: &str, nom: &str, libelle: &str) -> Result<ProfilCreeVue, String> {
     let config = contexte.charger_config()?;
     let (nom, libelle) = (nom.trim(), texte_recu(libelle).unwrap_or_default());

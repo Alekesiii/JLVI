@@ -8,7 +8,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Alekesiii/JLVI/releases/latest"><img src="https://img.shields.io/github/v/release/Alekesiii/JLVI?label=version&color=d23a7a" alt="Dernière version"></a>
+  <a href="https://github.com/Alekesiii/JLVI/releases/tag/launcher-v0.4.2"><img src="https://img.shields.io/github/v/release/Alekesiii/JLVI?label=version&color=d23a7a" alt="Dernière version"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/licence-GPL--3.0--or--later-5b1a6e" alt="Licence : GPL-3.0-or-later"></a>
   <img src="https://img.shields.io/badge/plateforme-Windows%2010%20%7C%2011%20%C2%B7%20Linux-0078D6" alt="Plateforme : Windows 10 ou 11, et Linux">
   <img src="https://img.shields.io/badge/cartes-NVIDIA%20%C2%B7%20AMD%20%C2%B7%20Intel-ff7a4f" alt="Cartes graphiques : NVIDIA, AMD et Intel">
@@ -17,7 +17,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Alekesiii/JLVI/releases/latest"><img src="https://img.shields.io/badge/T%C3%A9l%C3%A9charger-derni%C3%A8re%20version-d23a7a?style=for-the-badge" alt="Télécharger la dernière version"></a>
+  <a href="https://github.com/Alekesiii/JLVI/releases/tag/launcher-v0.4.2"><img src="https://img.shields.io/badge/T%C3%A9l%C3%A9charger-derni%C3%A8re%20version-d23a7a?style=for-the-badge" alt="Télécharger la dernière version"></a>
   &nbsp;
   <a href="https://discord.gg/W9fQn59dgT"><img src="https://img.shields.io/badge/Rejoindre-Discord-5865F2?style=for-the-badge&logo=discord&logoColor=white" alt="Rejoindre le Discord"></a>
   &nbsp;
@@ -26,14 +26,16 @@
 
 <p align="center"><a href="README.md">English</a> · <b>Français</b></p>
 
-### [Windows · Télécharger JLVI 0.6.3 avec le lanceur 0.4.1](https://github.com/Alekesiii/JLVI/releases/download/launcher-v0.4.1/JLVI-0.6.3-launcher-0.4.1-windows-x64.zip)
+### [Windows · Télécharger JLVI 0.6.3 avec le lanceur 0.4.2](https://github.com/Alekesiii/JLVI/releases/download/launcher-v0.4.2/JLVI-0.6.3-launcher-0.4.2-windows-x64.zip)
 
 1. Extrayez le ZIP complet dans un nouveau dossier sur le disque de votre choix. Ouvrez `launcher\jlvi-lanceur.exe`. Au premier démarrage, vérifiez et enregistrez la configuration proposée.
 2. Cliquez sur **Configurer JLVI**. Pour corriger un profil existant, ouvrez **Profils**, sélectionnez le profil et cliquez sur **Relier ce profil à JLVI**. Cette action met à jour les chemins et les références du moteur. Choisissez un nouveau profil si vous souhaitez conserver les anciens réglages séparément.
 3. Vérifiez le dossier détecté contenant `jlvi.exe`, puis choisissez le dossier du jeu et celui des sauvegardes. Sans sauvegarde, créez un dossier vide distinct. Validez, vérifiez le paquet avant de l’enregistrer et importez une copie des sauvegardes. Lancez un essai à blanc.
 4. Si vous compilez vous-même, sélectionnez le dossier de votre propre paquet complet. Le lanceur calcule son empreinte. Les empreintes publiées servent à vérifier les téléchargements officiels.
 
-Les liens de la version 0.6.3 d’origine plus bas incluent le lanceur 0.4.0.
+**Import de sauvegardes** — Sélectionnez votre source puis choisissez le dossier de JLVI et celui du jeu. Vérifiez les chemins avant de copier. Aucun lecteur particulier n’est requis.
+
+**Alerte Windows** — Des moteurs antivirus ont signalé le lanceur et le programme d’installation 0.4.0. Évitez ces deux fichiers en attendant l’analyse. La version 0.4.2 est non signée. Les empreintes SHA-256 permettent de vérifier les fichiers téléchargés sans garantir leur innocuité.
 
 JLVI fait tourner, sur un PC, un titre Xbox Series de la génération actuelle, conçu avec le GDK de Microsoft, à partir d'une copie de ce titre qui vous appartient. Deux programmes partagent ce dépôt :
 
@@ -58,10 +60,10 @@ La couche descend de vodka, de skuza, un membre de la famille larp, et JLVI 0.6.
 
 ### Windows
 
-1. **Télécharger et vérifier.** Sur la page [Releases](https://github.com/Alekesiii/JLVI/releases), prenez `JLVI-<version>-windows-x64.zip` et `SHA256SUMS.txt` de la même version, puis comparez-les dans PowerShell. Jetez tout fichier dont l'empreinte diffère.
+1. **Télécharger et vérifier.** Sur la page [Releases](https://github.com/Alekesiii/JLVI/releases), prenez `JLVI-0.6.3-launcher-0.4.2-windows-x64.zip` et `SHA256SUMS.txt` de la même version, puis comparez-les dans PowerShell. Jetez tout fichier dont l'empreinte diffère.
 
    ```powershell
-   Get-FileHash -Algorithm SHA256 .\JLVI-<version>-windows-x64.zip
+   Get-FileHash -Algorithm SHA256 .\JLVI-0.6.3-launcher-0.4.2-windows-x64.zip
    ```
 
 2. **Extraire dans un dossier à vous**, par exemple `C:\JLVI\` : pas dans le dossier du titre, pas sous `Program Files`, pas sur un lecteur réseau. La couche `jlvi.exe` est à la racine de l'archive et le lanceur dans `launcher\`.

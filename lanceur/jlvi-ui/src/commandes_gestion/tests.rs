@@ -398,7 +398,10 @@ fn nouveau_profil_depuis_un_profil_ou_un_exemple() {
         .map(|modele| modele.identifiant.as_str())
         .collect();
     assert_eq!(identifiants[0], "profil:TEST");
-    assert!(identifiants.contains(&"exemple:g7"), "{identifiants:?}");
+    assert!(
+        !identifiants.iter().any(|id| id.starts_with("exemple:")),
+        "{identifiants:?}"
+    );
     assert!(modeles.modeles[0].libelle.contains("Profil de test"));
     assert!(modeles.aide.contains("donnees"), "{}", modeles.aide);
 
@@ -408,28 +411,18 @@ fn nouveau_profil_depuis_un_profil_ou_un_exemple() {
     let relu = profils::lire_profil(Path::new(&cree.fichier)).unwrap();
     assert_eq!(relu.libelle, "Deuxième profil");
     assert_eq!(relu.donnees, nouveaux_profils::DONNEES_NOUVEAU_PROFIL);
-    let depuis_exemple = creer(&contexte, "exemple:g7", "G8", "").unwrap();
-    assert_eq!(
-        depuis_exemple.fichier,
-        installation
-            .racine
-            .join("profils")
-            .join("g8.json")
-            .display()
-            .to_string()
-    );
-
-    // Les trois profils sont valides, chacun sur sa copie.
+    assert!(creer(&contexte, "exemple:g7", "G8", "").is_err());
+    // An example can never create a profile, even through a stale UI.
     let lecture = profils::lire_dossier(&installation.racine.join("profils"), Some(&installation.racine)).unwrap();
-    assert_eq!(lecture.profils.len(), 3, "{:?}", lecture.erreurs);
+    assert_eq!(lecture.profils.len(), 2, "{:?}", lecture.erreurs);
 
     for (modele, nom) in [
         ("exemple:inconnu", "G9"),
         ("profil:ABSENT", "G9"),
         ("autre", "G9"),
         ("exemple:g7", "G8"),
-        ("exemple:g7", "nom invalide"),
-        ("exemple:g7", "NUL"),
+        ("profil:TEST", "nom invalide"),
+        ("profil:TEST", "NUL"),
     ] {
         let refus = creer(&contexte, modele, nom, "").unwrap_err();
         assert!(refus.starts_with("Refus"), "{modele} {nom} : {refus}");
@@ -596,9 +589,12 @@ fn sauvegardes_trouvees_choisies_puis_importees() {
     let source_avant = commun::etat_arborescence(&larp);
     let import = importer_sauvegardes_de(&contexte, PROFIL).unwrap();
     assert!(
-        import.lignes.iter().any(|ligne| ligne.contains(&jlvi_core::sources_sauvegardes::resume(
-            &jlvi_core::examen_sauvegardes::examiner(&larp).unwrap()
-        ))),
+        import
+            .lignes
+            .iter()
+            .any(|ligne| ligne.contains(&jlvi_core::sources_sauvegardes::resume(
+                &jlvi_core::examen_sauvegardes::examiner(&larp).unwrap()
+            ))),
         "{import:?}"
     );
     assert!(installation.copie().join("7952987A").join("saves").is_dir());

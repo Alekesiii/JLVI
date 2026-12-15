@@ -6,6 +6,9 @@
 //! témoins et authentification coupés. Une redirection est rendue à l'appelant ([`super::obtenir`]), qui contrôle la
 //! nouvelle adresse avant de la demander. Seul le verbe GET est employé, sans corps ; les en-têtes envoyés sont
 //! l'agent `JLVI-lanceur/<version>` et ceux que l'API de GitHub demande. Rien d'autre n'est envoyé.
+//!
+//! Sous Linux, la même requête passe par `curl` (module `natif` de Linux, plus bas) : aucune crate réseau non plus,
+//! mêmes adresses contrôlées par [`super::adresse_autorisee`] avant chaque requête, mêmes limites.
 
 use std::io::Write;
 
@@ -248,8 +251,182 @@ mod natif {
     }
 }
 
+/// Sous Linux : la même requête par `curl` (la pile HTTPS du système, comme WinHTTP sous Windows), lancé par son nom
+/// avec des arguments fixes. `-q` en premier : aucun fichier `.curlrc` n'est lu. HTTPS seulement (`--proto =https`),
+/// TLS 1.2 au moins, certificats vérifiés par curl (aucune option ne relâche la vérification), aucune redirection
+/// suivie (la redirection est rendue à l'appelant, qui contrôle la nouvelle adresse), aucun témoin enregistré, aucune
+/// authentification, mandataire du système (`https_proxy`). Mêmes en-têtes que sous Windows. Les en-têtes de la
+/// réponse (`--dump-header -`) précèdent le corps sur la sortie standard ; le corps n'est écrit dans `sortie` que pour
+/// un statut 200.
+#[cfg(not(windows))]
+mod natif {
+    use std::io::{BufRead, BufReader, Read, Write};
+    use std::process::{Child, Command, Stdio};
+
+    use super::super::{Adresse, Reponse};
+    use super::Echec;
+
+    /// Codes de sortie de curl d'un échec TLS ou de certificat (35, 51, 53, 54, 58, 59, 60, 64, 66, 77, 80, 82, 83,
+    /// 90, 91).
+    const ECHECS_CERTIFICAT: [i32; 15] = [35, 51, 53, 54, 58, 59, 60, 64, 66, 77, 80, 82, 83, 90, 91];
+
+    /// Arguments de curl pour `adresse` (adresse déjà contrôlée par l'appelant).
+    pub fn arguments(adresse: &Adresse) -> Vec<String> {
+        [
+            "-q",
+            "--silent",
+            "--show-error",
+            "--proto",
+            "=https",
+            "--proto-redir",
+            "=https",
+            "--tlsv1.2",
+            "--max-redirs",
+            "0",
+            "--connect-timeout",
+            "15",
+            "--speed-time",
+            "60",
+            "--speed-limit",
+            "1",
+            "--suppress-connect-headers",
+            "--header",
+            "Accept: application/vnd.github+json, application/octet-stream",
+            "--header",
+            "X-GitHub-Api-Version: 2022-11-28",
+            "--dump-header",
+            "-",
+            "--output",
+            "-",
+        ]
+        .iter()
+        .map(|a| (*a).to_owned())
+        .chain([
+            "--user-agent".to_owned(),
+            format!("JLVI-lanceur/{}", jlvi_core::VERSION),
+            "--url".to_owned(),
+            adresse.texte(),
+        ])
+        .collect()
+    }
+
+    fn arreter(enfant: &mut Child) {
+        let _ = enfant.kill();
+        let _ = enfant.wait();
+    }
+
+    /// Erreur de curl d'après son code de sortie.
+    fn echec_de_curl(enfant: &mut Child, etape: &str) -> Echec {
+        let code = enfant.wait().ok().and_then(|statut| statut.code()).unwrap_or(-1);
+        Echec::Windows {
+            etape: format!("curl, {etape}"),
+            code: code as u32,
+            certificat: ECHECS_CERTIFICAT.contains(&code),
+        }
+    }
+
+    /// Lit un bloc d'en-têtes : (statut, longueur annoncée, `Location`).
+    pub fn lire_entetes(lecteur: &mut impl BufRead) -> Option<(u32, Option<u64>, Option<String>)> {
+        let mut ligne = String::new();
+        lecteur.read_line(&mut ligne).ok()?;
+        let statut: u32 = ligne.split_whitespace().nth(1)?.parse().ok()?;
+        if !ligne.starts_with("HTTP/") {
+            return None;
+        }
+        let (mut longueur, mut lieu) = (None, None);
+        loop {
+            ligne.clear();
+            if lecteur.read_line(&mut ligne).ok()? == 0 {
+                return None;
+            }
+            let entete = ligne.trim_end_matches(['\r', '\n']);
+            if entete.is_empty() {
+                break;
+            }
+            if let Some((nom, valeur)) = entete.split_once(':') {
+                let valeur = valeur.trim();
+                if nom.eq_ignore_ascii_case("content-length") {
+                    longueur = valeur.parse().ok();
+                } else if nom.eq_ignore_ascii_case("location") {
+                    lieu = Some(valeur.to_owned());
+                }
+            }
+        }
+        Some((statut, longueur, lieu))
+    }
+
+    /// Une requête GET : corps écrit dans `sortie` (au plus `limite` octets), ou redirection.
+    pub fn obtenir(
+        adresse: &Adresse,
+        limite: u64,
+        sortie: &mut dyn Write,
+        suivi: &mut dyn FnMut(u64, Option<u64>) -> bool,
+    ) -> Result<Reponse, Echec> {
+        let mut enfant = Command::new("curl")
+            .args(arguments(adresse))
+            .env_remove("CURL_HOME")
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(|erreur| Echec::Ecriture(format!("curl : {erreur}")))?;
+        let Some(flux) = enfant.stdout.take() else {
+            arreter(&mut enfant);
+            return Err(Echec::Ecriture("curl".to_owned()));
+        };
+        let mut lecteur = BufReader::with_capacity(64 * 1024, flux);
+        let Some((statut, annonce, lieu)) = lire_entetes(&mut lecteur) else {
+            return Err(echec_de_curl(&mut enfant, "en-têtes"));
+        };
+        if matches!(statut, 301 | 302 | 303 | 307 | 308) {
+            arreter(&mut enfant);
+            return lieu.map(Reponse::Redirection).ok_or(Echec::Windows {
+                etape: "Location".to_owned(),
+                code: statut,
+                certificat: false,
+            });
+        }
+        if statut != 200 {
+            arreter(&mut enfant);
+            return Err(Echec::Statut(statut));
+        }
+        if annonce.is_some_and(|taille| taille > limite) {
+            arreter(&mut enfant);
+            return Err(Echec::TropGrand);
+        }
+        let mut recu: u64 = 0;
+        let mut tampon = vec![0u8; 64 * 1024];
+        loop {
+            let lu = match lecteur.read(&mut tampon) {
+                Ok(0) => break,
+                Ok(lu) => lu,
+                Err(erreur) => {
+                    arreter(&mut enfant);
+                    return Err(Echec::Ecriture(erreur.to_string()));
+                }
+            };
+            recu += lu as u64;
+            if recu > limite {
+                arreter(&mut enfant);
+                return Err(Echec::TropGrand);
+            }
+            if let Err(erreur) = sortie.write_all(&tampon[..lu]) {
+                arreter(&mut enfant);
+                return Err(Echec::Ecriture(erreur.to_string()));
+            }
+            if !suivi(recu, annonce) {
+                arreter(&mut enfant);
+                return Err(Echec::Annule);
+            }
+        }
+        match enfant.wait() {
+            Ok(fin) if fin.success() => Ok(Reponse::Corps { taille: recu }),
+            _ => Err(echec_de_curl(&mut enfant, "corps")),
+        }
+    }
+}
+
 /// Ce qui arrête une requête.
-#[cfg_attr(not(windows), allow(dead_code))]
 #[derive(Debug)]
 enum Echec {
     /// Une fonction WinHTTP a échoué : étape, code Windows, et vrai pour un certificat refusé.
@@ -304,14 +481,41 @@ impl Transport for WinHttp {
         sortie: &mut dyn Write,
         suivi: &mut dyn FnMut(u64, Option<u64>) -> bool,
     ) -> Result<Reponse, String> {
-        #[cfg(windows)]
-        {
-            natif::obtenir(adresse, limite, sortie, suivi).map_err(|echec| echec.message(adresse, limite))
+        natif::obtenir(adresse, limite, sortie, suivi).map_err(|echec| echec.message(adresse, limite))
+    }
+}
+
+#[cfg(all(test, not(windows)))]
+mod tests_linux {
+    use std::io::Cursor;
+
+    use super::super::Adresse;
+    use super::natif;
+
+    #[test]
+    fn arguments_fixes_et_adresse_en_dernier() {
+        let adresse = Adresse::lire(super::super::ADRESSE_API).unwrap();
+        let arguments = natif::arguments(&adresse);
+        assert_eq!(arguments[0], "-q", "aucun .curlrc lu");
+        for attendu in ["=https", "--tlsv1.2", "--suppress-connect-headers"] {
+            assert!(arguments.iter().any(|a| a == attendu), "{attendu}");
         }
-        #[cfg(not(windows))]
-        {
-            let _ = (adresse, limite, sortie, suivi);
-            Err(texte_avec("maj.erreur.reseau", &[("detail", "Windows")]))
+        for interdit in ["-k", "--insecure", "-L", "--location", "--cookie-jar", "-u", "--user", "--data"] {
+            assert!(!arguments.iter().any(|a| a == interdit), "{interdit}");
         }
+        assert_eq!(arguments[arguments.len() - 2..], ["--url".to_owned(), super::super::ADRESSE_API.to_owned()]);
+    }
+
+    #[test]
+    fn entetes_lus() {
+        let mut texte = Cursor::new(b"HTTP/2 302 \r\nlocation: https://exemple/a\r\ncontent-length: 0\r\n\r\ncorps".to_vec());
+        assert_eq!(
+            natif::lire_entetes(&mut texte),
+            Some((302, Some(0), Some("https://exemple/a".to_owned())))
+        );
+        let mut texte = Cursor::new(b"HTTP/1.1 200 OK\r\nContent-Length: 12\r\n\r\n".to_vec());
+        assert_eq!(natif::lire_entetes(&mut texte), Some((200, Some(12), None)));
+        assert_eq!(natif::lire_entetes(&mut Cursor::new(b"".to_vec())), None);
+        assert_eq!(natif::lire_entetes(&mut Cursor::new(b"HTTP/1.1 200 OK\r\n".to_vec())), None, "bloc sans fin");
     }
 }

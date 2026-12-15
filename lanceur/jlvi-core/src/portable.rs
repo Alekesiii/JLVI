@@ -41,6 +41,7 @@ pub const AIDE_PORTABLE: &str = "aide.portable";
 
 /// Variables d'environnement des dossiers de Windows et des programmes : on n'y écrit qu'en administrateur, ce que
 /// JLVI n'est jamais.
+#[cfg_attr(not(windows), allow(dead_code))]
 const VARIABLES_SYSTEME: [&str; 5] = [
     "SystemRoot",
     "windir",
@@ -108,6 +109,7 @@ pub struct Environnement {
 
 impl Environnement {
     /// Le vrai système.
+    #[cfg(windows)]
     pub fn reel() -> Self {
         Self {
             exe: std::env::current_exe().ok(),
@@ -121,6 +123,30 @@ impl Environnement {
                 .collect(),
         }
     }
+
+    /// Le vrai système, sous Linux : la racine habituelle va sous `$XDG_DATA_HOME` (par défaut `~/.local/share`), et
+    /// les dossiers du système ([`DOSSIERS_SYSTEME_LINUX`]) refusent le mode portable.
+    #[cfg(not(windows))]
+    pub fn reel() -> Self {
+        Self {
+            exe: std::env::current_exe().ok(),
+            local_app_data: donnees_xdg(std::env::var_os("XDG_DATA_HOME"), std::env::var_os("HOME")),
+            autres_lanceurs: chemins::dossiers_des_autres_lanceurs(),
+            dossiers_systeme: DOSSIERS_SYSTEME_LINUX.iter().map(PathBuf::from).collect(),
+        }
+    }
+}
+
+/// Dossiers du système sous Linux, où seul `root` écrit : le mode portable y est refusé.
+#[cfg(not(windows))]
+const DOSSIERS_SYSTEME_LINUX: [&str; 11] =
+    ["/usr", "/etc", "/bin", "/sbin", "/lib", "/lib64", "/opt", "/boot", "/proc", "/sys", "/dev"];
+
+/// `$XDG_DATA_HOME` s'il est absolu, sinon `$HOME/.local/share` (spécification XDG) ; `None` sans `HOME` absolu.
+#[cfg(not(windows))]
+pub fn donnees_xdg(xdg_data_home: Option<OsString>, home: Option<OsString>) -> Option<OsString> {
+    let absolu = |valeur: Option<OsString>| valeur.filter(|v| Path::new(v).is_absolute());
+    absolu(xdg_data_home).or_else(|| absolu(home).map(|h| Path::new(&h).join(".local").join("share").into_os_string()))
 }
 
 /// Emplacement des données pour l'exe en cours ([`emplacement_depuis`] sur le vrai système).

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-preparer-rapport"
+description = "Enables the preparer_rapport command without any pre-configured scope."
+commands.allow = ["preparer_rapport"]
+
+[[permission]]
+identifier = "deny-preparer-rapport"
+description = "Denies the preparer_rapport command without any pre-configured scope."
+commands.deny = ["preparer_rapport"]

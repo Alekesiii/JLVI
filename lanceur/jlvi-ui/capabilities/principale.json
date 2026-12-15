@@ -86,6 +86,19 @@
     "allow-annuler-telechargement",
     "allow-installer-mise-a-jour",
     "allow-mettre-a-jour-profil",
-    "allow-ouvrir-nouveau-lanceur"
+    "allow-ouvrir-nouveau-lanceur",
+    "allow-textes-outils",
+    "allow-qualites-machine",
+    "allow-appliquer-qualite",
+    "allow-etat-mode-diagnostic",
+    "allow-regler-mode-diagnostic",
+    "allow-verifications-pc",
+    "allow-dossier-rapport-propose",
+    "allow-preparer-rapport",
+    "allow-lister-mods",
+    "allow-activer-mod",
+    "allow-prise-en-charge-mods",
+    "allow-appliquer-schema-touches",
+    "allow-appliquer-variables-diagnostic"
   ]
 }

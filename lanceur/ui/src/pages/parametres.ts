@@ -11,6 +11,7 @@ import { bouton, chemin, el, encadre, etiquette } from "../dom.js";
 import { appeler, texteErreur } from "../tauri.js";
 import { t, tv } from "../textes.js";
 import { quitterMisesAJour, sectionMisesAJour } from "./mises-a-jour.js";
+import { sectionVariablesDiagnostic } from "./outils.js";
 import { confirmer } from "./vues-lanceur.js";
 
 /** Commande Rust qui rend les textes de la page (clés listées dans jlvi-ui/src/commandes_parametres.rs). */
@@ -609,6 +610,13 @@ class EcranParametres {
         ),
       ),
       this.ajoutVariable(fiche, schema),
+      // Lanceur 0.4.0 : préréglages de diagnostic, posés d'un clic dans ce profil.
+      sectionVariablesDiagnostic(fiche.nom, (message, ton) => {
+        void this.relireProfil().then(() => {
+          this.dessiner();
+          this.zoneVariables.prepend(encadre(ton, null, el("p", null, message)));
+        });
+      }),
     );
   }
 

@@ -3,6 +3,7 @@
 
 import { bouton, el, erreurBloc } from "../dom.js";
 import { COMMANDE_TEXTES, appeler, attente, messageErreur, t, type Page } from "./commun.js";
+import { sectionsDiagnostic } from "./outils.js";
 
 /** Une ligne du diagnostic (commandes_lecture::LigneDiagnostic). */
 interface LigneDiagnostic {
@@ -86,6 +87,8 @@ async function relire(): Promise<void> {
       bouton(t("diagnostic.relire"), () => void relire(), "btn", "relire"),
     ),
     zone,
+    // Lanceur 0.4.0 : mode diagnostic, vérifications du cache (disque, antivirus) et rapport à joindre.
+    ...sectionsDiagnostic(),
   );
   try {
     const diagnostic = await appeler<DiagnosticPc>("diagnostic_pc");

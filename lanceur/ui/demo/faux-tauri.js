@@ -639,7 +639,7 @@
 
   var COMMANDES = {
     identite_jlvi: function () {
-      return { nom: t("app.nom"), version: "0.3.0", libelle_version: tv("a_propos.version", { version: "0.3.0 (demo)" }), langue: LANGUE, portable: VUE_PORTABLE };
+      return { nom: t("app.nom"), version: "0.4.0", libelle_version: tv("a_propos.version", { version: "0.4.0 (demo)" }), langue: LANGUE, portable: VUE_PORTABLE };
     },
     textes_jouer_profils: function () { return TEXTES; },
     textes_interface: function () { return TEXTES; },
@@ -1028,8 +1028,8 @@
 
   var A_PROPOS = {
     nom: t("app.nom"),
-    version: "0.3.0",
-    libelle_version: tv("a_propos.version", { version: "0.3.0 (démo)" }),
+    version: "0.4.0",
+    libelle_version: tv("a_propos.version", { version: "0.4.0 (démo)" }),
     construction: t("a_propos.construction_dev"),
     identifiant: null,
     licence: t("a_propos.licence"),

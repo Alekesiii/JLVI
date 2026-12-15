@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-etat-mode-diagnostic"
+description = "Enables the etat_mode_diagnostic command without any pre-configured scope."
+commands.allow = ["etat_mode_diagnostic"]
+
+[[permission]]
+identifier = "deny-etat-mode-diagnostic"
+description = "Denies the etat_mode_diagnostic command without any pre-configured scope."
+commands.deny = ["etat_mode_diagnostic"]

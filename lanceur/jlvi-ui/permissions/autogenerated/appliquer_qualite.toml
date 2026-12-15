@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-appliquer-qualite"
+description = "Enables the appliquer_qualite command without any pre-configured scope."
+commands.allow = ["appliquer_qualite"]
+
+[[permission]]
+identifier = "deny-appliquer-qualite"
+description = "Denies the appliquer_qualite command without any pre-configured scope."
+commands.deny = ["appliquer_qualite"]

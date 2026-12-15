@@ -282,6 +282,7 @@ fn le_schema_de_jlvi_json_suit_config_rs() {
         dossier_du_jeu: _,
         prereglage: _,
         reglages: _,
+        mode_diagnostic: _,
     } = Config::nouvelle(r"X:\JLVI");
     let attendus = [
         "format",
@@ -294,6 +295,7 @@ fn le_schema_de_jlvi_json_suit_config_rs() {
         "dossier_du_jeu",
         "prereglage",
         "reglages",
+        "mode_diagnostic",
     ];
     assert_eq!(cles(CHAMPS_REGLAGES), attendus);
 
@@ -307,6 +309,7 @@ fn le_schema_de_jlvi_json_suit_config_rs() {
     config.dossier_du_jeu = Some(PathBuf::from(r"X:\Jeux\GTA6"));
     config.prereglage = Some(crate::reglages::Prereglage::Net);
     config.reglages = vec![("LARP_FRAME_RATE".to_owned(), "40".to_owned())];
+    config.mode_diagnostic = true;
     config.valider(Path::new(r"X:\JLVI\jlvi.json")).unwrap();
     assert_eq!(cles_json(&config.vers_json().unwrap()), attendus);
 
@@ -2064,4 +2067,24 @@ b"}"#,
         (relue.dossier_du_jeu, relue.prereglage, relue.reglages.len()),
         (None, None, 0)
     );
+}
+
+/// Préréglages de diagnostic (lanceur 0.4.0) : des variables connues, valides en mode avancé, jamais du code tiers, à
+/// risque ou tenues par JLVI ; chacun a son libellé.
+#[test]
+fn prereglages_de_diagnostic_surs() {
+    for (identifiant, variable, valeur) in PREREGLAGES_DIAGNOSTIC {
+        let connue = variable_connue(variable).expect("variable connue");
+        assert!(!connue.code_tiers && !connue.tenue && connue.risque.is_none(), "{variable}");
+        valider_variable(variable, valeur, true).unwrap_or_else(|e| panic!("{variable}={valeur} : {}", e.message));
+        let changement = prereglage_diagnostic(identifiant).unwrap();
+        assert_eq!(changement.cle, format!("variables.{variable}"));
+        assert!(!allume_un_risque(&changement));
+        assert!(crate::textes::existe(&format!("parametres.diagnostic.{identifiant}")));
+    }
+    assert!(prereglage_diagnostic("PATH").is_none());
+    // Une variable système ou réservée est refusée, même en mode avancé.
+    for nom in ["PATH", "PATHEXT", "COMSPEC", "SystemRoot", "TEMP", "Path"] {
+        assert!(valider_variable(nom, r"C:\x", true).is_err(), "{nom}");
+    }
 }

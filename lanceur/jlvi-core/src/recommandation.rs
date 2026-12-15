@@ -45,7 +45,8 @@ const CONFIGURATION: &str = "jlvi.json";
 /// variable à risque ([`crate::edition::a_risque`] : `LARP_WEATHER_FIX`, retiré par MiniXS après des pertes de la
 /// carte graphique), quelle que soit sa valeur.
 fn reglage_permis(nom: &str, valeur: &str) -> bool {
-    let mut essai = Config::nouvelle(r"X:\JLVI");
+    // Racine fictive complète sur ce système, seulement pour la validation.
+    let mut essai = Config::nouvelle(if cfg!(windows) { r"X:\JLVI" } else { "/x/JLVI" });
     essai.reglages = vec![(nom.to_owned(), valeur.to_owned())];
     est_nom_de_reglage(nom)
         && est_valeur_de_reglage(valeur)

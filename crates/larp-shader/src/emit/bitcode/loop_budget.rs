@@ -255,9 +255,9 @@ pub(crate) fn run(m: &Module, max_steps: u64) -> Run {
                         TypeDef::Float | TypeDef::Double => {
                             let (x, y) = (float(&a), float(&c));
                             Val::F(match op {
-                                Bin::Add => x + y,
+                                Bin::Add | Bin::ExactAdd => x + y,
                                 Bin::Sub => x - y,
-                                Bin::Mul => x * y,
+                                Bin::Mul | Bin::ExactMul => x * y,
                                 Bin::UDiv | Bin::SDiv => x / y,
                                 _ => 0.0,
                             })
@@ -269,9 +269,9 @@ pub(crate) fn run(m: &Module, max_steps: u64) -> Run {
                             Val::I(mask(
                                 w,
                                 match op {
-                                    Bin::Add => x.wrapping_add(y),
+                                    Bin::Add | Bin::ExactAdd => x.wrapping_add(y),
                                     Bin::Sub => x.wrapping_sub(y),
-                                    Bin::Mul => x.wrapping_mul(y),
+                                    Bin::Mul | Bin::ExactMul => x.wrapping_mul(y),
                                     Bin::UDiv => x.checked_div(y).unwrap_or(0),
                                     Bin::SDiv => signed(w, x).checked_div(signed(w, y)).unwrap_or(0) as u64,
                                     Bin::URem => x.checked_rem(y).unwrap_or(0),

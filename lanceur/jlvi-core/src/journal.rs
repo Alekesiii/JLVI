@@ -194,9 +194,26 @@ fn heure_locale() -> Option<Horodatage> {
     )
 }
 
+/// Sous Linux : `localtime_r`, avec le fuseau du système (`TZ`, `/etc/localtime`).
 #[cfg(not(windows))]
 fn heure_locale() -> Option<Horodatage> {
-    None
+    // SAFETY: time(2) avec un pointeur nul rend seulement l'heure.
+    let maintenant = unsafe { libc::time(std::ptr::null_mut()) };
+    // SAFETY: structure de données simple, remplie par localtime_r.
+    let mut t: libc::tm = unsafe { std::mem::zeroed() };
+    // SAFETY: les deux pointeurs visent des variables locales vivantes pendant l'appel ; localtime_r ne les garde pas.
+    if unsafe { libc::localtime_r(&maintenant, &mut t) }.is_null() {
+        return None;
+    }
+    Horodatage::nouveau(
+        u16::try_from(t.tm_year + 1900).ok()?,
+        u8::try_from(t.tm_mon + 1).ok()?,
+        u8::try_from(t.tm_mday).ok()?,
+        u8::try_from(t.tm_hour).ok()?,
+        u8::try_from(t.tm_min).ok()?,
+        // Seconde intercalaire (60) ramenée à 59.
+        u8::try_from(t.tm_sec.min(59)).ok()?,
+    )
 }
 
 // ---------------------------------------------------------------------------------------------------------------

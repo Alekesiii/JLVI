@@ -89,7 +89,7 @@ pub(crate) struct Shadow {
     verified: Mutex<Vec<u64>>,
     /// Clean spans `(from, to) -> (guarded, asked_at, region_epoch)` for O(1)
     /// skip checks without scanning `copied`.
-    clean_spans: Mutex<std::collections::HashMap<(usize, usize), (bool, u64, u64)>>,
+    clean_spans: Mutex<crate::host::FastMap<(usize, usize), (bool, u64, u64)>>,
     /// Whether the memory is write-watched: unknown, yes, no, or guarded view.
     watched: AtomicU8,
     /// Ranges shaders of a submission not yet copied back may be writing:
@@ -1983,6 +1983,14 @@ fn piece_at(start: usize, len: usize, piece: usize) -> (usize, usize) {
 /// bytes.
 static LET_GO: [AtomicU64; 2] = [const { AtomicU64::new(0) }; 2];
 
+/// (JLVI 0.6.3, vodka-rdna 20b03d5 by VGLALALA, GPL-3.0-or-later) How many
+/// windows outside buffers are alive now ([`LOOSE`]), for the card memory
+/// summary (`cardmem` `summary`) in every build: a slot that shows one keeps it,
+/// so a long run's lines show whether they pile up.
+pub(crate) fn loose_windows() -> usize {
+    LOOSE.read().unwrap_or_else(|e| e.into_inner()).len()
+}
+
 /// For the memory line: the windows let go since the start and their
 /// bytes, and of the bytes of the windows alive, how many lie between the
 /// lowest and the highest address ever asked for in each.
@@ -3637,11 +3645,9 @@ impl Shadow {
     fn update_free(&self, from: usize, to: usize) -> usize {
         let mode = self.watched.load(Ordering::Relaxed);
         if mode != NOT_WATCHED {
-            let cached = {
-                let spans = self.clean_spans.lock().unwrap_or_else(|e| e.into_inner());
-                spans.get(&(from, to)).copied()
-            };
-            if let Some((is_guarded, last_asked, prev_ep)) = cached {
+            let mut spans = self.clean_spans.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(entry) = spans.get_mut(&(from, to)) {
+                let (is_guarded, last_asked, prev_ep) = *entry;
                 let still_clean = if is_guarded && mode == WATCHED_GUARDED {
                     crate::watch::clean_guarded_or_journal(from, to, last_asked, Some(prev_ep))
                 } else if !is_guarded && mode == 1 {
@@ -3650,10 +3656,8 @@ impl Shadow {
                     None
                 };
                 if let Some(new_ep) = still_clean {
-                    if new_ep != prev_ep {
-                        let mut spans = self.clean_spans.lock().unwrap_or_else(|e| e.into_inner());
-                        spans.insert((from, to), (is_guarded, last_asked, new_ep));
-                    }
+                    entry.2 = new_ep;
+                    drop(spans);
                     #[cfg(feature = "diagnostics")]
                     {
                         use crate::copystat::{C, add};
@@ -3665,6 +3669,7 @@ impl Shadow {
                 }
             }
 
+            drop(spans);
             let skip = cold_skip();
             let mut marks = Vec::new();
             #[cfg(feature = "diagnostics")]

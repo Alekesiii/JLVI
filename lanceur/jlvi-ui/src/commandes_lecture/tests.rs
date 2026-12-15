@@ -864,42 +864,46 @@ fn nombres_des_pages_dans_chaque_langue() {
 /// Fichier creux de `taille` octets : marqué creux (`FSCTL_SET_SPARSE`) puis allongé, ses trous se lisent comme des
 /// zéros sans prendre de place ni être écrits sur le disque. Seuls les `morceaux` (position, octets) sont écrits.
 fn fichier_creux(chemin: &Path, taille: u64, morceaux: &[(u64, &[u8])]) {
-    use std::ffi::c_void;
-    use std::os::windows::io::AsRawHandle;
-    use std::ptr::null_mut;
-
-    const FSCTL_SET_SPARSE: u32 = 0x0009_00C4;
-    #[link(name = "kernel32")]
-    unsafe extern "system" {
-        fn DeviceIoControl(
-            poignee: *mut c_void,
-            code: u32,
-            entree: *const c_void,
-            taille_entree: u32,
-            sortie: *mut c_void,
-            taille_sortie: u32,
-            rendus: *mut u32,
-            recouvrement: *mut c_void,
-        ) -> i32;
-    }
-
     let mut fichier = File::create(chemin).expect("fichier creux");
-    let mut rendus = 0u32;
-    // SAFETY: la poignée vient du fichier ouvert en écriture, vivant pendant l'appel ; sans tampon d'entrée,
-    // FSCTL_SET_SPARSE marque le fichier creux ; aucune sortie n'est demandée et l'appel est synchrone.
-    let reussi = unsafe {
-        DeviceIoControl(
-            fichier.as_raw_handle(),
-            FSCTL_SET_SPARSE,
-            std::ptr::null(),
-            0,
-            null_mut(),
-            0,
-            &mut rendus,
-            null_mut(),
-        )
-    };
-    assert_ne!(reussi, 0, "FSCTL_SET_SPARSE : {}", io::Error::last_os_error());
+    // Sous Linux, un fichier allongé par set_len est creux de lui-même (ext4, btrfs, xfs, tmpfs).
+    #[cfg(windows)]
+    {
+        use std::ffi::c_void;
+        use std::os::windows::io::AsRawHandle;
+        use std::ptr::null_mut;
+
+        const FSCTL_SET_SPARSE: u32 = 0x0009_00C4;
+        #[link(name = "kernel32")]
+        unsafe extern "system" {
+            fn DeviceIoControl(
+                poignee: *mut c_void,
+                code: u32,
+                entree: *const c_void,
+                taille_entree: u32,
+                sortie: *mut c_void,
+                taille_sortie: u32,
+                rendus: *mut u32,
+                recouvrement: *mut c_void,
+            ) -> i32;
+        }
+
+        let mut rendus = 0u32;
+        // SAFETY: la poignée vient du fichier ouvert en écriture, vivant pendant l'appel ; sans tampon d'entrée,
+        // FSCTL_SET_SPARSE marque le fichier creux ; aucune sortie n'est demandée et l'appel est synchrone.
+        let reussi = unsafe {
+            DeviceIoControl(
+                fichier.as_raw_handle(),
+                FSCTL_SET_SPARSE,
+                std::ptr::null(),
+                0,
+                null_mut(),
+                0,
+                &mut rendus,
+                null_mut(),
+            )
+        };
+        assert_ne!(reussi, 0, "FSCTL_SET_SPARSE : {}", io::Error::last_os_error());
+    }
     fichier.set_len(taille).expect("taille du fichier creux");
     for (position, octets) in morceaux {
         fichier.seek(SeekFrom::Start(*position)).unwrap();

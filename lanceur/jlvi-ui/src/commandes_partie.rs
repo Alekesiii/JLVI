@@ -33,6 +33,11 @@ use serde::Serialize;
 
 use crate::commandes_jouer::{Contexte, EtatJouer, LigneVue};
 
+#[cfg(windows)]
+mod processus;
+// Sous Linux : numéro et date de démarrage du chef du groupe, arrêt par signaux au groupe.
+#[cfg(not(windows))]
+#[path = "commandes_partie/processus_linux.rs"]
 mod processus;
 
 pub use processus::ProcessusJeu;

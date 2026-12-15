@@ -28,7 +28,9 @@ use std::ffi::OsString;
 use std::fmt;
 use std::fs;
 use std::io;
-use std::path::{Component, Path, PathBuf, Prefix};
+use std::path::{Path, PathBuf};
+#[cfg(windows)]
+use std::path::{Component, Prefix};
 
 use crate::textes;
 
@@ -44,13 +46,34 @@ const DOSSIER_VODKA: &str = "app.skuza.vodka"; // jlvi-securite: lecture seule
 const DOSSIERS_LOCAUX: [&str; 2] = ["larp", "victory"];
 
 /// Erreur Windows `ERROR_INVALID_NAME`.
+#[cfg(windows)]
 const ERREUR_NOM_INVALIDE: i32 = 123;
 /// Erreur Windows `ERROR_NOT_SUPPORTED`, rendue pour un chemin réseau, qui n'est jamais ouvert.
+#[cfg(windows)]
 const ERREUR_NON_PRISE_EN_CHARGE: i32 = 50;
 /// Erreur Windows `ERROR_NOT_READY` : lecteur sans disque.
+#[cfg(windows)]
 const ERREUR_LECTEUR_PAS_PRET: i32 = 21;
 /// Erreur Windows `ERROR_CANT_RESOLVE_FILENAME`, rendue pour une jonction ou un lien dont la cible n'existe pas.
+#[cfg(windows)]
 const ERREUR_LIEN_SANS_CIBLE: i32 = 1921;
+
+// Sous Linux, les mêmes cas avec les codes errno du noyau : EINVAL, EOPNOTSUPP, ENOMEDIUM et ELOOP. Un lien dont la
+// cible manque n'est pas « absent » : il est refusé comme illisible, comme une jonction cassée sous Windows.
+#[cfg(not(windows))]
+const ERREUR_NOM_INVALIDE: i32 = 22;
+#[cfg(not(windows))]
+const ERREUR_NON_PRISE_EN_CHARGE: i32 = 95;
+#[cfg(not(windows))]
+const ERREUR_LECTEUR_PAS_PRET: i32 = 123;
+#[cfg(not(windows))]
+const ERREUR_LIEN_SANS_CIBLE: i32 = 40;
+
+/// Séparateur des chemins finals : barre oblique inverse sous Windows, barre oblique sous Linux.
+#[cfg(windows)]
+const SEPARATEUR: char = '\\';
+#[cfg(not(windows))]
+const SEPARATEUR: char = '/';
 
 // ---------------------------------------------------------------------------------------------------------------
 // Chemin final
@@ -80,7 +103,7 @@ impl CheminFinal {
     /// Normalise un chemin final lu (ou un chemin complet pris tel quel) : préfixes et barres finales retirés.
     fn depuis_texte(texte: &str) -> Self {
         let mut texte = retirer_prefixe(texte);
-        while texte.ends_with('\\') && !est_racine_de_disque(&texte) {
+        while texte.ends_with(SEPARATEUR) && !est_racine_de_disque(&texte) {
             texte.pop();
         }
         Self { texte }
@@ -98,7 +121,15 @@ impl CheminFinal {
 
     /// Indique un chemin réseau (`\\serveur\partage\…`).
     pub fn est_reseau(&self) -> bool {
-        self.texte.starts_with(r"\\")
+        #[cfg(windows)]
+        {
+            self.texte.starts_with(r"\\")
+        }
+        // Sous Linux : un montage NFS, SMB, SSHFS… (lu dans /proc/self/mountinfo).
+        #[cfg(not(windows))]
+        {
+            natif::sur_le_reseau(Path::new(&self.texte))
+        }
     }
 
     /// Position de ce chemin par rapport à `autre`, sans tenir compte de la casse, composant par composant.
@@ -106,9 +137,9 @@ impl CheminFinal {
         let (moi, lui) = (self.cle(), autre.cle());
         match apres_prefixe(moi, lui) {
             Some("") => Some(Rapport::Egal),
-            Some(reste) if reste.starts_with('\\') => Some(Rapport::Dedans),
+            Some(reste) if reste.starts_with(SEPARATEUR) => Some(Rapport::Dedans),
             _ => match apres_prefixe(lui, moi) {
-                Some(reste) if reste.starts_with('\\') => Some(Rapport::Contient),
+                Some(reste) if reste.starts_with(SEPARATEUR) => Some(Rapport::Contient),
                 _ => None,
             },
         }
@@ -131,7 +162,7 @@ impl CheminFinal {
 
     /// Texte sans aucune barre finale (`C:` pour `C:\`), pour les comparaisons.
     fn cle(&self) -> &str {
-        self.texte.trim_end_matches('\\')
+        self.texte.trim_end_matches(SEPARATEUR)
     }
 }
 
@@ -207,13 +238,21 @@ fn sans_prefixe<'a>(texte: &'a str, prefixe: &str) -> Option<&'a str> {
 }
 
 /// `C:\` et ses pareilles.
+#[cfg(windows)]
 fn est_racine_de_disque(texte: &str) -> bool {
     let octets = texte.as_bytes();
     octets.len() == 3 && octets[0].is_ascii_alphabetic() && &octets[1..] == b":\\"
 }
 
+/// Sous Linux, la seule racine est `/`.
+#[cfg(not(windows))]
+fn est_racine_de_disque(texte: &str) -> bool {
+    texte == "/"
+}
+
 /// Majuscule simple d'un caractère, comme la table de casse de NTFS : un caractère dont la majuscule compte plusieurs
 /// caractères (ß) reste tel quel.
+#[cfg_attr(not(windows), allow(dead_code))]
 fn majuscule(c: char) -> char {
     let mut majuscules = c.to_uppercase();
     match (majuscules.next(), majuscules.next()) {
@@ -227,11 +266,23 @@ fn apres_prefixe<'a>(texte: &'a str, prefixe: &str) -> Option<&'a str> {
     let mut caracteres = texte.chars();
     for attendu in prefixe.chars() {
         let lu = caracteres.next()?;
-        if majuscule(lu) != majuscule(attendu) {
+        if !meme_caractere(lu, attendu) {
             return None;
         }
     }
     Some(caracteres.as_str())
+}
+
+/// Sous Windows, la casse ne compte pas (NTFS).
+#[cfg(windows)]
+fn meme_caractere(a: char, b: char) -> bool {
+    majuscule(a) == majuscule(b)
+}
+
+/// Sous Linux, deux noms qui ne diffèrent que par la casse sont deux dossiers différents.
+#[cfg(not(windows))]
+fn meme_caractere(a: char, b: char) -> bool {
+    a == b
 }
 
 /// Forme d'un chemin donné, lue sur son texte et sur le type de son lecteur, sans rien ouvrir.
@@ -246,6 +297,21 @@ enum Forme {
     Incomplet,
 }
 
+/// Sous Linux : un chemin complet commence par `/` et se lit en UTF-8 ; il est réseau s'il est sur un montage NFS,
+/// SMB, SSHFS… (lu dans `/proc/self/mountinfo`, sans rien ouvrir du chemin lui-même).
+#[cfg(not(windows))]
+fn forme(chemin: &Path) -> Forme {
+    if !chemin.is_absolute() || chemin.to_str().is_none() {
+        return Forme::Incomplet;
+    }
+    if natif::sur_le_reseau(chemin) {
+        Forme::Reseau
+    } else {
+        Forme::Disque
+    }
+}
+
+#[cfg(windows)]
 fn forme(chemin: &Path) -> Forme {
     let mut composants = chemin.components();
     match composants.next() {
@@ -271,6 +337,7 @@ fn forme(chemin: &Path) -> Forme {
     }
 }
 
+#[cfg(windows)]
 fn forme_du_lecteur(lettre: u8) -> Forme {
     if natif::lecteur_reseau(lettre) {
         Forme::Reseau
@@ -299,8 +366,8 @@ fn resoudre(absolu: &Path) -> Resolution {
             Ok((texte, dossier)) => {
                 let mut texte = CheminFinal::depuis_texte(&texte).texte;
                 for nom in reste.iter().rev() {
-                    if !texte.ends_with('\\') {
-                        texte.push('\\');
+                    if !texte.ends_with(SEPARATEUR) {
+                        texte.push(SEPARATEUR);
                     }
                     texte.push_str(nom);
                 }
@@ -453,21 +520,114 @@ mod natif {
     }
 }
 
+/// Sous Linux : chemin final par `realpath` (liens symboliques suivis), chemin d'un fichier ouvert lu dans
+/// `/proc/self/fd`, et montages réseau lus dans `/proc/self/mountinfo`.
 #[cfg(not(windows))]
 mod natif {
+    use std::fs;
     use std::io;
+    use std::os::unix::io::AsRawFd;
     use std::path::Path;
 
-    pub(super) fn lecteur_reseau(_lettre: u8) -> bool {
-        false
+    use super::ERREUR_NOM_INVALIDE;
+
+    /// Systèmes de fichiers réseau ou distants : un chemin qui y mène est refusé comme un chemin UNC sous Windows.
+    const SYSTEMES_RESEAU: &[&str] = &[
+        "nfs",
+        "nfs4",
+        "cifs",
+        "smb3",
+        "smbfs",
+        "ncpfs",
+        "afs",
+        "ceph",
+        "glusterfs",
+        "lustre",
+        "davfs",
+        "fuse.sshfs",
+        "fuse.rclone",
+        "fuse.davfs2",
+        "fuse.gvfsd-fuse",
+        "fuse.s3fs",
+        "fuse.glusterfs",
+        "fuse.cephfs",
+    ];
+
+    /// Chemin final (liens symboliques suivis) et nature de dossier d'un chemin complet.
+    pub(super) fn chemin_final_brut(chemin: &Path) -> io::Result<(String, bool)> {
+        let final_ = fs::canonicalize(chemin)?;
+        let dossier = fs::metadata(&final_)?.is_dir();
+        let texte = final_
+            .into_os_string()
+            .into_string()
+            .map_err(|_| io::Error::from_raw_os_error(ERREUR_NOM_INVALIDE))?;
+        Ok((texte, dossier))
     }
 
-    pub(super) fn chemin_final_brut(_chemin: &Path) -> io::Result<(String, bool)> {
-        Err(io::ErrorKind::Unsupported.into())
+    /// Chemin final du fichier que tient `fichier`, lu dans `/proc/self/fd` : c'est le fichier ouvert, même si un
+    /// lien de son chemin a changé depuis.
+    pub(super) fn chemin_final_de_poignee(fichier: &fs::File) -> io::Result<String> {
+        fs::read_link(format!("/proc/self/fd/{}", fichier.as_raw_fd()))?
+            .into_os_string()
+            .into_string()
+            .map_err(|_| io::Error::from_raw_os_error(ERREUR_NOM_INVALIDE))
     }
 
-    pub(super) fn chemin_final_de_poignee(_fichier: &std::fs::File) -> io::Result<String> {
-        Err(io::ErrorKind::Unsupported.into())
+    /// Décode un champ de `mountinfo`, où l'espace, la tabulation, le saut de ligne et la barre oblique inverse sont
+    /// écrits en octal (`\040`, `\011`, `\012`, `\134`).
+    fn decoder(champ: &str) -> String {
+        let octets = champ.as_bytes();
+        let mut sortie = Vec::with_capacity(octets.len());
+        let mut i = 0;
+        while i < octets.len() {
+            let octal = octets.get(i + 1..i + 4).filter(|c| c.iter().all(|x| (b'0'..=b'7').contains(x)));
+            match (octets[i], octal) {
+                (b'\\', Some(c)) => {
+                    let valeur = u32::from(c[0] - b'0') * 64 + u32::from(c[1] - b'0') * 8 + u32::from(c[2] - b'0');
+                    sortie.push(u8::try_from(valeur).unwrap_or(b'?'));
+                    i += 4;
+                }
+                (octet, _) => {
+                    sortie.push(octet);
+                    i += 1;
+                }
+            }
+        }
+        String::from_utf8_lossy(&sortie).into_owned()
+    }
+
+    /// Type du système de fichiers du montage le plus profond qui contient `chemin` (texte du chemin, non suivi).
+    pub(super) fn type_du_montage(mountinfo: &str, chemin: &str) -> Option<String> {
+        let mut meilleur: Option<(usize, String)> = None;
+        for ligne in mountinfo.lines() {
+            let Some((avant, apres)) = ligne.split_once(" - ") else { continue };
+            let (Some(point), Some(type_)) = (avant.split(' ').nth(4), apres.split(' ').next()) else {
+                continue;
+            };
+            let point = decoder(point);
+            let dedans = point == "/"
+                || chemin == point
+                || (chemin.starts_with(point.as_str()) && chemin.as_bytes().get(point.len()) == Some(&b'/'));
+            // À longueur égale, le dernier montage l'emporte : il cache les précédents.
+            if dedans && meilleur.as_ref().is_none_or(|(longueur, _)| point.len() >= *longueur) {
+                meilleur = Some((point.len(), type_.to_owned()));
+            }
+        }
+        meilleur.map(|(_, type_)| type_)
+    }
+
+    /// Vrai si `type_` est un système de fichiers réseau ou distant.
+    pub(super) fn type_reseau(type_: &str) -> bool {
+        SYSTEMES_RESEAU.contains(&type_)
+    }
+
+    /// Vrai si `chemin` est sur un montage réseau ; faux si `/proc/self/mountinfo` ne se lit pas.
+    pub(super) fn sur_le_reseau(chemin: &Path) -> bool {
+        let Some(texte) = chemin.to_str() else { return false };
+        let Ok(mountinfo) = fs::read_to_string("/proc/self/mountinfo") else {
+            return false;
+        };
+        type_du_montage(&mountinfo, texte).is_some_and(|type_| type_reseau(&type_))
     }
 }
 
@@ -768,10 +928,46 @@ fn refus_illisible(donne: &str, erreur: &io::Error) -> Refus {
 /// Dossiers de données des autres lanceurs, lus dans l'environnement (règle S1) : larp et victory sous
 /// `%LOCALAPPDATA%`, vodka sous `%APPDATA%`, et le dossier `UserData` à la racine de chaque disque ([`JETON_DISQUE`]).
 /// Rien n'est ouvert.
+#[cfg(windows)]
 pub fn dossiers_des_autres_lanceurs() -> Vec<PathBuf> {
     autres_lanceurs_depuis(std::env::var_os("LOCALAPPDATA"), std::env::var_os("APPDATA"))
 }
 
+/// Sous Linux : dossiers de vodka, larp et victory sous `$XDG_DATA_HOME` (vodka Linux y garde ses sauvegardes et ses
+/// préfixes Proton et Wine : `vodka/data`, `vodka/proton`, `vodka/wine`), et les réglages du lanceur de vodka sous
+/// `$XDG_CONFIG_HOME`. Rien n'est ouvert.
+#[cfg(not(windows))]
+pub fn dossiers_des_autres_lanceurs() -> Vec<PathBuf> {
+    autres_lanceurs_linux(
+        std::env::var_os("HOME"),
+        std::env::var_os("XDG_DATA_HOME"),
+        std::env::var_os("XDG_CONFIG_HOME"),
+    )
+}
+
+/// Dossiers des autres lanceurs sous Linux, d'après `HOME`, `XDG_DATA_HOME` et `XDG_CONFIG_HOME`. Une valeur vide ou
+/// relative est ignorée, comme le veut la spécification XDG.
+#[cfg(not(windows))]
+pub(crate) fn autres_lanceurs_linux(
+    home: Option<OsString>,
+    donnees: Option<OsString>,
+    config: Option<OsString>,
+) -> Vec<PathBuf> {
+    let absolu = |valeur: Option<OsString>| valeur.map(PathBuf::from).filter(|chemin| chemin.is_absolute());
+    let home = absolu(home);
+    let donnees = absolu(donnees).or_else(|| home.as_ref().map(|h| h.join(".local").join("share")));
+    let config = absolu(config).or_else(|| home.as_ref().map(|h| h.join(".config")));
+    let mut dossiers = Vec::new();
+    if let Some(donnees) = donnees {
+        dossiers.extend(["vodka", "larp", "victory"].iter().map(|nom| donnees.join(nom)));
+    }
+    if let Some(config) = config {
+        dossiers.push(config.join("vodka"));
+    }
+    dossiers
+}
+
+#[cfg_attr(not(windows), allow(dead_code))]
 fn autres_lanceurs_depuis(local: Option<OsString>, itinerant: Option<OsString>) -> Vec<PathBuf> {
     let mut dossiers = Vec::new();
     if let Some(local) = local.filter(|valeur| !valeur.is_empty()) {
@@ -786,4 +982,8 @@ fn autres_lanceurs_depuis(local: Option<OsString>, itinerant: Option<OsString>) 
 }
 
 #[cfg(all(test, windows))]
+pub(crate) mod tests;
+
+#[cfg(all(test, not(windows)))]
+#[path = "chemins/tests_linux.rs"]
 pub(crate) mod tests;

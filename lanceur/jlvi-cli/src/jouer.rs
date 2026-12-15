@@ -79,7 +79,9 @@ use jlvi_core::fonctions_couche;
 use jlvi_core::gardes::{self, Confirmation, EtatPc, Garde, Statut, Verifications};
 use jlvi_core::journal::{self, EtatChauffe, Horodatage, LectureAuFil};
 use jlvi_core::lancement::{self, Demande, Fin};
+use jlvi_core::mods;
 use jlvi_core::profils::{self, EtatCopie, Famille, Profil};
+use jlvi_core::rapport_probleme;
 use jlvi_core::sans_echec;
 use jlvi_core::sauvegardes;
 use jlvi_core::surveillance::{self, Cible, Releve, Surveillance, Zone};
@@ -287,6 +289,31 @@ pub(crate) fn essai_ou_jouer(
             &raison,
         ));
     };
+
+    // Mode diagnostic (lanceur 0.4.0) : le dossier des plantages du profil est créé, et dit ; mods actifs, comptés.
+    if environnement::en_mode_diagnostic(&lancement) {
+        match rapport_probleme::preparer_dossier_diagnostic(&config.racine, &profil.nom) {
+            Ok(dossier) => sorties.ligne(&texte_avec(
+                "diagnostic.mode.partie",
+                &[("dossier", &dossier.display().to_string())],
+            )),
+            Err(raison) => {
+                sorties.erreur(&raison);
+                return Ok(refuser(
+                    sorties,
+                    options,
+                    &profil,
+                    &verifications,
+                    journaux_surs,
+                    &raison,
+                ));
+            }
+        }
+    }
+    let hooks = environnement::script_hooks_poses(&lancement);
+    if hooks > 0 {
+        sorties.ligne(&texte_avec("mods.partie.actifs", &[("nombre", &hooks.to_string())]));
+    }
 
     let partie = Partie {
         profil: &profil,
@@ -503,6 +530,16 @@ fn construire_lancement(
         None => gardes::exe_du_paquet(profil),
     };
     let fonctions = fonctions_couche::relever(&exe);
+    // Mode diagnostic de jlvi.json (éteint par défaut) : plantages et minidumps dans le dossier du profil.
+    let diagnostic = config
+        .mode_diagnostic
+        .then(|| rapport_probleme::dossier_diagnostic(&config.racine, &profil.nom).display().to_string());
+    // Mods activés dans la page Mods ; aucun en mode sans échec, qui coupe tout ce qui n'est pas indispensable.
+    let hooks = if sans_echec {
+        mods::HooksPartie::default()
+    } else {
+        mods::pour_lancement(&config.racine, &profil.nom)?
+    };
     let finals = match (paquet_final, &etat.donnees, &etat.cache, &etat.travail) {
         (Some(paquet), Ok(donnees), Ok(cache), Ok(travail)) => Some(CheminsFinals {
             paquet: paquet.texte(),
@@ -529,6 +566,8 @@ fn construire_lancement(
             dans_le_paquet: Some(&dans_le_paquet),
             touches: touches.as_ref().map(CheminFinal::texte),
             fonctions,
+            diagnostic: diagnostic.as_deref(),
+            script_hooks: &hooks.chemins,
         },
     )
     .map_err(|refus| refus.message())

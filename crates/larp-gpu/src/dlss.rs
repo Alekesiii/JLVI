@@ -53,6 +53,7 @@ use crate::console::Console;
 use crate::object::This;
 
 mod bias_mask;
+pub mod nr;
 
 /// The title's upscaler is answered by DLSS or FSR where the host has one
 /// (checked when the title loads; with neither, the title keeps its own).
@@ -270,12 +271,20 @@ pub fn live() -> bool {
     NOT_USED.get().is_none() && RESET_REQUEST.load(Relaxed) != 0 && RENDER_THREAD.load(Relaxed)
 }
 
+fn unavailable(asked: u32, why: &str, missing: &[OnceLock<String>]) -> String {
+    let detail = asked.checked_sub(1).and_then(|i| missing.get(i as usize)).and_then(OnceLock::get);
+    match detail {
+        Some(error) => format!("Not there: {why}. {}: {error}.", name(asked)),
+        None => format!("Not there: {why}."),
+    }
+}
+
 /// For the settings menu: how the upscaler stands against what was asked
 /// for: which answers (and FSR's version), why one asked is not there, or
 /// when what is asked is taken; empty with nothing to say.
 pub fn status() -> String {
     if let Some(why) = NOT_USED.get() {
-        return format!("Not there: {why}.");
+        return unavailable(ASKED_UPSCALER.load(Relaxed), why, &MISSING);
     }
     let mut said = Vec::new();
     let asked = ASKED_UPSCALER.load(Relaxed);
@@ -617,6 +626,13 @@ impl Map {
 /// The core's functions and what init gave.
 pub(crate) struct Ngx {
     pub(crate) allocate: GetParams,
+    /// `NVSDK_NGX_D3D12_GetCapabilityParameters`: a map of the caller's own
+    /// with the core's capabilities in it ([`crate::dlss::nr`] makes its
+    /// feature with one).
+    pub(crate) capability: GetParams,
+    /// Keep the model directory distinct from the other NGX search paths.
+    model_dir: Option<String>,
+    extra_dirs: Vec<String>,
     pub(crate) destroy: DestroyParams,
     pub(crate) create: CreateFeature,
     pub(crate) evaluate: EvaluateFeature,
@@ -634,6 +650,7 @@ unsafe impl Sync for Ngx {}
 
 static NGX: OnceLock<Ngx> = OnceLock::new();
 
+/// The core, once [`prepare`] made it ready.
 pub(crate) fn ngx() -> Option<&'static Ngx> {
     NGX.get()
 }
@@ -837,10 +854,7 @@ pub fn prepare() -> Result<String, String> {
     };
     // The model's folder (plus any Reflex 2 latewarp folder), searched after the program's own.
     let model = std::env::var("LARP_DLSS_PATH").ok().filter(|p| !p.trim().is_empty());
-    let mut search_dirs: Vec<String> = Vec::new();
-    if let Some(ref p) = model {
-        search_dirs.push(p.clone());
-    }
+    let mut extra_dirs: Vec<String> = Vec::new();
     for extra in [
         std::env::var("LARP_LATEWARP_PATH").ok(),
         std::env::var("LARP_STREAMLINE_DIR").ok(),
@@ -850,14 +864,15 @@ pub fn prepare() -> Result<String, String> {
     .flatten()
     {
         let t = extra.trim();
-        if !t.is_empty() && !search_dirs.iter().any(|d| d.eq_ignore_ascii_case(t)) {
-            search_dirs.push(t.to_owned());
+        if !t.is_empty() && !model.iter().chain(&extra_dirs).any(|d| d.eq_ignore_ascii_case(t)) {
+            extra_dirs.push(t.to_owned());
         }
     }
     // Kept for the run: NGX may look in these folders after init returns.
     let paths: &'static [*const u16] = Box::leak(
-        search_dirs
+        model
             .iter()
+            .chain(&extra_dirs)
             .map(|p| Box::leak(wide(p).into_boxed_slice()).as_ptr())
             .collect::<Vec<_>>()
             .into_boxed_slice(),
@@ -891,6 +906,7 @@ pub fn prepare() -> Result<String, String> {
     if !succeeded(result) {
         return Err(format!("NGX init refused ({result:#x}; core {core})"));
     }
+    let held = lock();
     let layout = probe(allocate, destroy).ok_or("NGX's parameter maps have neither known layout")?;
     let mut caps = std::ptr::null_mut();
     // SAFETY: the export; it writes the map's pointer.
@@ -906,6 +922,7 @@ pub fn prepare() -> Result<String, String> {
     let rr_available = rr_capable && rr_runtime_present(model.as_deref());
     // SAFETY: a map from `get_capability`, which the caller destroys.
     unsafe { destroy(caps) };
+    drop(held);
     if old_driver.is_some_and(|v| v != 0) {
         return Err("DLSS needs a newer driver".to_owned());
     }
@@ -920,6 +937,9 @@ pub fn prepare() -> Result<String, String> {
     let negate_jitter = std::env::var("LARP_DLSS_JITTER").as_deref() == Ok("negate");
     let _ = NGX.set(Ngx {
         allocate,
+        capability: get_capability,
+        model_dir: model.clone(),
+        extra_dirs,
         destroy,
         create,
         evaluate,
@@ -1818,11 +1838,28 @@ pub extern "system" fn dispatch(context: *mut *mut c_void, desc: *const u8) -> u
         let mut ran = false;
         crate::list::with_state(title_list, |list, state| {
             ran = true;
+            // (JLVI 0.6.3, vodka-rdna 20b03d5 by VGLALALA, GPL-3.0-or-later) With the
+            // XeSS extras (`crate::xess::extras`: an Intel adapter, or asked), the
+            // title's reactive mask is XeSS's responsive mask, made readable as for
+            // DLSS (`reactive_input`, its layout given back after the dispatch by
+            // `_restore_mask`); without, none, as JLVI 0.6.2.
+            let mask_state = (crate::xess::extras()
+                && !title_mask.is_null()
+                && crate::resource::host_side(title_mask).is_some())
+            .then(|| read::<u32>(desc, MASK_STATE));
+            let mask_alias = mask_state.and_then(|_| crate::resource::alias_of(title_mask));
+            let (reactive, _restore_mask) = reactive_input(
+                mask_state,
+                mask_alias.is_some(),
+                |from, to| crate::barriers::title_transition(list, title_mask as usize, u32::MAX, from, to),
+                || resolved_input(list, title_mask, mask_alias).map(ID3D12Resource::as_raw),
+            );
             let asked = crate::xess::Dispatch {
                 color,
                 depth,
                 vectors,
                 exposure,
+                reactive: reactive.unwrap_or(std::ptr::null_mut()),
                 output: out,
                 jitter,
                 vectors_scale: scale,
@@ -2135,6 +2172,19 @@ mod tests {
         }
         assert_eq!(resolved_scale(1.0, Console::SeriesS, DLSS, None), QUALITY);
         assert_eq!(resolved_scale(1.0, Console::SeriesX, DLSS, None), 1.0);
+    }
+
+    #[test]
+    fn unavailable_reports_only_the_selected_runtime_error() {
+        use super::{DEFAULT, OnceLock, unavailable};
+        let errors = ["ngx", "ffx", "intel"].map(|s| OnceLock::from(s.to_owned()));
+        for (backend, detail) in [(DLSS, "DLSS: ngx"), (FSR, "FSR: ffx"), (XESS, "XeSS: intel")] {
+            assert_eq!(unavailable(backend, "none", &errors), format!("Not there: none. {detail}."));
+        }
+        for backend in [DEFAULT, OWN, 4] {
+            assert_eq!(unavailable(backend, "none", &errors), "Not there: none.");
+        }
+        assert_eq!(unavailable(DLSS, "no hooks", &[OnceLock::new()]), "Not there: no hooks.");
     }
 
     #[test]

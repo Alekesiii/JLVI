@@ -24,7 +24,11 @@ use crate::profils::Profil;
 use crate::textes::{texte, texte_avec};
 
 /// Script des runtimes du paquet, cherché à côté de l'exe puis à la racine du paquet.
+#[cfg(windows)]
 pub const SCRIPT_RUNTIMES: &str = r"scripts\get-runtimes.ps1";
+/// Sous Linux, avec des barres obliques.
+#[cfg(not(windows))]
+pub const SCRIPT_RUNTIMES: &str = "scripts/get-runtimes.ps1";
 /// Taille lue au plus du script (il fait environ 15 Kio).
 const TAILLE_MAX_SCRIPT: u64 = 1 << 20;
 /// Taille au plus d'un fichier dont l'empreinte est calculée (`nvngx_dlss.dll` fait environ 50 Mio).

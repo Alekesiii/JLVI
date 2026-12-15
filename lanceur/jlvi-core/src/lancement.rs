@@ -566,9 +566,17 @@ impl DemandeArret<'_> {
         if let Some(fin) = partie.fin_si_terminee()? {
             return Ok(fin);
         }
-        partie.enfant.kill()?;
+        #[cfg(not(windows))]
+        arreter_le_groupe(partie.enfant.id());
+        // Sous Linux, l'enfant peut déjà être fini par le signal du groupe : kill() échoue alors sans dommage.
+        let tue = partie.enfant.kill();
+        if cfg!(windows) {
+            tue?;
+        }
         let statut = partie.enfant.wait()?;
-        let arret_force = statut.code().map(|code| code as u32) == Some(CODE_ARRET_FORCE);
+        // Sous Linux, un enfant tué par un signal n'a pas de code de sortie : c'est l'arrêt forcé.
+        let arret_force = statut.code().map(|code| code as u32) == Some(CODE_ARRET_FORCE)
+            || (cfg!(not(windows)) && statut.code().is_none());
         Ok(partie.terminer(statut, arret_force))
     }
 }
@@ -600,9 +608,8 @@ pub fn lancer(demande: &Demande) -> Result<Partie, ErreurLancement> {
         .map_err(erreur_journal)?;
     let sortie = fichier.try_clone().map_err(erreur_journal)?;
 
-    let mut commande = Command::new(&demande.exe);
+    let mut commande = commande_de_lancement(&demande.exe, &demande.arguments);
     commande
-        .args(&demande.arguments)
         .stdin(Stdio::null())
         .stdout(Stdio::from(sortie))
         .stderr(Stdio::from(fichier));
@@ -661,9 +668,79 @@ fn demarrer(commande: &mut Command) -> io::Result<Child> {
     }
 }
 
+/// Sous Linux : le processus a son propre groupe (Ctrl+C du terminal du lanceur ne l'atteint pas, et l'arrêt forcé vise
+/// tout le groupe : script, umu-run, Proton ou Wine, et l'exe de la couche).
 #[cfg(not(windows))]
 fn demarrer(commande: &mut Command) -> io::Result<Child> {
+    use std::os::unix::process::CommandExt;
+
+    commande.process_group(0);
     commande.spawn()
+}
+
+/// Script qui lance un exe Windows de la couche sous Proton ou Wine, dans le dossier `linux` du paquet
+/// (`<paquet>/linux/run.sh`).
+pub const SCRIPT_LINUX: &str = "run.sh";
+/// Dossier du script [`SCRIPT_LINUX`] dans le paquet.
+pub const DOSSIER_SCRIPTS_LINUX: &str = "linux";
+/// Option de [`SCRIPT_LINUX`] qui lance l'exe donné avec ses arguments, chemins traduits pour Wine.
+pub const OPTION_EXEC_LINUX: &str = "--exec";
+
+/// Commande qui lance `exe` avec `arguments`. Sous Windows, l'exe lui-même. Sous Linux, un exe Windows (`.exe`) passe
+/// par `<dossier de l'exe>/linux/run.sh --exec <exe> <arguments…>` : le script choisit Proton (umu-run) ou Wine,
+/// traduit les chemins Linux des arguments et des variables `LARP_*` en chemins `Z:\…`, puis lance l'exe. Le script
+/// est lancé par son chemin, jamais par un interpréteur nommé dans le code.
+pub fn commande_de_lancement(exe: &Path, arguments: &[OsString]) -> Command {
+    match script_linux_pour(exe) {
+        Some(script) => {
+            let mut commande = Command::new(script);
+            commande.arg(OPTION_EXEC_LINUX).arg(exe).args(arguments);
+            commande
+        }
+        None => {
+            let mut commande = Command::new(exe);
+            commande.args(arguments);
+            commande
+        }
+    }
+}
+
+/// Le script Linux qui lance `exe`, ou `None` s'il se lance lui-même (Windows, ou exe natif sous Linux).
+///
+/// Seul un vrai programme Windows (en-tête `MZ`) passe par le script : un programme Linux nommé `.exe` (le faux jeu
+/// des tests) se lance lui-même.
+pub fn script_linux_pour(exe: &Path) -> Option<PathBuf> {
+    if cfg!(windows) || !exe.extension().is_some_and(|e| e.eq_ignore_ascii_case("exe")) {
+        return None;
+    }
+    let mut entete = [0u8; 2];
+    let programme_windows = File::open(exe).and_then(|mut f| f.read_exact(&mut entete)).is_ok() && &entete == b"MZ";
+    if !programme_windows {
+        return None;
+    }
+    Some(exe.parent()?.join(DOSSIER_SCRIPTS_LINUX).join(SCRIPT_LINUX))
+}
+
+/// Arrête tout le groupe du processus `pid` (sous Linux) : `SIGTERM`, puis `SIGKILL` à ce qui reste après un court
+/// délai. Le groupe est celui posé par [`demarrer`] : le jeu, Wine ou Proton et le script, jamais le lanceur.
+#[cfg(not(windows))]
+fn arreter_le_groupe(pid: u32) {
+    let Ok(groupe) = i32::try_from(pid) else { return };
+    if groupe <= 1 {
+        return;
+    }
+    // SAFETY: kill(2) avec un numéro de groupe négatif ne touche que ce groupe ; aucun pointeur.
+    unsafe { libc::kill(-groupe, libc::SIGTERM) };
+    let fin = std::time::Instant::now() + Duration::from_millis(1500);
+    while std::time::Instant::now() < fin {
+        // SAFETY: signal 0 : simple test d'existence du groupe.
+        if unsafe { libc::kill(-groupe, 0) } != 0 {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    // SAFETY: même groupe, arrêt immédiat de ce qui reste.
+    unsafe { libc::kill(-groupe, libc::SIGKILL) };
 }
 
 /// Le nom du journal doit être un simple nom de fichier, sans dossier, lecteur ni flux secondaire.
@@ -1385,8 +1462,34 @@ fn ouvert_en_ecriture(chemin: &Path) -> io::Result<bool> {
     }
 }
 
+/// Sous Linux : vrai si un processus de l'utilisateur tient le fichier ouvert en écriture, d'après `/proc/<pid>/fd`
+/// (lien vers le fichier) et `/proc/<pid>/fdinfo` (mode d'ouverture). Les processus d'autres utilisateurs ne se lisent
+/// pas et sont ignorés.
 #[cfg(not(windows))]
-fn ouvert_en_ecriture(_chemin: &Path) -> io::Result<bool> {
+fn ouvert_en_ecriture(chemin: &Path) -> io::Result<bool> {
+    let cible = fs::canonicalize(chemin)?;
+    for processus in fs::read_dir("/proc")?.flatten() {
+        if !processus.file_name().to_string_lossy().bytes().all(|o| o.is_ascii_digit()) {
+            continue;
+        }
+        let Ok(descripteurs) = fs::read_dir(processus.path().join("fd")) else { continue };
+        for descripteur in descripteurs.flatten() {
+            if fs::read_link(descripteur.path()).ok().as_deref() != Some(cible.as_path()) {
+                continue;
+            }
+            let infos = fs::read_to_string(processus.path().join("fdinfo").join(descripteur.file_name()))
+                .unwrap_or_default();
+            let drapeaux = infos
+                .lines()
+                .find_map(|l| l.strip_prefix("flags:"))
+                .and_then(|v| u32::from_str_radix(v.trim(), 8).ok())
+                .unwrap_or(0);
+            // O_WRONLY (1) ou O_RDWR (2).
+            if drapeaux & 0o3 != 0 {
+                return Ok(true);
+            }
+        }
+    }
     Ok(false)
 }
 
@@ -2860,5 +2963,46 @@ mod tests {
                 "{ligne}"
             );
         }
+    }
+}
+
+#[cfg(all(test, not(windows)))]
+mod tests_linux {
+    use super::*;
+
+    #[test]
+    fn un_exe_windows_passe_par_run_sh_et_un_programme_linux_non() {
+        let dossier = std::env::temp_dir().join(format!("jlvi-lancement-linux-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dossier);
+        fs::create_dir_all(&dossier).unwrap();
+        let windows = dossier.join("jlvi.exe");
+        fs::write(&windows, b"MZ\x90\x00").unwrap();
+        let linux = dossier.join("faux.exe");
+        fs::write(&linux, b"\x7fELF").unwrap();
+        let arguments = [OsString::from("run"), OsString::from("/jeu/titre.exe")];
+
+        let commande = commande_de_lancement(&windows, &arguments);
+        assert_eq!(commande.get_program(), dossier.join("linux").join("run.sh").as_os_str());
+        let vus: Vec<_> = commande.get_args().collect();
+        assert_eq!(vus, ["--exec", windows.to_str().unwrap(), "run", "/jeu/titre.exe"]);
+
+        let commande = commande_de_lancement(&linux, &arguments);
+        assert_eq!(commande.get_program(), linux.as_os_str());
+        assert_eq!(commande.get_args().count(), 2);
+        assert_eq!(script_linux_pour(&dossier.join("absent.exe")), None);
+        let _ = fs::remove_dir_all(&dossier);
+    }
+
+    #[test]
+    fn journal_ouvert_en_ecriture_vu_dans_proc() {
+        let chemin = std::env::temp_dir().join(format!("jlvi-ecriture-{}.log", std::process::id()));
+        fs::write(&chemin, b"x").unwrap();
+        assert!(!ouvert_en_ecriture(&chemin).unwrap());
+        let tenu = OpenOptions::new().append(true).open(&chemin).unwrap();
+        assert!(ouvert_en_ecriture(&chemin).unwrap());
+        drop(tenu);
+        let _lecteur = File::open(&chemin).unwrap();
+        assert!(!ouvert_en_ecriture(&chemin).unwrap(), "un lecteur ne compte pas");
+        let _ = fs::remove_file(&chemin);
     }
 }

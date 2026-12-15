@@ -365,11 +365,13 @@ $ReCleLectureJson = [regex]::new('"(?:jeu|dossier_du_jeu|dossier_jeu|game_?dir|L
 # Exception etroite du module des mises a jour (lanceur 0.3.0) : fichiers permis, regles concernees, et noms seuls
 # acceptes sur leurs lignes (chaque correspondance de la regle doit en etre un).
 $ReModuleMisesAJour = [regex]::new('^jlvi-ui[\\/]src[\\/]mises_a_jour(?:\.rs|[\\/][A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*\.(?:rs|json))$', $OptI)
-$ReNomsPermisMisesAJour = [regex]::new('^(?:WinHttp\w*|Win32(?:_|::)Networking(?:_|::)WinHttp|api\.github\.com|/releases/latest)$', $OptI)
+# Lanceur Linux (lanceur-0.4.0-linux) : la meme requete passe par curl, lance par son nom (Command::new("curl")),
+# accepte dans ce module seulement, comme WinHTTP.
+$ReNomsPermisMisesAJour = [regex]::new('^(?:WinHttp\w*|Win32(?:_|::)Networking(?:_|::)WinHttp|api\.github\.com|/releases/latest|Command::new\("curl")$', $OptI)
 $CodesMisesAJour = @('S4-RESEAU', 'S4-MAJ')
 $CargoMisesAJour = 'jlvi-ui\Cargo.toml'
 $ReLigneCargoMisesAJour = [regex]::new('^\s*"Win32_Networking_WinHttp",\s*$', $OptC)
-$RaisonMisesAJour = 'module des mises a jour : WinHTTP et API des versions de GitHub seulement (exception etroite S4)'
+$RaisonMisesAJour = 'module des mises a jour : WinHTTP (Windows) ou curl (Linux) et API des versions de GitHub seulement (exception etroite S4)'
 
 if ($ListerRegles) {
     Write-Host 'Catalogue des regles de verifier-securite.ps1'
@@ -379,7 +381,7 @@ if ($ListerRegles) {
         Write-Host ('  {0,-14} {1,-4} exception={2,-3} types={3,-28} {4}' -f $r.Code, $r.Regle, $exc, ($r.Types -join ','), $r.Titre)
     }
     Write-Host '  S4-CSP         S4   exception=non types=tauriconf                    CSP absente, sans default-src ou avec une origine distante'
-    Write-Host ('  (exception)    S4   S4-RESEAU et S4-MAJ : seulement WinHTTP et l API des versions de GitHub, dans jlvi-ui\src\mises_a_jour.rs, jlvi-ui\src\mises_a_jour\*.rs|json et la ligne "Win32_Networking_WinHttp", de ' + $CargoMisesAJour)
+    Write-Host ('  (exception)    S4   S4-RESEAU et S4-MAJ : seulement WinHTTP, curl (Linux) et l API des versions de GitHub, dans jlvi-ui\src\mises_a_jour.rs, jlvi-ui\src\mises_a_jour\*.rs|json et la ligne "Win32_Networking_WinHttp", de ' + $CargoMisesAJour)
     Write-Host '  (Cargo.lock)   S4   crates reseau ou de mise a jour, sauf si tirees seulement par : ' -NoNewline
     Write-Host ($PorteursToleres -join ', ')
     exit 0

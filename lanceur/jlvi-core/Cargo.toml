@@ -17,9 +17,14 @@ sha2 = { version = "0.11.3", default-features = false }
 # GetFinalPathNameByHandleW, type de lecteur par GetDriveTypeW (chemins.rs, T11) ; langue de l'interface de Windows
 # par GetUserDefaultUILanguage (textes.rs, jalon 213) ; pic de mémoire du processus du jeu par K32GetProcessMemoryInfo (lancement.rs, rapport du Lab). Une seule table : TOML refuse une clé en double.
 [target.'cfg(windows)'.dependencies]
-windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_Globalization", "Win32_Graphics_Gdi", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_Diagnostics_ToolHelp", "Win32_System_LibraryLoader", "Win32_System_Power", "Win32_System_ProcessStatus", "Win32_System_Registry", "Win32_System_SystemInformation", "Win32_System_Threading"] }
+windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_Globalization", "Win32_Graphics_Gdi", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_Diagnostics_ToolHelp", "Win32_System_IO", "Win32_System_Ioctl", "Win32_System_LibraryLoader", "Win32_System_Power", "Win32_System_ProcessStatus", "Win32_System_Registry", "Win32_System_SystemInformation", "Win32_System_Threading"] }
 
 # Les tests de surveillance (T1D) rejouent les scénarios du faux paquet avec sa bibliothèque.
+# Sous Linux seulement : kill(2) pour arrêter le groupe du jeu, geteuid(2), localtime_r(3) et flock(2). Déjà dans
+# Cargo.lock (tirée par Tauri) ; aucune fonction réseau n'est employée.
+[target.'cfg(unix)'.dependencies]
+libc = "0.2.191"
+
 [dev-dependencies]
 jlvi-faux-larp = { path = "../jlvi-faux-larp" }
 

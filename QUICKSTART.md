@@ -1,8 +1,11 @@
-# JLVI 0.6.1 - quick start for testers
+# JLVI 0.6.3 - quick start for testers
 
 One download holds everything: the JLVI layer (`jlvi.exe`) at the root of the archive and the JLVI launcher in
 `launcher\`. This page takes you from the download to your first session in five steps, then explains the
 PortWatch Lab test protocol and its one-click preset, the Lab report, where the logs are and how to report a problem.
+
+This page is for Windows. On Linux, take the `JLVI-<version>-linux-x86_64.tar.gz` archive of the same release and
+follow `linux/README.md` inside it (Proton through umu-launcher, or Wine with vkd3d-proton).
 
 JLVI contains no game file. You need your own copy of the title (your own console dump): the folder that holds its
 `game_scarlett_master.exe`. Nothing in this archive is ever written into that folder.
@@ -13,30 +16,30 @@ JLVI contains no game file. You need your own copy of the title (your own consol
 |---|---|
 | Windows | Windows 10 or 11, 64-bit, with a normal account. JLVI refuses to run as administrator. |
 | Processor | x86-64 with **AVX2** (x86-64-v3: AVX2, BMI1/BMI2, FMA, F16C, LZCNT, MOVBE). Step 3 (`configurer`) tells you whether your CPU has AVX2. |
-| Graphics card | A Direct3D 12 card and driver with Shader Model 6.6 and hardware ray tracing. JLVI is built and tested on **NVIDIA GeForce RTX** cards. AMD Radeon: experimental (code from vodka-rdna, not tested by JLVI). Intel Arc: experimental (larp-amd's Intel default, `LARP_NO_LIVE_QUADS=1`, not tested by JLVI; reports welcome). Use a recent driver. |
+| Graphics card | JLVI is compatible with **NVIDIA GeForce RTX 20, 30, 40 and 50**, **AMD Radeon RX 6000 and newer**, **Intel Arc** and **Intel integrated graphics**. The card and its driver need Direct3D 12 at feature level 12_0 with Shader Model 6.6, enhanced barriers and mesh shaders; ray tracing uses DXR 1.1. Use a recent driver. Something does not work on your card? Tell us on the [Discord server](https://discord.gg/W9fQn59dgT) so that it can be fixed. |
 | Visual C++ runtime | **Microsoft Visual C++ 2015-2022 Redistributable (x64)**. `jlvi.exe` needs `VCRUNTIME140.dll`, `VCRUNTIME140_1.dll` and `MSVCP140.dll`. Get `vc_redist.x64.exe` from Microsoft's own website (page "Latest supported Visual C++ Redistributable downloads"). If it is missing, `jlvi.exe` stops at once with a "VCRUNTIME140_1.dll was not found" message. |
 | Disk space | About **20 GB free on the system drive (C:)**: the launcher keeps the shader cache and your save copy in `%LOCALAPPDATA%\JLVI`. It warns below 5 GB. |
-| Time | **The first start builds the shader cache: count 30 to 50 minutes** of stutter and a busy CPU. Later starts reuse the cache. Coming from 0.6.0, the cache is rebuilt once too: vodka v0.7.1 changes the shader translation. |
+| Time | **The first start builds the shader cache: count 30 to 50 minutes** of stutter and a busy CPU. Later starts reuse the cache. Coming from 0.6.2, your cache is kept; coming from 0.6.1 or earlier, it is rebuilt once. |
 | Internet | For step 2 (third-party runtimes) and for the launcher window's update check (GitHub only; turn **Check for updates at startup** off in **Settings > Updates** if you want no request at start). The layer `jlvi.exe` and the command line `jlvi-launcher.exe` have no network code. |
 
 ## The five steps
 
 All commands are for **PowerShell** opened normally (not "Run as administrator"). The examples use
-`C:\JLVI\JLVI-0.6.1` for the extracted folder, `D:\Games\MyDump` for your game folder and `TEST` for the profile
+`C:\JLVI\JLVI-0.6.3` for the extracted folder, `D:\Games\MyDump` for your game folder and `TEST` for the profile
 name: replace them with your own.
 
 ### 1. Download, check, extract
 
-1. Download `JLVI-0.6.1-windows-x64.zip` and `SHA256SUMS.txt` from the same release page.
+1. Download `JLVI-0.6.3-windows-x64.zip` and `SHA256SUMS.txt` from the same release page.
 2. Check the archive, in the download folder:
 
    ```powershell
-   Get-FileHash -Algorithm SHA256 .\JLVI-0.6.1-windows-x64.zip
+   Get-FileHash -Algorithm SHA256 .\JLVI-0.6.3-windows-x64.zip
    ```
 
    The hash must equal the line of `SHA256SUMS.txt` (case ignored). If it differs, do not use the file.
 3. Right-click the zip, **Properties**, tick **Unblock** if it is shown, **OK**.
-4. Extract it to a folder of your own, for example `C:\JLVI\JLVI-0.6.1`: **not** inside the game folder, not under
+4. Extract it to a folder of your own, for example `C:\JLVI\JLVI-0.6.3`: **not** inside the game folder, not under
    `Program Files`, not on a network drive. You get `jlvi.exe`, `shader-replace\`, `scripts\`, `licenses\`,
    `launcher\` and the text files.
 
@@ -50,7 +53,7 @@ The programs are not code-signed: if Windows SmartScreen shows "Windows protecte
    the SHA-256 digest pinned in it:
 
    ```powershell
-   cd C:\JLVI\JLVI-0.6.1
+   cd C:\JLVI\JLVI-0.6.3
    powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\get-runtimes.ps1 -Components D3D12,DLSS,Streamline,FSR,SDL3
    ```
 
@@ -61,7 +64,7 @@ The programs are not code-signed: if Windows SmartScreen shows "Windows protecte
 ### 3. Let the launcher configure itself, then create your profile
 
 ```powershell
-cd C:\JLVI\JLVI-0.6.1
+cd C:\JLVI\JLVI-0.6.3
 .\launcher\jlvi-launcher.exe configurer
 ```
 
@@ -72,7 +75,7 @@ Then create the profile. `--sauvegardes` is the folder your saves are copied **f
 yet? Create an empty folder first: `New-Item -ItemType Directory C:\JLVI\saves-start`.
 
 ```powershell
-.\launcher\jlvi-launcher.exe profil creer TEST --paquet "C:\JLVI\JLVI-0.6.1" --exe jlvi.exe --famille jlvi --jeu "D:\Games\MyDump" --sauvegardes "C:\JLVI\saves-start"
+.\launcher\jlvi-launcher.exe profil creer TEST --paquet "C:\JLVI\JLVI-0.6.3" --exe jlvi.exe --famille jlvi --jeu "D:\Games\MyDump" --sauvegardes "C:\JLVI\saves-start"
 .\launcher\jlvi-launcher.exe profil modifier TEST variables.LARP_DLSS_PATH '{paquet}\dlss'
 .\launcher\jlvi-launcher.exe profil modifier TEST variables.LARP_FSR_PATH '{paquet}\fsr'
 ```

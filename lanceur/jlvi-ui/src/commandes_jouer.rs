@@ -33,7 +33,7 @@ use jlvi_cli::{CODE_ERREUR, CODE_SUCCES, DOSSIER_JOURNAUX, OptionsPartie, Suivi,
 use jlvi_core::bilan::{self, Mesure, Resultat};
 use jlvi_core::config::{self, Config};
 use jlvi_core::empreintes::CacheEmpreintes;
-use jlvi_core::environnement::{Lancement, Origine};
+use jlvi_core::environnement::{self, Lancement, Origine};
 use jlvi_core::gardes::{self, EtatPc, Garde, Statut, Verifications};
 use jlvi_core::journal::{self, EtatChauffe, Horodatage};
 use jlvi_core::lancement::{self, EtatJournal, Fin};
@@ -516,6 +516,10 @@ pub struct EtatPartie {
     /// Code de sortie de `jouer` (0 à 5), à la fin du déroulé.
     pub code: Option<u8>,
     pub lignes: Vec<LigneVue>,
+    /// Mode diagnostic actif pour cette partie (lanceur 0.4.0) : la page Jouer le montre.
+    pub mode_diagnostic: bool,
+    /// Mods (script hooks) donnés à la couche pour cette partie.
+    pub mods_actifs: usize,
 }
 
 impl EtatPartie {
@@ -539,6 +543,8 @@ impl EtatPartie {
             arret: None,
             code: None,
             lignes: Vec::new(),
+            mode_diagnostic: false,
+            mods_actifs: 0,
         }
     }
 }
@@ -894,6 +900,15 @@ impl SuiviPartie {
 }
 
 impl Suivi for SuiviPartie {
+    fn lancement_prepare(&mut self, lancement: &Lancement, _commande: &str) {
+        let diagnostic = environnement::en_mode_diagnostic(lancement);
+        let mods = environnement::script_hooks_poses(lancement);
+        self.modifier(|etat| {
+            etat.mode_diagnostic = diagnostic;
+            etat.mods_actifs = mods;
+        });
+    }
+
     fn verifications(&mut self, profil: &Profil, verifications: &Verifications, _confirmation: Option<&str>) {
         self.refus_de_garde = !verifications.jouer_permis();
         self.profil = Some(profil.nom.clone());

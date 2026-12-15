@@ -10,7 +10,7 @@
 //! dictionary that stands in for blocks -1 to -255) and the residuals of the
 //! endpoints and indices against them. The models, the index rank tables,
 //! the BC7 control codes and the dictionaries are constants of the format,
-//! kept in `bcpack-tables.bin` beside this file ([`Tables::builtin`]).
+//! kept in `bcpack/bcpack-tables.bin` ([`Tables::builtin`]).
 
 use std::borrow::Cow;
 use std::cell::RefCell;
@@ -42,7 +42,7 @@ const LOW: u32 = 1 << 24;
 const ROUND_BYTES: usize = 8;
 
 /// The tables larp ships with (see [`Tables::parse`]).
-const BUILTIN: &[u8] = include_bytes!("bcpack-tables.bin");
+const BUILTIN: &[u8] = include_bytes!("bcpack/bcpack-tables.bin");
 
 /// What decides the decoders' output: this file's source, the tables and
 /// the fast-bcpack crate's version. The storage module's store of decoded

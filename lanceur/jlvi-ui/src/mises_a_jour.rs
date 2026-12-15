@@ -33,6 +33,8 @@
 //! remplacent par un faux : aucun test ne fait de requête.
 
 pub mod reseau;
+// Sous Linux, l'archive se décompresse à la main : le lecteur de zip ne sert que sous Windows.
+#[cfg_attr(not(windows), allow(dead_code))]
 pub mod zip;
 
 /// Transport réel des requêtes : la pile HTTPS de Windows ([`reseau`]). Les autres modules ne connaissent que lui.
@@ -41,7 +43,9 @@ pub fn transport_reel() -> impl Transport + Send {
 }
 
 use std::cmp::Ordering;
-use std::fs::{self, File, OpenOptions};
+#[cfg(windows)]
+use std::fs::File;
+use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering as OrdreAtomique};
@@ -154,11 +158,13 @@ impl Adresse {
     }
 
     /// Hôte, en minuscules.
+    #[cfg_attr(not(windows), allow(dead_code))]
     pub fn hote(&self) -> &str {
         &self.hote
     }
 
     /// Chemin avec sa requête (`/a/b?x=1`).
+    #[cfg_attr(not(windows), allow(dead_code))]
     pub fn chemin(&self) -> &str {
         &self.chemin
     }
@@ -420,8 +426,16 @@ pub struct VersionPubliee {
 
 impl VersionPubliee {
     /// Nom attendu du zip d'une version.
+    #[cfg(windows)]
     pub fn nom_du_zip(version: &Version) -> String {
         format!("JLVI-{version}-windows-x64.zip")
+    }
+
+    /// Sous Linux : l'archive Linux de la version (`JLVI-<version>-linux-x86_64.tar.gz`), téléchargée et vérifiée
+    /// comme le zip ; elle est ensuite décompressée à la main (le lanceur ne l'installe pas).
+    #[cfg(not(windows))]
+    pub fn nom_du_zip(version: &Version) -> String {
+        format!("JLVI-{version}-linux-x86_64.tar.gz")
     }
 }
 
@@ -958,6 +972,26 @@ fn partiel_de(destination: &Path) -> PathBuf {
 /// renommé à la fin. La destination passe les gardes des dossiers protégés (ni dedans, ni autour) ; le zip est lu par
 /// [`zip::extraire`] (noms contrôlés, tailles bornées, CRC vérifiés). Un échec supprime le dossier partiel.
 pub fn installer(
+    zip_verifie: &Path,
+    destination: &Path,
+    version: &Version,
+    proteges: &ListeProtegee,
+) -> Result<Installe, String> {
+    // Sous Linux, l'archive vérifiée est décompressée à la main (tar), à côté de l'ancienne installation.
+    #[cfg(not(windows))]
+    {
+        let _ = (destination, version, proteges);
+        Err(texte_avec(
+            "maj.linux.a_la_main",
+            &[("fichier", &zip_verifie.display().to_string())],
+        ))
+    }
+    #[cfg(windows)]
+    installer_zip(zip_verifie, destination, version, proteges)
+}
+
+#[cfg(windows)]
+fn installer_zip(
     zip_verifie: &Path,
     destination: &Path,
     version: &Version,

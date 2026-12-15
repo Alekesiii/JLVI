@@ -266,6 +266,31 @@
       "tenue": false,
       "connue": true,
       "suggestion": null
+    },
+    {
+      "cle": "mode_diagnostic",
+      "cible": "reglages",
+      "libelle": "Mode diagnostic",
+      "cle_libelle": "parametres.reglages.mode_diagnostic.libelle",
+      "description": "Éteint par défaut. Allumé, la couche écrit un journal plus détaillé, et ses plantages (crashes.log et vidages mémoire .dmp) dans journaux\\diagnostic\\<profil>. Peut coûter quelques images par seconde. Vaut à la partie suivante.",
+      "cle_description": "parametres.reglages.mode_diagnostic.description",
+      "genre": {
+        "genre": "booleen"
+      },
+      "texte_genre": "true ou false",
+      "obligatoire": false,
+      "defaut_possible": true,
+      "defaut": false,
+      "texte_defaut": "false",
+      "redemarrage": "partie",
+      "texte_redemarrage": "prend effet à la prochaine partie",
+      "avance": false,
+      "modifiable": true,
+      "ecriture": false,
+      "code_tiers": false,
+      "tenue": false,
+      "connue": true,
+      "suggestion": null
     }
   ],
   "profil": [
@@ -4650,6 +4675,83 @@
       "suggestion": null
     },
     {
+      "cle": "variables.LARP_DIAGNOSTIC",
+      "cible": "profil",
+      "libelle": "LARP_DIAGNOSTIC",
+      "cle_libelle": null,
+      "description": "1 : journal détaillé de la couche (mode diagnostic). JLVI la pose quand le mode diagnostic est allumé.",
+      "cle_description": "parametres.variable.larp_diagnostic",
+      "genre": {
+        "genre": "interrupteur"
+      },
+      "texte_genre": "0 ou 1",
+      "obligatoire": false,
+      "defaut_possible": true,
+      "defaut": "0",
+      "texte_defaut": "0, valeur de la couche quand la variable n'est pas posée",
+      "redemarrage": "partie",
+      "texte_redemarrage": "prend effet à la prochaine partie",
+      "avance": true,
+      "modifiable": true,
+      "ecriture": false,
+      "code_tiers": false,
+      "tenue": false,
+      "connue": true,
+      "suggestion": null
+    },
+    {
+      "cle": "variables.LARP_CRASH_LOG",
+      "cible": "profil",
+      "libelle": "LARP_CRASH_LOG",
+      "cle_libelle": null,
+      "description": "Fichier où la couche écrit ses plantages. JLVI le met dans le dossier de diagnostic du profil quand le mode diagnostic est allumé.",
+      "cle_description": "parametres.variable.larp_crash_log",
+      "genre": {
+        "genre": "chemin_variable",
+        "ecriture": true
+      },
+      "texte_genre": "un chemin où la couche écrit, complet ou qui commence par un jeton du profil ({paquet}, {donnees}, {cache}, {racine}, {travail}), jamais dans le dossier du jeu ni dans des sauvegardes",
+      "obligatoire": false,
+      "defaut_possible": true,
+      "defaut": null,
+      "texte_defaut": "non posé",
+      "redemarrage": "partie",
+      "texte_redemarrage": "prend effet à la prochaine partie",
+      "avance": true,
+      "modifiable": true,
+      "ecriture": true,
+      "code_tiers": false,
+      "tenue": false,
+      "connue": true,
+      "suggestion": null
+    },
+    {
+      "cle": "variables.LARP_CRASH_DUMP_DIR",
+      "cible": "profil",
+      "libelle": "LARP_CRASH_DUMP_DIR",
+      "cle_libelle": null,
+      "description": "Dossier des vidages mémoire (.dmp) écrits au plantage. JLVI le met dans le dossier de diagnostic du profil quand le mode diagnostic est allumé.",
+      "cle_description": "parametres.variable.larp_crash_dump_dir",
+      "genre": {
+        "genre": "chemin_variable",
+        "ecriture": true
+      },
+      "texte_genre": "un chemin où la couche écrit, complet ou qui commence par un jeton du profil ({paquet}, {donnees}, {cache}, {racine}, {travail}), jamais dans le dossier du jeu ni dans des sauvegardes",
+      "obligatoire": false,
+      "defaut_possible": true,
+      "defaut": null,
+      "texte_defaut": "non posé",
+      "redemarrage": "partie",
+      "texte_redemarrage": "prend effet à la prochaine partie",
+      "avance": true,
+      "modifiable": true,
+      "ecriture": true,
+      "code_tiers": false,
+      "tenue": false,
+      "connue": true,
+      "suggestion": null
+    },
+    {
       "cle": "variables.LARP_LOG_ASYNC",
       "cible": "profil",
       "libelle": "LARP_LOG_ASYNC",
@@ -4844,6 +4946,32 @@
         "ecriture": false
       },
       "texte_genre": "un chemin complet, ou qui commence par un jeton du profil : {paquet}, {jeu}, {donnees}, {cache}, {racine}, {travail}",
+      "obligatoire": false,
+      "defaut_possible": true,
+      "defaut": null,
+      "texte_defaut": "non posé",
+      "redemarrage": "partie",
+      "texte_redemarrage": "prend effet à la prochaine partie",
+      "avance": true,
+      "modifiable": true,
+      "ecriture": false,
+      "code_tiers": true,
+      "tenue": false,
+      "connue": true,
+      "suggestion": null
+    },
+    {
+      "cle": "variables.LARP_SCRIPT_HOOKS",
+      "cible": "profil",
+      "libelle": "LARP_SCRIPT_HOOKS",
+      "cle_libelle": null,
+      "description": "Liste des mods (script hooks) chargés par la couche, séparés par « ; ». JLVI la pose depuis l'onglet Mods. Code tiers : écrite à la main, seulement dans un profil qui le permet (code_tiers).",
+      "cle_description": "parametres.variable.larp_script_hooks",
+      "genre": {
+        "genre": "texte",
+        "longueur_max": 1000
+      },
+      "texte_genre": "un texte non vide de 1000 caractères au plus",
       "obligatoire": false,
       "defaut_possible": true,
       "defaut": null,

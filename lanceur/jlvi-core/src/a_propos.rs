@@ -22,7 +22,7 @@ const LISEZMOI: &str = include_str!("../../README.fr.md");
 /// Titre de la section des crédits dans `README.fr.md`.
 const TITRE_CREDITS: &str = "## Crédits et licence";
 
-/// Version du lanceur (`0.3.0`).
+/// Version du lanceur (`0.4.0`).
 pub fn version() -> &'static str {
     VERSION
 }

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-appliquer-variables-diagnostic"
+description = "Enables the appliquer_variables_diagnostic command without any pre-configured scope."
+commands.allow = ["appliquer_variables_diagnostic"]
+
+[[permission]]
+identifier = "deny-appliquer-variables-diagnostic"
+description = "Denies the appliquer_variables_diagnostic command without any pre-configured scope."
+commands.deny = ["appliquer_variables_diagnostic"]

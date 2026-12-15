@@ -18,6 +18,12 @@ use crate::object::{
 
 mod texture_at_cache;
 
+/// (JLVI 0.6.2) Whether the per-thread placed texture lookups are on (`LARP_TEXTURE_AT_CACHE`,
+/// on by default), said in the log at the first ask.
+pub(crate) fn texture_at_cache_on() -> bool {
+    texture_at_cache::enabled()
+}
+
 /// The interfaces every device child also answers for.
 pub(crate) const PAGEABLE_IIDS: [Iid; 3] = [
     guid(
@@ -1941,7 +1947,7 @@ impl HostTexture {
 
     /// A texture of the layer's own that rests in legacy state `rest`
     /// ([`HostTexture::rest`]).
-    fn own(texture: windows::Win32::Graphics::Direct3D12::ID3D12Resource, rest: u32) -> HostTexture {
+    pub(crate) fn own(texture: windows::Win32::Graphics::Direct3D12::ID3D12Resource, rest: u32) -> HostTexture {
         let mut own = HostTexture::new(texture, crate::barriers::LAYOUT_COMMON);
         own.rest = Some(rest);
         own
@@ -2135,6 +2141,30 @@ fn shape_of(
 #[cfg(feature = "diagnostics")]
 pub(crate) fn placed_textures() -> u64 {
     PLACED_TEXTURES.lock().unwrap_or_else(|e| e.into_inner()).len() as u64
+}
+
+/// (JLVI 0.6.3, vodka-rdna 20b03d5 by VGLALALA, GPL-3.0-or-later) The textures
+/// made for placed views ([`PLACED_TEXTURES`]): how many, how many of them have
+/// a host copy now, and those copies' bytes by the title's footprint. For the
+/// card memory summary (`cardmem` `summary`), in every build: the table only
+/// grows unless `LARP_PLACED_TEXTURES_LET_GO=1`, and a long run's lines show by
+/// how much. The table's lock is held only to copy its values.
+pub(crate) fn placed_census() -> [u64; 3] {
+    let placed: Vec<usize> = PLACED_TEXTURES
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .values()
+        .copied()
+        .collect();
+    let mut out = [placed.len() as u64, 0, 0];
+    for p in placed {
+        let r = resource(p as This);
+        if r.host.is_made() {
+            out[1] += 1;
+            out[2] += footprint(&r.desc).map_or(0, |f| f.size);
+        }
+    }
+    out
 }
 
 /// The host GPU's copy of a title resource, if it has one: made now if
@@ -2564,7 +2594,7 @@ fn host_texture(
                     }
                     None => {
                         crate::hostmem::committed(crate::hostmem::Pool::Textures, &heap, &t);
-                        // (`LARP_RESIDENCY_PRIORITY`, off by default: targets and depth at HIGH,
+                        // (`LARP_RESIDENCY_PRIORITY`, on by default since JLVI 0.6.2: targets and depth at HIGH,
                         // unordered access above NORMAL, read-only textures left alone.)
                         if let Some(priority) = crate::residency_tiers::for_texture_flags(d.flags) {
                             crate::residency_tiers::set_resource(&host.device, &t, priority);
@@ -3401,6 +3431,8 @@ fn release_placed_now(start: u64, end: u64) -> usize {
     if removed.is_empty() {
         return 0;
     }
+    // (JLVI 0.6.2) The threads' lookups of the table forget what it let go.
+    texture_at_cache::invalidate();
     let count = removed.len();
     crate::descriptor::stage::changed(start, end);
     for ptr in removed {

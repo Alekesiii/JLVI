@@ -146,17 +146,61 @@ mod systeme {
     }
 }
 
+/// Sous Linux : verrou `flock` exclusif, sans attente, sur un fichier de `$XDG_RUNTIME_DIR` (dossier de la session,
+/// droits 0700), à défaut du dossier temporaire, au nom de l'utilisateur numérique et du nom du verrou. Le verrou tombe
+/// avec le processus, comme un mutex abandonné sous Windows.
 #[cfg(not(windows))]
 mod systeme {
+    use std::fs::{File, OpenOptions};
+    use std::io;
+    use std::os::unix::fs::OpenOptionsExt;
+    use std::os::unix::io::AsRawFd;
+    use std::path::PathBuf;
+
     use super::ErreurVerrou;
 
     #[derive(Debug)]
-    pub(super) struct Poignee;
+    pub(super) struct Poignee(#[allow(dead_code)] File);
 
-    pub(super) fn prendre(_nom: &str) -> Result<Poignee, ErreurVerrou> {
-        Ok(Poignee)
+    /// Fichier du verrou `nom` (`Local\JLVI.Partie` donne `<uid>-JLVI.Partie.lock`).
+    pub(super) fn fichier(nom: &str) -> PathBuf {
+        let dossier = std::env::var_os("XDG_RUNTIME_DIR")
+            .map(PathBuf::from)
+            .filter(|d| d.is_absolute() && d.is_dir())
+            .unwrap_or_else(std::env::temp_dir);
+        let court = nom.rsplit('\\').next().unwrap_or(nom);
+        let propre: String = court
+            .chars()
+            .map(|c| if c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_') { c } else { '_' })
+            .collect();
+        // SAFETY: getuid(2) n'a pas d'argument et ne peut pas échouer.
+        let uid = unsafe { libc::getuid() };
+        dossier.join(format!("{uid}-{propre}.lock"))
     }
 
+    pub(super) fn prendre(nom: &str) -> Result<Poignee, ErreurVerrou> {
+        let fichier = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .mode(0o600)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC)
+            .open(fichier(nom))
+            .map_err(ErreurVerrou::Systeme)?;
+        // SAFETY: descripteur valide tenu par `fichier` ; flock(2) sans pointeur.
+        if unsafe { libc::flock(fichier.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0 {
+            return Ok(Poignee(fichier));
+        }
+        let erreur = io::Error::last_os_error();
+        if erreur.raw_os_error() == Some(libc::EWOULDBLOCK) {
+            Err(ErreurVerrou::Pris)
+        } else {
+            Err(ErreurVerrou::Systeme(erreur))
+        }
+    }
+
+    /// Le verrou tombe à la fermeture du fichier (destruction de la poignée).
     pub(super) fn rendre(_poignee: &Poignee) {}
 }
 
@@ -212,7 +256,9 @@ mod tests {
         assert!(VerrouPartie::prendre(&nom).is_ok());
     }
 
-    #[test]
+    // Mutex abandonné par un fil : sémantique de Windows. Sous Linux, le verrou flock tient jusqu'à la fin du processus.
+#[cfg(windows)]
+#[test]
     fn verrou_abandonne_par_un_fil_fini_est_repris() {
         let nom = nom_de_test();
         // Le fil prend le verrou puis le laisse tomber sans le rendre proprement (comme une fin brutale).

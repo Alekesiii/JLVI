@@ -4,7 +4,8 @@
 //! `LARP_LOG=larp_loader=trace,info`. A plain release build logs info
 //! and above whatever the filter asks for; a build with the `diagnostics`
 //! feature can log every level and by default logs the layer's own debug
-//! lines too.
+//! lines too. Set `LARP_LOG_FILE` to an absolute path to mirror the same
+//! events to a plain-text file, replacing the previous run's log.
 //!
 //! # Levels
 //!
@@ -73,6 +74,10 @@ use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use tracing::{Level, Metadata};
+use std::fs::File;
+use std::path::Path;
+use std::sync::Mutex;
+
 use tracing_subscriber::EnvFilter;
 use tracing_subscriber::filter::LevelFilter;
 use tracing_subscriber::fmt::MakeWriter;
@@ -117,20 +122,57 @@ const DRAIN: Duration = Duration::from_secs(2);
 /// The queue and its writer, once [`init`] started them.
 static PIPE: OnceLock<Pipe> = OnceLock::new();
 
+/// (JLVI 0.6.3, vodka-rdna 20b03d5 by VGLALALA, GPL-3.0-or-later) The
+/// diagnostic mode (`LARP_DIAGNOSTIC`), off by default: on for any value but
+/// an empty one, `0`, `false`, `off` or `no` (trimmed, any case; vodka-rdna's
+/// launcher sets `1`). On: the log's filter without `LARP_LOG` is
+/// `info,larp=debug` and a release build may log up to `TRACE` (`LARP_LOG`
+/// asks), each line with its thread and source line; a crash report adds the
+/// loaded modules and a minidump (`larp_loader` `crash`). Off: as JLVI 0.6.2.
+/// No line of its own in the log (vodka-rdna writes none).
+pub fn diagnostic_mode() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| diagnostic_value(std::env::var_os("LARP_DIAGNOSTIC").as_deref()))
+}
+
+/// [`diagnostic_mode`]'s reading of a value.
+pub(crate) fn diagnostic_value(value: Option<&OsStr>) -> bool {
+    value.map(|v| v.to_string_lossy()).is_some_and(|v| {
+        let v = v.trim();
+        !v.is_empty() && !["0", "false", "off", "no"].iter().any(|off| v.eq_ignore_ascii_case(off))
+    })
+}
+
 pub fn init() {
+    let diag = diagnostic_mode();
+    // (JLVI 0.6.3, vodka-rdna 20b03d5) The diagnostic mode's level and filter;
+    // without it, JLVI 0.6.2's.
+    let cap = if diag { LevelFilter::TRACE } else { CAP };
     let filter = std::env::var("LARP_LOG")
         .or_else(|_| std::env::var("RUST_LOG"))
         .ok()
         .and_then(|v| EnvFilter::try_new(v).ok())
-        .unwrap_or_else(|| EnvFilter::new(DEFAULT));
+        .unwrap_or_else(|| EnvFilter::new(if diag { "info,larp=debug" } else { DEFAULT }));
     let said = std::env::var_os(ASYNC_SWITCH);
     let pipe = if async_asked(said.as_deref()) {
         start()
     } else {
         None
     };
-    let registry = tracing_subscriber::registry().with(CAP).with(filter);
-    let fmt = tracing_subscriber::fmt::layer().with_target(true);
+    // (JLVI 0.6.2) vodka v0.7.2's `LARP_LOG_FILE`: the same lines also in that file (Proton
+    // can lose stderr), written where they are made.
+    let path = std::env::var_os("LARP_LOG_FILE");
+    let registry = tracing_subscriber::registry()
+        .with(cap)
+        .with(filter)
+        .with(file_layer(path.as_deref().map(Path::new)));
+    // (The four are off by default: with the diagnostic mode off, JLVI 0.6.2's lines.)
+    let fmt = tracing_subscriber::fmt::layer()
+        .with_target(true)
+        .with_thread_ids(diag)
+        .with_thread_names(diag)
+        .with_file(diag)
+        .with_line_number(diag);
     let installed = match pipe {
         // Off (or no thread could start): each line where it is made.
         None => registry.with(fmt.with_writer(std::io::stderr)).try_init(),
@@ -270,6 +312,106 @@ impl Drop for Line {
         } else {
             self.pipe
                 .push(std::mem::take(&mut self.text), self.level == Level::WARN);
+        }
+    }
+}
+
+fn open_log(path: &Path) -> anyhow::Result<File> {
+    anyhow::ensure!(path.is_absolute(), "expected an absolute log path");
+    crate::ensure_outside_repo(path)?;
+    Ok(File::create(path)?)
+}
+
+/// The log file's layer (`LARP_LOG_FILE`, an absolute path outside the repository), without
+/// colours; none when unset, empty or not opened (stderr keeps every line).
+fn file_layer<S>(path: Option<&Path>) -> Option<impl tracing_subscriber::Layer<S>>
+where
+    S: tracing::Subscriber + for<'a> tracing_subscriber::registry::LookupSpan<'a>,
+{
+    path.filter(|path| !path.as_os_str().is_empty())
+        .and_then(|path| match open_log(path) {
+            Ok(file) => Some(
+                tracing_subscriber::fmt::layer()
+                    .with_ansi(false)
+                    .with_writer(Mutex::new(file)),
+            ),
+            Err(error) => {
+                eprintln!("logging: cannot open {path:?}: {error}, continuing with stderr");
+                None
+            }
+        })
+}
+
+/// vodka's synchronous subscriber with the file (its tests).
+#[cfg(test)]
+fn subscriber(filter: EnvFilter, path: Option<&Path>) -> impl tracing::Subscriber + Send + Sync {
+    // Proton can lose stderr. Keep both outputs under the same level and target filters.
+    tracing_subscriber::registry()
+        .with(CAP)
+        .with(filter)
+        .with(
+            tracing_subscriber::fmt::layer()
+                .with_target(true)
+                .with_writer(std::io::stderr),
+        )
+        .with(file_layer(path))
+}
+
+#[cfg(test)]
+mod file_tests {
+    use super::*;
+    use crate::Scratch;
+    use std::fs;
+
+    #[test]
+    fn log_mirrors_filtered_events_as_plain_text_for_the_current_run() {
+        let dir = Scratch::new("log");
+        let path = dir.0.join("last run.log");
+        fs::write(&path, "previous run").unwrap();
+        let sub = subscriber(EnvFilter::new("warn"), Some(&path));
+        tracing::subscriber::with_default(sub, || {
+            tracing::info!("filtered out");
+            tracing::warn!("current run");
+        });
+        let log = fs::read_to_string(&path).unwrap();
+        assert!(log.contains("current run"));
+        assert!(!log.contains("previous run"));
+        assert!(!log.contains("filtered out"));
+        assert!(!log.contains('\x1b'));
+    }
+
+    #[test]
+    fn disabled_or_unavailable_log_keeps_stderr_enabled() {
+        let dir = Scratch::new("log-fallback");
+        let path = dir.0.join("last-run.log");
+        fs::write(&path, "keep").unwrap();
+        for dest in [None, Some(Path::new("")), Some(dir.0.as_path())] {
+            let sub = subscriber(EnvFilter::new("info"), dest);
+            tracing::subscriber::with_default(sub, || {
+                assert!(tracing::enabled!(tracing::Level::INFO))
+            });
+        }
+        fs::write(dir.0.join(crate::policy::ROOT_MARKER), "").unwrap();
+        assert!(open_log(&path).is_err());
+        assert_eq!(fs::read_to_string(path).unwrap(), "keep");
+    }
+}
+
+#[cfg(test)]
+mod diagnostic_tests {
+    use super::diagnostic_value;
+    use std::ffi::OsStr;
+
+    /// (JLVI 0.6.3, vodka-rdna 20b03d5) The diagnostic mode is off unless
+    /// asked: unset, empty or an off word leaves the log as JLVI 0.6.2's.
+    #[test]
+    fn diagnostic_mode_is_off_unless_asked() {
+        assert!(!diagnostic_value(None));
+        for off in ["", "  ", "0", "false", "FALSE", " off ", "no"] {
+            assert!(!diagnostic_value(Some(OsStr::new(off))), "{off:?}");
+        }
+        for on in ["1", " 1 ", "true", "on", "yes", "full"] {
+            assert!(diagnostic_value(Some(OsStr::new(on))), "{on:?}");
         }
     }
 }

@@ -504,7 +504,8 @@ pub fn verrouiller(paquet: &PaquetDuProfil) -> PaquetVerrouille {
     let base = racine
         .as_ref()
         .map_or_else(|_| paquet.dossier.clone(), |f| f.chemin().to_path_buf());
-    let exe_chemin = base.join(&paquet.exe);
+    // Le nom relatif garde `\` (format de l'enregistrement) ; le chemin ouvert prend les barres du système.
+    let exe_chemin = base.join(paquet.exe.replace('\\', std::path::MAIN_SEPARATOR_STR));
     let exe = BinaireVerrouille::ouvrir(&exe_chemin, paquet.exe.clone());
     let autres = match &racine {
         Ok(_) => lister(paquet, &base).and_then(|liste| {

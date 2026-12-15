@@ -40,7 +40,11 @@ use crate::textes::{texte, texte_avec};
 /// Sous-dossier de la racine où la couche écrit les changements de F10, un fichier par profil.
 pub const DOSSIER: &str = "f10-sync";
 /// Sous-dossier où les fichiers lus sont mis de côté.
+#[cfg(windows)]
 pub const DOSSIER_LUS: &str = r"f10-sync\lus";
+/// Sous Linux, avec des barres obliques.
+#[cfg(not(windows))]
+pub const DOSSIER_LUS: &str = "f10-sync/lus";
 /// Taille maximale d'un fichier lu.
 pub const TAILLE_MAX: u64 = 64 * 1024;
 /// Fichiers lus gardés par profil dans [`DOSSIER_LUS`].

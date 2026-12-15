@@ -78,7 +78,8 @@ struct ProviderOverride {
     version_id: u64,
 }
 
-fn provider_id(request: &str, choices: &[(u64, String)]) -> Option<u64> {
+/// (Also `LARP_FSR_VERSION`'s reading, `crate::fsr`, JLVI 0.6.3.)
+pub(crate) fn provider_id(request: &str, choices: &[(u64, String)]) -> Option<u64> {
     let request = request.trim();
     if request.is_empty() || request.eq_ignore_ascii_case("default") {
         return None;

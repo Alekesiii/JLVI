@@ -124,6 +124,22 @@ const COMMANDES: &[&str] = &[
     "mettre_a_jour_profil",
     "ouvrir_nouveau_lanceur",
     // Fin des mises à jour.
+    // Lanceur 0.4.0 : qualité selon le matériel, mode diagnostic, rapport, vérifications du PC, mods, schémas de
+    // touches, préréglages de diagnostic (src\commandes_outils.rs).
+    "textes_outils",
+    "qualites_machine",
+    "appliquer_qualite",
+    "etat_mode_diagnostic",
+    "regler_mode_diagnostic",
+    "verifications_pc",
+    "dossier_rapport_propose",
+    "preparer_rapport",
+    "lister_mods",
+    "activer_mod",
+    "prise_en_charge_mods",
+    "appliquer_schema_touches",
+    "appliquer_variables_diagnostic",
+    // Fin du lanceur 0.4.0.
 ];
 
 /// Première ligne du `main.js` de remplacement : la construction d'une version publiée la cherche pour refuser

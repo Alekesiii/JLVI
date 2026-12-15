@@ -556,7 +556,11 @@ pub fn memoire_video_mo(cartes: &[diagnostic::Adaptateur]) -> Option<u64> {
 /// son dossier : `appdata0.rpf`, à côté de l'exe du titre (larp-amd #1029 de Jgmro : `int3` à `+0x2237178`, code
 /// -2147483645), et `ttdb_graphics.ttpf` (vodka 0.6.1 à 0.6.3 : assertion à `+0x3E42541`). Les deux sont dans un dump
 /// complet du jeu, là où les attend l'exe du titre.
+#[cfg(windows)]
 pub const ARCHIVES_INDISPENSABLES: [&str; 2] = ["appdata0.rpf", r"data\ttdb\graphics\ttdb_graphics.ttpf"];
+/// Les mêmes archives, avec les barres de Linux.
+#[cfg(not(windows))]
+pub const ARCHIVES_INDISPENSABLES: [&str; 2] = ["appdata0.rpf", "data/ttdb/graphics/ttdb_graphics.ttpf"];
 
 /// État d'une archive indispensable, relevé en lecture seule ([`archives_du_jeu`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -854,7 +858,10 @@ pub fn processus_interdit(processus: &Processus, pid_lanceur: u32) -> bool {
         return false;
     }
     let exe = processus.exe.to_lowercase();
-    !EXE_DU_LANCEUR.contains(&exe.as_str()) && PROCESSUS_INTERDITS.iter().any(|debut| exe.starts_with(debut))
+    // Sous Linux, le lanceur s'appelle jlvi-launcher et jlvi-lanceur, sans `.exe`.
+    let lanceur = EXE_DU_LANCEUR.contains(&exe.as_str())
+        || (cfg!(not(windows)) && EXE_DU_LANCEUR.iter().any(|nom| nom.strip_suffix(".exe") == Some(exe.as_str())));
+    !lanceur && PROCESSUS_INTERDITS.iter().any(|debut| exe.starts_with(debut))
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -1298,12 +1305,54 @@ mod systeme {
     }
 }
 
+/// Sous Linux : les processus lus dans `/proc`. Le nom d'exe est celui de la ligne de commande (`argv[0]`, dernier
+/// composant après `/` ou `\`) s'il finit par `.exe` : sous Wine ou Proton, la couche apparaît ainsi
+/// (`Z:\…\jlvi.exe`, `C:\…\larp.exe`). Sinon, le nom du noyau (`/proc/<pid>/comm`, 15 caractères au plus).
 #[cfg(not(windows))]
 mod systeme {
     use super::Processus;
 
+    /// Nom d'exe d'après la ligne de commande brute (`argv` séparés par des zéros) et le nom du noyau.
+    pub(super) fn nom_de_processus(ligne: &[u8], comm: &str) -> String {
+        let premier = ligne.split(|o| *o == 0).next().unwrap_or_default();
+        let premier = String::from_utf8_lossy(premier);
+        let dernier = premier.rsplit(['/', '\\']).next().unwrap_or_default();
+        if dernier.to_ascii_lowercase().ends_with(".exe") {
+            dernier.to_owned()
+        } else {
+            comm.trim().to_owned()
+        }
+    }
+
     pub(super) fn processus() -> Option<Vec<Processus>> {
-        None
+        let mut liste = Vec::new();
+        for entree in std::fs::read_dir("/proc").ok()?.flatten() {
+            let Some(pid) = entree.file_name().to_str().and_then(|n| n.parse::<u32>().ok()) else {
+                continue;
+            };
+            let comm = std::fs::read_to_string(entree.path().join("comm")).unwrap_or_default();
+            let ligne = std::fs::read(entree.path().join("cmdline")).unwrap_or_default();
+            let exe = nom_de_processus(&ligne, &comm);
+            if !exe.is_empty() {
+                liste.push(Processus { pid, exe });
+            }
+        }
+        Some(liste)
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn noms_sous_wine_et_natifs() {
+            assert_eq!(nom_de_processus(b"Z:\\jeux\\JLVI\\jlvi.exe\0run\0", "jlvi.exe"), "jlvi.exe");
+            assert_eq!(nom_de_processus(b"C:\\larp\\LARP.EXE\0", "LARP.EXE"), "LARP.EXE");
+            assert_eq!(nom_de_processus(b"/usr/bin/bash\0-c\0", "bash"), "bash");
+            assert_eq!(nom_de_processus(b"", "kworker/0:1"), "kworker/0:1");
+            let moi = processus().unwrap();
+            assert!(moi.iter().any(|p| p.pid == std::process::id()));
+        }
     }
 }
 

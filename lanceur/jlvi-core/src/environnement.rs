@@ -46,12 +46,15 @@ use crate::textes;
 pub const PREFIXES_EFFACES: [&str; 3] = ["LARP_", "VICTORY_", "MINIVI_"];
 
 /// Variables qui chargent du code tiers (S5) : refusées sauf si le profil a `code_tiers`.
-pub const VARIABLES_CODE_TIERS: [&str; 5] = [
+pub const VARIABLES_CODE_TIERS: [&str; 6] = [
     "LARP_MODS_DIR",
     "LARP_MFG_UNLOCKER",
     "LARP_DLSS_INT8",
     "LARP_DLSS_INT8_DIR",
     "LARP_WEATHER_FIX",
+    // Liste de script hooks (lanceur 0.4.0) : posée par JLVI depuis la page Mods ; écrite à la main dans un profil,
+    // c'est du code tiers.
+    "LARP_SCRIPT_HOOKS",
 ];
 
 /// Variables qui désignent un dossier de DLL chargées par la couche (S5, revue de sécurité, point I3) : du code tiers,
@@ -70,6 +73,14 @@ const SYNCHRO: &str = "LARP_LAUNCHER_SYNC";
 const CHEMIN_SYNCHRO: &str = "LARP_F10_SYNC_PATH";
 /// Captures F12 : jamais dans le dossier du jeu ni dans le paquet.
 const CAPTURES: &str = "LARP_SCREENSHOT_DIR";
+/// Mode diagnostic de la couche (lanceur 0.4.0) : journal détaillé, plantages et minidumps dans le dossier du profil.
+const DIAGNOSTIC: &str = "LARP_DIAGNOSTIC";
+const JOURNAL_PLANTAGES: &str = "LARP_CRASH_LOG";
+const MINIDUMPS: &str = "LARP_CRASH_DUMP_DIR";
+/// Nom du journal des plantages dans le dossier de diagnostic du profil.
+pub const NOM_JOURNAL_PLANTAGES: &str = "crashes.log";
+/// Script hooks activés dans la page Mods (module `mods`).
+const SCRIPT_HOOKS: &str = "LARP_SCRIPT_HOOKS";
 
 /// Variables tenues par les règles de JLVI : un réglage demandé en plus du profil ne peut pas les changer.
 const RESERVEES: [&str; 6] = [DATA_DIR, CACHE_DIR, NO_MODS, MNK_BINDINGS, SYNCHRO, CHEMIN_SYNCHRO];
@@ -170,6 +181,13 @@ pub struct Contexte<'a> {
     /// Fonctions que l'exe de la couche sait lire ([`crate::fonctions_couche::relever`]) : JLVI ne pose `LARP_FOV=0`,
     /// `LARP_LAUNCHER_SYNC=1` et `LARP_F10_SYNC_PATH` qu'à une couche qui les lit. Par défaut, aucune.
     pub fonctions: FonctionsCouche,
+    /// Mode diagnostic (`mode_diagnostic` de `jlvi.json`, éteint par défaut) : dossier absolu du profil où la couche
+    /// écrit son journal des plantages (`LARP_CRASH_LOG`) et ses minidumps (`LARP_CRASH_DUMP_DIR`). JLVI pose aussi
+    /// `LARP_DIAGNOSTIC=1`. Chaque variable n'est posée qu'à une couche qui la lit.
+    pub diagnostic: Option<&'a str>,
+    /// Script hooks activés dans la page Mods (module `mods`) : chemins finals, posés dans `LARP_SCRIPT_HOOKS` (séparés
+    /// par `;`) pour une couche qui la lit. Vide : la variable n'est pas posée et rien n'est chargé.
+    pub script_hooks: &'a [String],
 }
 
 impl fmt::Debug for Contexte<'_> {
@@ -183,6 +201,8 @@ impl fmt::Debug for Contexte<'_> {
             .field("dans_le_paquet", &self.dans_le_paquet.is_some())
             .field("touches", &self.touches)
             .field("fonctions", &self.fonctions)
+            .field("diagnostic", &self.diagnostic)
+            .field("script_hooks", &self.script_hooks)
             .finish()
     }
 }
@@ -608,6 +628,25 @@ pub fn construire(profil: &ProfilLancement, contexte: &Contexte<'_>) -> Result<L
     }
     // Fonctions de la couche JLVI reprises de MiniXS v2.1.2, seulement pour une couche qui les lit.
     poser_fonctions(&mut variables, contexte.fonctions, contexte.racine, nom);
+    // Mode diagnostic et script hooks (lanceur 0.4.0), seulement pour une couche qui les lit.
+    if let Some(dossier) = contexte.diagnostic {
+        exiger_absolu(dossier, "diagnostic", &invalide)?;
+        poser_diagnostic(&mut variables, contexte.fonctions, dossier);
+    }
+    let mut code_tiers = code_tiers;
+    if !contexte.script_hooks.is_empty() && contexte.fonctions.script_hooks {
+        for hook in contexte.script_hooks {
+            exiger_absolu(hook, "script_hooks", &invalide)?;
+            if hook.contains(';') {
+                return Err(invalide("script_hooks", hook));
+            }
+        }
+        variables.retain(|v| v.nom != SCRIPT_HOOKS);
+        variables.push(ajout_jlvi(SCRIPT_HOOKS, &contexte.script_hooks.join(";")));
+        if !code_tiers.iter().any(|v| v == SCRIPT_HOOKS) {
+            code_tiers.push(SCRIPT_HOOKS.to_owned());
+        }
+    }
 
     // 7. Aucun caractère nul : Windows couperait la valeur sans rien dire.
     let exe = joindre(paquet_donne, &paquet.exe);
@@ -749,20 +788,28 @@ fn remplacer(
         sortie.push_str(valeur);
     }
     sortie.push_str(reste);
-    Ok(sortie)
+    // Sous Linux, un chemin complet obtenu d'un modèle écrit pour Windows prend des barres obliques.
+    Ok(crate::config::chemin_local(sortie))
 }
 
-/// `base\morceau`, sans doubler la barre si `base` finit déjà par une barre.
+/// `base\morceau` (`base/morceau` sous Linux), sans doubler la barre si `base` finit déjà par une barre.
 fn joindre(base: &str, morceau: &str) -> String {
     if base.ends_with(['\\', '/']) {
         format!("{base}{morceau}")
     } else {
-        format!("{base}\\{morceau}")
+        format!("{base}{}{morceau}", std::path::MAIN_SEPARATOR)
     }
+}
+
+/// Sous Linux : un chemin complet commence par `/` (un seul).
+#[cfg(not(windows))]
+fn est_absolu(chemin: &str) -> bool {
+    chemin.starts_with('/') && !chemin.starts_with("//")
 }
 
 /// Chemin absolu de Windows : `X:\…` (ou `X:/…`), ou `\\serveur\…`. Les chemins réseau sont refusés plus tard par
 /// `chemins.rs` (S1), sur le chemin final.
+#[cfg(windows)]
 fn est_absolu(chemin: &str) -> bool {
     let o = chemin.as_bytes();
     let barre = |b: u8| b == b'\\' || b == b'/';
@@ -777,18 +824,22 @@ fn exiger_absolu(chemin: &str, champ: &str, invalide: &dyn Fn(&str, &str) -> Ref
     }
 }
 
-/// Même texte de chemin, casse et barre finale ignorées.
-fn meme_texte(a: &str, b: &str) -> bool {
-    a.trim_end_matches(['\\', '/'])
-        .eq_ignore_ascii_case(b.trim_end_matches(['\\', '/']))
+/// Mêmes caractères, casse ignorée sous Windows, gardée sous Linux.
+fn meme_casse(a: &str, b: &str) -> bool {
+    if cfg!(windows) { a.eq_ignore_ascii_case(b) } else { a == b }
 }
 
-/// Indique si `chemin` est sous `dossier` (casse ignorée, au moins un niveau plus bas).
+/// Même texte de chemin, casse (sous Windows) et barre finale ignorées.
+fn meme_texte(a: &str, b: &str) -> bool {
+    meme_casse(a.trim_end_matches(['\\', '/']), b.trim_end_matches(['\\', '/']))
+}
+
+/// Indique si `chemin` est sous `dossier` (casse ignorée sous Windows, au moins un niveau plus bas).
 fn est_dedans(chemin: &str, dossier: &str) -> bool {
     let dossier = dossier.trim_end_matches(['\\', '/']);
     chemin.len() > dossier.len() + 1
         && chemin.is_char_boundary(dossier.len())
-        && chemin[..dossier.len()].eq_ignore_ascii_case(dossier)
+        && meme_casse(&chemin[..dossier.len()], dossier)
         && chemin[dossier.len()..].starts_with(['\\', '/'])
 }
 
@@ -865,6 +916,40 @@ fn poser_fonctions(variables: &mut Vec<Variable>, fonctions: FonctionsCouche, ra
             variables.push(ajout_jlvi(ancien, &valeur));
         }
     }
+}
+
+/// Mode diagnostic : `LARP_DIAGNOSTIC=1`, et le journal des plantages et les minidumps dans `dossier`, chacun pour une
+/// couche qui le lit. Une valeur du profil est remplacée : le dossier du profil est tenu par JLVI.
+fn poser_diagnostic(variables: &mut Vec<Variable>, fonctions: FonctionsCouche, dossier: &str) {
+    if fonctions.diagnostic {
+        variables.retain(|v| v.nom != DIAGNOSTIC);
+        variables.push(ajout_jlvi(DIAGNOSTIC, "1"));
+    }
+    if fonctions.journal_plantages {
+        variables.retain(|v| v.nom != JOURNAL_PLANTAGES);
+        variables.push(ajout_jlvi(JOURNAL_PLANTAGES, &joindre(dossier, NOM_JOURNAL_PLANTAGES)));
+    }
+    if fonctions.minidumps {
+        variables.retain(|v| v.nom != MINIDUMPS);
+        variables.push(ajout_jlvi(MINIDUMPS, dossier));
+    }
+}
+
+/// Le lancement est en mode diagnostic : JLVI a posé `LARP_DIAGNOSTIC`, le journal des plantages ou les minidumps.
+pub fn en_mode_diagnostic(lancement: &Lancement) -> bool {
+    lancement
+        .variables
+        .iter()
+        .any(|v| v.origine == Origine::Jlvi && [DIAGNOSTIC, JOURNAL_PLANTAGES, MINIDUMPS].contains(&v.nom.as_str()))
+}
+
+/// Nombre de script hooks donnés à la couche par JLVI.
+pub fn script_hooks_poses(lancement: &Lancement) -> usize {
+    lancement
+        .variables
+        .iter()
+        .find(|v| v.origine == Origine::Jlvi && v.nom == SCRIPT_HOOKS)
+        .map_or(0, |v| v.valeur.split(';').filter(|h| !h.is_empty()).count())
 }
 
 fn ajout_jlvi(nom: &str, valeur: &str) -> Variable {
@@ -1857,6 +1942,7 @@ mod tests {
         let toutes = FonctionsCouche {
             champ_de_vision: true,
             synchro_f10: true,
+            ..FonctionsCouche::default()
         };
         let avec = |profil: &ProfilLancement, fonctions| {
             construire(
@@ -1910,6 +1996,7 @@ mod tests {
         let fov_seul = FonctionsCouche {
             champ_de_vision: true,
             synchro_f10: false,
+            ..FonctionsCouche::default()
         };
         assert_eq!(
             ajouts(&avec(&profil(VODKA), fov_seul)),
@@ -1992,5 +2079,90 @@ mod tests {
             valeur_de(&lancement.variables, CAPTURES),
             format!(r"{RACINE}\captures\G7")
         );
+    }
+
+    /// Mode diagnostic (lanceur 0.4.0) : éteint par défaut, rien n'est posé ; allumé, `LARP_DIAGNOSTIC=1`, le journal
+    /// des plantages et les minidumps vont dans le dossier du profil, chacun seulement pour une couche qui le lit.
+    #[test]
+    fn mode_diagnostic_pose_par_jlvi() {
+        let dossier = r"E:\JLVI-test\journaux\diagnostic\G7";
+        let toutes = FonctionsCouche {
+            diagnostic: true,
+            journal_plantages: true,
+            minidumps: true,
+            ..FonctionsCouche::default()
+        };
+        let avec = |diagnostic: Option<&str>, fonctions| {
+            construire(
+                &profil(G7),
+                &Contexte {
+                    fonctions,
+                    diagnostic,
+                    ..contexte(JEU_SANS_ESPACE, &[], &[])
+                },
+            )
+        };
+        let eteint = avec(None, toutes).unwrap();
+        assert!(!en_mode_diagnostic(&eteint));
+        for nom in [DIAGNOSTIC, JOURNAL_PLANTAGES, MINIDUMPS] {
+            assert!(eteint.variables.iter().all(|v| v.nom != nom), "{nom} posée sans le mode diagnostic");
+        }
+        let allume = avec(Some(dossier), toutes).unwrap();
+        assert!(en_mode_diagnostic(&allume));
+        assert_eq!(valeur_de(&allume.variables, DIAGNOSTIC), "1");
+        assert_eq!(
+            valeur_de(&allume.variables, JOURNAL_PLANTAGES),
+            format!(r"{dossier}\{NOM_JOURNAL_PLANTAGES}")
+        );
+        assert_eq!(valeur_de(&allume.variables, MINIDUMPS), dossier);
+        assert!(allume.code_tiers.is_empty());
+        // Une couche qui ne lit pas ces variables n'en reçoit aucune.
+        let ancienne = avec(Some(dossier), FonctionsCouche::default()).unwrap();
+        assert!(!en_mode_diagnostic(&ancienne));
+        // Un dossier relatif est refusé.
+        assert!(avec(Some("journaux"), toutes).is_err());
+    }
+
+    /// Script hooks de la page Mods : une liste vide ne pose rien ; une liste est posée pour une couche qui la lit,
+    /// séparée par `;`, et le lancement est marqué « code tiers ». Écrite à la main sans `code_tiers`, elle est refusée.
+    #[test]
+    fn script_hooks_de_la_page_mods() {
+        let fonctions = FonctionsCouche {
+            script_hooks: true,
+            ..FonctionsCouche::default()
+        };
+        let hooks = vec![r"E:\JLVI-test\mods\G7\a.dll".to_owned(), r"E:\JLVI-test\mods\G7\B\b.asi".to_owned()];
+        let avec = |hooks: &[String], fonctions| {
+            construire(
+                &profil(G7),
+                &Contexte {
+                    fonctions,
+                    script_hooks: hooks,
+                    ..contexte(JEU_SANS_ESPACE, &[], &[])
+                },
+            )
+        };
+        let vide = avec(&[], fonctions).unwrap();
+        assert!(vide.variables.iter().all(|v| v.nom != SCRIPT_HOOKS));
+        assert_eq!(script_hooks_poses(&vide), 0);
+        assert!(vide.code_tiers.is_empty());
+        let deux = avec(&hooks, fonctions).unwrap();
+        assert_eq!(valeur_de(&deux.variables, SCRIPT_HOOKS), hooks.join(";"));
+        assert_eq!(script_hooks_poses(&deux), 2);
+        assert_eq!(deux.code_tiers, [SCRIPT_HOOKS]);
+        // LARP_NO_MODS reste à 1 : la couche ne parcourt aucun dossier d'elle-même.
+        assert_eq!(valeur_de(&deux.variables, NO_MODS), "1");
+        // Couche sans la fonction : rien.
+        assert_eq!(script_hooks_poses(&avec(&hooks, FonctionsCouche::default()).unwrap()), 0);
+        // Chemin relatif ou avec `;` : refus.
+        assert!(avec(&["a.dll".to_owned()], fonctions).is_err());
+        assert!(avec(&[r"E:\x;y.dll".to_owned()], fonctions).is_err());
+        // Posée à la main dans le profil, sans code_tiers : refusée comme le reste du code tiers.
+        let mut g7 = profil(G7);
+        g7.variables.push((SCRIPT_HOOKS.to_owned(), r"E:\x.dll".to_owned()));
+        assert!(matches!(
+            construire(&g7, &contexte(JEU_SANS_ESPACE, &[], &[])),
+            Err(Refus::CodeTiers { .. })
+        ));
     }
 }

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-qualites-machine"
+description = "Enables the qualites_machine command without any pre-configured scope."
+commands.allow = ["qualites_machine"]
+
+[[permission]]
+identifier = "deny-qualites-machine"
+description = "Denies the qualites_machine command without any pre-configured scope."
+commands.deny = ["qualites_machine"]

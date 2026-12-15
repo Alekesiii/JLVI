@@ -176,6 +176,8 @@ fn une_permission_par_commande() {
     }
 }
 
+// Réponse figée de la v0.6.0 (zip Windows seulement) et installation du zip : sous Windows.
+#[cfg(windows)]
 #[test]
 fn reglage_coupe_aucune_requete_au_demarrage() {
     let installation = Installation::nouvelle("ui-maj-reglage");
@@ -196,6 +198,8 @@ fn reglage_coupe_aucune_requete_au_demarrage() {
     assert_eq!(api.requetes, 2);
 }
 
+// Réponse figée de la v0.6.0 (zip Windows seulement) et installation du zip : sous Windows.
+#[cfg(windows)]
 #[test]
 fn comparaison_avec_le_lanceur_et_la_couche() {
     let installation = Installation::nouvelle("ui-maj-vue");
@@ -315,6 +319,8 @@ fn crc32(octets: &[u8]) -> u32 {
     !crc
 }
 
+// Réponse figée de la v0.6.0 (zip Windows seulement) et installation du zip : sous Windows.
+#[cfg(windows)]
 #[test]
 fn installation_puis_profil_mis_a_jour() {
     let installation = Installation::nouvelle("ui-maj-installation");

@@ -25,6 +25,7 @@ import {
   nomDuBouton,
   toucheImprimee,
 } from "./touches-saisie.js";
+import { sectionSchemasTouches } from "./outils.js";
 import { confirmer } from "./vues-lanceur.js";
 
 /** Commande Rust qui rend les textes de la page (CLES_TOUCHES de commandes_touches.rs). */
@@ -246,9 +247,15 @@ class EcranTouches {
       return;
     }
     tete.append(this.choixProfil(vue), this.outils());
+    const profil = vue.profil;
     this.conteneur.append(
       this.encadreFichier(vue),
       this.ligneDisposition(vue),
+      // Lanceur 0.4.0 : schémas Classique et Standard des touches à pied, posés d'un clic.
+      sectionSchemasTouches(profil, (message, ton) => {
+        this.message = { ton, texte: message };
+        void this.charger(() => appeler<TouchesVue>("lire_touches", { profil }));
+      }),
       this.zoneMessage(),
       ...this.alertes(vue),
       this.groupes(vue),

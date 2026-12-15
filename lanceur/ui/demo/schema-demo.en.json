@@ -266,6 +266,31 @@
       "tenue": false,
       "connue": true,
       "suggestion": null
+    },
+    {
+      "cle": "mode_diagnostic",
+      "cible": "reglages",
+      "libelle": "Diagnostic mode",
+      "cle_libelle": "parametres.reglages.mode_diagnostic.libelle",
+      "description": "Off by default. When on, the layer writes a more detailed log, and its crashes (crashes.log and .dmp memory dumps) to journaux\\diagnostic\\<profile>. May cost a few frames per second. Applies from the next session.",
+      "cle_description": "parametres.reglages.mode_diagnostic.description",
+      "genre": {
+        "genre": "booleen"
+      },
+      "texte_genre": "true or false",
+      "obligatoire": false,
+      "defaut_possible": true,
+      "defaut": false,
+      "texte_defaut": "false",
+      "redemarrage": "partie",
+      "texte_redemarrage": "takes effect at the next session",
+      "avance": false,
+      "modifiable": true,
+      "ecriture": false,
+      "code_tiers": false,
+      "tenue": false,
+      "connue": true,
+      "suggestion": null
     }
   ],
   "profil": [
@@ -4650,6 +4675,83 @@
       "suggestion": null
     },
     {
+      "cle": "variables.LARP_DIAGNOSTIC",
+      "cible": "profil",
+      "libelle": "LARP_DIAGNOSTIC",
+      "cle_libelle": null,
+      "description": "1: detailed layer log (diagnostic mode). JLVI sets it when diagnostic mode is on.",
+      "cle_description": "parametres.variable.larp_diagnostic",
+      "genre": {
+        "genre": "interrupteur"
+      },
+      "texte_genre": "0 or 1",
+      "obligatoire": false,
+      "defaut_possible": true,
+      "defaut": "0",
+      "texte_defaut": "0, the layer's value when the variable is not set",
+      "redemarrage": "partie",
+      "texte_redemarrage": "takes effect at the next session",
+      "avance": true,
+      "modifiable": true,
+      "ecriture": false,
+      "code_tiers": false,
+      "tenue": false,
+      "connue": true,
+      "suggestion": null
+    },
+    {
+      "cle": "variables.LARP_CRASH_LOG",
+      "cible": "profil",
+      "libelle": "LARP_CRASH_LOG",
+      "cle_libelle": null,
+      "description": "File where the layer writes its crashes. JLVI puts it in the profile's diagnostic folder when diagnostic mode is on.",
+      "cle_description": "parametres.variable.larp_crash_log",
+      "genre": {
+        "genre": "chemin_variable",
+        "ecriture": true
+      },
+      "texte_genre": "a path where the layer writes, full or starting with a profile token ({paquet}, {donnees}, {cache}, {racine}, {travail}), never in the game folder or in saves",
+      "obligatoire": false,
+      "defaut_possible": true,
+      "defaut": null,
+      "texte_defaut": "not set",
+      "redemarrage": "partie",
+      "texte_redemarrage": "takes effect at the next session",
+      "avance": true,
+      "modifiable": true,
+      "ecriture": true,
+      "code_tiers": false,
+      "tenue": false,
+      "connue": true,
+      "suggestion": null
+    },
+    {
+      "cle": "variables.LARP_CRASH_DUMP_DIR",
+      "cible": "profil",
+      "libelle": "LARP_CRASH_DUMP_DIR",
+      "cle_libelle": null,
+      "description": "Folder of the memory dumps (.dmp) written on a crash. JLVI puts it in the profile's diagnostic folder when diagnostic mode is on.",
+      "cle_description": "parametres.variable.larp_crash_dump_dir",
+      "genre": {
+        "genre": "chemin_variable",
+        "ecriture": true
+      },
+      "texte_genre": "a path where the layer writes, full or starting with a profile token ({paquet}, {donnees}, {cache}, {racine}, {travail}), never in the game folder or in saves",
+      "obligatoire": false,
+      "defaut_possible": true,
+      "defaut": null,
+      "texte_defaut": "not set",
+      "redemarrage": "partie",
+      "texte_redemarrage": "takes effect at the next session",
+      "avance": true,
+      "modifiable": true,
+      "ecriture": true,
+      "code_tiers": false,
+      "tenue": false,
+      "connue": true,
+      "suggestion": null
+    },
+    {
       "cle": "variables.LARP_LOG_ASYNC",
       "cible": "profil",
       "libelle": "LARP_LOG_ASYNC",
@@ -4844,6 +4946,32 @@
         "ecriture": false
       },
       "texte_genre": "a full path, or one starting with a profile token: {paquet}, {jeu}, {donnees}, {cache}, {racine}, {travail}",
+      "obligatoire": false,
+      "defaut_possible": true,
+      "defaut": null,
+      "texte_defaut": "not set",
+      "redemarrage": "partie",
+      "texte_redemarrage": "takes effect at the next session",
+      "avance": true,
+      "modifiable": true,
+      "ecriture": false,
+      "code_tiers": true,
+      "tenue": false,
+      "connue": true,
+      "suggestion": null
+    },
+    {
+      "cle": "variables.LARP_SCRIPT_HOOKS",
+      "cible": "profil",
+      "libelle": "LARP_SCRIPT_HOOKS",
+      "cle_libelle": null,
+      "description": "List of the mods (script hooks) the layer loads, separated by “;”. JLVI sets it from the Mods tab. Third-party code: written by hand, only in a profile that allows it (code_tiers).",
+      "cle_description": "parametres.variable.larp_script_hooks",
+      "genre": {
+        "genre": "texte",
+        "longueur_max": 1000
+      },
+      "texte_genre": "a non-empty text of at most 1000 characters",
       "obligatoire": false,
       "defaut_possible": true,
       "defaut": null,

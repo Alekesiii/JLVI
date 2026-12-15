@@ -174,16 +174,6 @@ pub(crate) fn env_opt_in(cell: &OnceLock<bool>, var: &str, label: &str) -> bool 
     })
 }
 
-/// vodka PR #961 (weedeater-png): the view heaps' slots that show a top level
-/// the title ended let go of it at once (`crate::rt` `ended`), and show the
-/// empty top level from the next dispatch that reads them until a build there
-/// has run. Off: they keep the last one they showed until the title writes
-/// them again or a build there has run, as before.
-pub(crate) fn rt_slots_let_go() -> bool {
-    static ON: OnceLock<bool> = OnceLock::new();
-    env_opt_in(&ON, "LARP_RT_SLOTS_LET_GO", "slots of an ended top level let go of it")
-}
-
 /// vodka PR #961 (weedeater-png): the textures made for views the title
 /// placed in its own memory (`crate::resource` `PLACED_TEXTURES`, kept for the
 /// run before) let go of their host copies when that memory is released, the
@@ -263,6 +253,29 @@ pub(crate) fn geometry_chunk_heaps() -> bool {
 // runtime-only (`crate::pipeline::manifest`'s `RUNTIME_ONLY`): none changes a
 // translation, a root signature, a description or a static sampler.
 
+/// (JLVI 0.6.2) A stability switch ON by default: off only for `0`, `off`,
+/// `false` or `no` ([`default_on`]); read once, its state said in the log at
+/// that first read, as [`env_stability`]'s.
+pub(crate) fn env_stability_on(cell: &OnceLock<bool>, var: &str, label: &str) -> bool {
+    *cell.get_or_init(|| {
+        let on = default_on(std::env::var_os(var).as_deref());
+        tracing::info!(
+            on,
+            "stabilite : {label} : {} ({var}, allume sauf 0, off, false ou no)",
+            if on { "ACTIVE" } else { "eteint" }
+        );
+        on
+    })
+}
+
+/// Whether a default-on switch's value leaves it on: unset, empty, or anything
+/// but `0`, `off`, `false` or `no` (trimmed, any case).
+pub(crate) fn default_on(value: Option<&std::ffi::OsStr>) -> bool {
+    value.and_then(|v| v.to_str()).map(str::trim).is_none_or(|v| {
+        !["0", "off", "false", "no"].iter().any(|off| v.eq_ignore_ascii_case(off))
+    })
+}
+
 /// A stability switch ([`opt_in`]), read once; its state is said in the log at
 /// that first read, which comes at the start (the first descriptor heap, the
 /// warm manifest's load).
@@ -324,11 +337,11 @@ pub(crate) fn retire_released_views() -> bool {
 /// read from its upload memory (`mips::level_image`, `tight_upload`) with
 /// AVX2 streaming loads (MOVNTDQA) where every row is 32-byte aligned, instead
 /// of plain reads of write-combined memory, which can block for tens of
-/// milliseconds; the same bytes (`LARP_MIPS_UPLOAD_STREAM`). Off: plain reads,
-/// as JLVI 0.6.0.
+/// milliseconds; the same bytes (`LARP_MIPS_UPLOAD_STREAM`). On by default
+/// since JLVI 0.6.2 ([`env_bool`]): `0` or `off` reads plainly, as JLVI 0.6.0.
 pub(crate) fn mips_upload_stream() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
-    env_bool_asked(
+    env_bool(
         &ON,
         "LARP_MIPS_UPLOAD_STREAM",
         "unsent mip levels read from upload memory with streaming loads (larpcity #6555)",
@@ -341,6 +354,9 @@ pub(crate) fn mips_upload_stream() -> bool {
 pub(crate) fn say_maj_soir_larpcity() {
     let _ = retire_released_views();
     let _ = mips_upload_stream();
+    // (JLVI 0.6.2) Said at the start too, now that they are on by default.
+    let _ = residency_priority();
+    let _ = crate::resource::texture_at_cache_on();
 }
 
 /// (JLVI 0.6, larpcity/larp#1450 via MiniXS v2.2.0-rc.6 by Androtim,
@@ -350,12 +366,11 @@ pub(crate) fn say_maj_soir_larpcity() {
 /// buffers at `HIGH`, unordered-access textures and buffers and card memory the
 /// CPU maps above `NORMAL`, upload, read-back and shared memory at `LOW`
 /// (`LARP_RESIDENCY_PRIORITY`). Off: no priority is set but the alias pool's
-/// (`crate::poolheap`, `LARP_RESIDENCY_ALIAS_POOL`), as JLVI 0.6.0. Off until a
-/// measurement on a long game says: it changes what WDDM moves out of the card
-/// first, not only a bound.
+/// (`crate::poolheap`, `LARP_RESIDENCY_ALIAS_POOL`), as JLVI 0.6.0. On by default
+/// since JLVI 0.6.2 ([`env_stability_on`]): `0` or `off` turns it off.
 pub(crate) fn residency_priority() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
-    env_stability(&ON, "LARP_RESIDENCY_PRIORITY", "priorites de residence WDDM par palier (larpcity #1450, MiniXS v2.2.0-rc.6)")
+    env_stability_on(&ON, "LARP_RESIDENCY_PRIORITY", "priorites de residence WDDM par palier (larpcity #1450, MiniXS v2.2.0-rc.6)")
 }
 
 /// (JLVI 0.6, larpcity/larp#6324 by ZerefDragnee1l and lysergia25, via MiniXS
@@ -568,30 +583,6 @@ mod vodka_rdna_tests {
 }
 
 // Lot M (memory, ray tracing):
-
-/// (JLVI 0.6, vodka-rdna `9cd83d0` by VGLALALA, v1.4.1-pre.1, issues #69, #52,
-/// #35, #32, #88.) Past the system's own card memory budget (Windows pages card
-/// memory out: hitches of seconds, 5-7 fps on 8 GB cards), the streaming
-/// pressure may rise to its top (`cardmem` `Pressure::step`), and every card
-/// heap empty for a second is let go, on any card (`heaps`
-/// `trim_idle_card_spare`). `LARP_VRAM_OVER_BUDGET`, [`env_vendor`]: on by
-/// default on AMD, off elsewhere (JLVI 0.6.0: the pressure holds at 2 past the
-/// target, and only a tight card's heaps go, one at a time after 5 s).
-pub(crate) fn vram_over_budget() -> bool {
-    static ON: OnceLock<bool> = OnceLock::new();
-    env_vendor(&ON, "LARP_VRAM_OVER_BUDGET", "memoire de la carte au-dela du budget du systeme : pression jusqu'a 4, tas vides lacher apres 1 s (vodka-rdna 9cd83d0)")
-}
-
-/// (JLVI 0.6, vodka-rdna `9cd83d0`, issue #84.) The ray tracing work's UAV
-/// barriers on what the title wrote are global (`rt` `scoped_or_global`):
-/// before the index and position decoders, before the instance pass that waits
-/// for prior work, before builds no preparation pass ordered, and after builds
-/// on the title's scratch. `LARP_RT_GLOBAL_BARRIERS`, [`env_vendor`]: on by
-/// default on AMD, off elsewhere (JLVI 0.6.0's scoped barriers).
-pub(crate) fn rt_global_barriers() -> bool {
-    static ON: OnceLock<bool> = OnceLock::new();
-    env_vendor(&ON, "LARP_RT_GLOBAL_BARRIERS", "barrieres globales du lancer de rayons sur ce que le titre ecrit (vodka-rdna 9cd83d0)")
-}
 
 /// (JLVI 0.6, vodka-rdna `aa1e59c`, from port-gellhorn.) How many of the first
 /// frames that trace are held back (`rt` `held`): `LARP_RT_HOLD_FRAMES`, a
@@ -835,8 +826,9 @@ pub(crate) fn pipeline_list() -> bool {
 /// changes never runs.
 pub(crate) fn say_vodka_rdna() {
     // Lot M:
-    let _ = vram_over_budget();
-    let _ = rt_global_barriers();
+    // (JLVI 0.6.2) `LARP_VRAM_OVER_BUDGET` and `LARP_RT_GLOBAL_BARRIERS` are gone: vodka v0.7.2
+    // does both on every card (pressure to 4 and empty heaps let go after 1 s past the
+    // system's budget; global barriers around the ray tracing builds).
     let _ = rt_hold_frames();
     // Lot B:
     crate::antilag::say();
@@ -1034,8 +1026,8 @@ mod minixs_amd_1213_tests {
 
 #[cfg(test)]
 mod maj_soir_tests {
-    /// (JLVI 0.6, maj-soir-larpcity.) Nothing asked, each switch of the
-    /// evening's larpcity ports is off: JLVI 0.6.0's paths.
+    /// (JLVI 0.6, maj-soir-larpcity.) Nothing asked, `LARP_RETIRE_RELEASED_VIEWS`
+    /// is off (JLVI 0.6.0's path); `LARP_MIPS_UPLOAD_STREAM` is on since JLVI 0.6.2.
     #[test]
     fn the_evening_larpcity_switches_are_off_by_default() {
         let unset = |var: &str| std::env::var_os(var).is_none();
@@ -1043,7 +1035,20 @@ mod maj_soir_tests {
             assert!(!super::retire_released_views());
         }
         if unset("LARP_MIPS_UPLOAD_STREAM") {
-            assert!(!super::mips_upload_stream());
+            assert!(super::mips_upload_stream());
+        }
+    }
+
+    /// (JLVI 0.6.2.) A default-on switch stays on unless `0`, `off`, `false` or
+    /// `no` (trimmed, any case) turns it off.
+    #[test]
+    fn default_on_switches_turn_off_only_when_asked() {
+        use std::ffi::OsStr;
+        for on in [None, Some(""), Some("1"), Some(" on "), Some("yes"), Some("typo")] {
+            assert!(super::default_on(on.map(OsStr::new)), "{on:?}");
+        }
+        for off in ["0", " off ", "OFF", "false", "No"] {
+            assert!(!super::default_on(Some(OsStr::new(off))), "{off}");
         }
     }
 }

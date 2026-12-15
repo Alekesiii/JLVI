@@ -3,6 +3,8 @@
 //! ([`jlvi_core::communaute`]). JLVI ne fait aucune requête (règle S4) : il demande seulement à Windows d'ouvrir
 //! l'adresse avec le verbe « open », sans élévation, sans paramètres ni dossier.
 //!
+//! Sous Linux, l'adresse est donnée à `xdg-open`, après la même liste blanche.
+//!
 //! Le lanceur n'ouvre pas d'adresse quelconque. Les commandes qui appellent [`ouvrir`] n'ont aucun paramètre : la page
 //! ne donne jamais d'adresse. Et [`ouvrir`] refuse tout ce que [`adresse_autorisee`] ne connaît pas : une liste
 //! blanche fermée, contrôlée juste avant l'appel à Windows.
@@ -55,9 +57,26 @@ pub fn ouvrir(adresse: &str) -> Result<(), String> {
     }
 }
 
+/// Sous Linux : `xdg-open <adresse>` (le navigateur par défaut du bureau), après la même liste blanche. L'adresse est un
+/// seul argument, sans interpréteur ; le processus est attendu dans un fil à part pour ne pas laisser de zombie.
 #[cfg(not(windows))]
-pub fn ouvrir(_adresse: &str) -> Result<(), String> {
-    Err(texte("navigateur.refus"))
+pub fn ouvrir(adresse: &str) -> Result<(), String> {
+    use jlvi_core::textes::texte_avec;
+
+    if !adresse_autorisee(adresse) {
+        return Err(texte("navigateur.refus"));
+    }
+    let mut enfant = std::process::Command::new("xdg-open")
+        .arg(adresse)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .map_err(|erreur| texte_avec("navigateur.echec", &[("detail", &erreur.to_string())]))?;
+    std::thread::spawn(move || {
+        let _ = enfant.wait();
+    });
+    Ok(())
 }
 
 #[cfg(test)]

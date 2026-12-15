@@ -46,7 +46,8 @@ iced-x86 = { version = "1.22.0", default-features = false, features = ["std", "d
 zlib-rs = { version = "0.6.8", default-features = false, features = ["std"] }
 # BCPack decoding (JLVI, from larp-amd PR #855): AVX2 picked at run time with a
 # scalar fallback, no dependencies (MIT OR Apache-2.0). `LARP_FAST_BCPACK=0`
-# decodes with `larp-formats`' own decoder instead.
+# decodes with `larp-formats`' own decoder instead. (vodka v0.7.3 pins the same
+# version, #470: verify cache parity before updating.)
 fast-bcpack = "=0.2.0"
 walkdir = "2.5.1"
 # Opus decoding for the console's audio decoder (BSD-3-Clause, pure Rust).
@@ -80,6 +81,7 @@ opt-level = 2
 debug = "line-tables-only"
 # Whole-program Fat LTO across crates (`larp-hle` <-> `larp-gpu` hot path).
 lto = "fat"
+codegen-units = 1
 
 # The development build: release code generation plus the `diagnostics`
 # feature (`cargo build --profile diag -p larp --features diagnostics`),

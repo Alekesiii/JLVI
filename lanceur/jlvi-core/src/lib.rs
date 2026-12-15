@@ -20,6 +20,8 @@ pub mod chemins;
 pub mod config;
 pub mod d3d12;
 pub mod dependances;
+// Sous Linux, une partie des lectures du diagnostic (registre, DXGI, alimentation) ne sert pas.
+#[cfg_attr(not(windows), allow(dead_code))]
 pub mod diagnostic;
 pub mod dll;
 pub mod edition;
@@ -77,6 +79,12 @@ pub mod touches;
 // vers le profil.
 pub mod fonctions_couche;
 pub mod synchro_f10;
+
+// Lanceur 0.4.0 : qualités selon le matériel, mods et script hooks, rapport de problème, vérifications du PC.
+pub mod mods;
+pub mod qualites;
+pub mod rapport_probleme;
+pub mod verifications_pc;
 
 /// Version du lanceur, la même pour les trois paquets de l'espace de travail.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-prise-en-charge-mods"
+description = "Enables the prise_en_charge_mods command without any pre-configured scope."
+commands.allow = ["prise_en_charge_mods"]
+
+[[permission]]
+identifier = "deny-prise-en-charge-mods"
+description = "Denies the prise_en_charge_mods command without any pre-configured scope."
+commands.deny = ["prise_en_charge_mods"]

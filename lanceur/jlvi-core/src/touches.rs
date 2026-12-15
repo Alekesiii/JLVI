@@ -48,9 +48,17 @@ pub use catalogue::{
 /// Sous-dossier de la racine où vivent les touches des profils.
 pub const DOSSIER: &str = "touches";
 /// Sous-dossier des instantanés et des fichiers mis de côté, sous [`DOSSIER`].
+#[cfg(windows)]
 pub const DOSSIER_INSTANTANES: &str = r"touches\instantanes";
+/// Sous Linux, avec des barres obliques.
+#[cfg(not(windows))]
+pub const DOSSIER_INSTANTANES: &str = "touches/instantanes";
 /// Sous-dossier des exports de la fenêtre, sous [`DOSSIER`].
+#[cfg(windows)]
 pub const DOSSIER_EXPORTS: &str = r"touches\exports";
+/// Sous Linux, avec des barres obliques.
+#[cfg(not(windows))]
+pub const DOSSIER_EXPORTS: &str = "touches/exports";
 /// Nom du fichier que la couche cherche.
 pub const NOM_FICHIER_COUCHE: &str = "bindings.ini";
 /// Variable qui donne à la couche le chemin du fichier des touches.
@@ -1265,6 +1273,82 @@ pub enum Changement {
     AjouterTouche { cle: String, touche: String },
     /// Retire une touche d'une action, telle qu'elle est sur le disque.
     RetirerTouche { cle: String, touche: String },
+    /// Pose d'un coup les touches d'un schéma de commandes à pied ([`Schema`]), en une seule écriture.
+    Schema(Schema),
+}
+
+/// Schéma des commandes à pied (lanceur 0.4.0) : les deux schémas de manette que le jeu propose, rendus au clavier.
+/// Repris du lanceur de vodka-rdna v1.4.1-pre.1 (GPL-3.0, `launcher\src\main.ts`, boutons de préréglage des touches,
+/// #81) : seules les actions `A`, `B`, `X`, `LS`, `View` et `Sprint` et le réglage `SprintMode` changent ; toutes les
+/// autres touches restent celles du fichier. Aucune lettre échangée par « Adapter les lettres » n'est concernée
+/// (R, X, V et M sont à la même place en AZERTY et en QWERTZ).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Schema {
+    /// Le schéma par défaut de la couche : Maj pour courir, Espace pour sauter, Ctrl pour s'accroupir, R pour
+    /// recharger, course par appuis répétés.
+    Classique,
+    /// Le schéma « Standard » de la manette : Espace pour sauter, Ctrl pour s'accroupir, R pour recharger, Maj
+    /// maintenue pour courir.
+    Standard,
+}
+
+impl Schema {
+    /// Les deux schémas, dans l'ordre de la page.
+    pub const TOUS: [Schema; 2] = [Schema::Classique, Schema::Standard];
+
+    /// Identifiant : `classique` ou `standard`.
+    pub fn identifiant(self) -> &'static str {
+        match self {
+            Schema::Classique => "classique",
+            Schema::Standard => "standard",
+        }
+    }
+
+    /// Schéma d'un identifiant.
+    pub fn depuis(identifiant: &str) -> Option<Schema> {
+        Schema::TOUS.into_iter().find(|s| s.identifiant() == identifiant.trim())
+    }
+
+    /// Valeurs posées : `(clé, valeur)` dans l'ordre du fichier de la couche.
+    pub fn valeurs(self) -> [(&'static str, &'static str); 7] {
+        match self {
+            Schema::Classique => [
+                ("Sprint", "none"),
+                ("SprintMode", "tap"),
+                ("A", "Shift, Enter"),
+                ("B", "R, Backspace"),
+                ("X", "Space, X"),
+                ("LS", "Ctrl"),
+                ("View", "V, M"),
+            ],
+            Schema::Standard => [
+                ("Sprint", "none"),
+                ("SprintMode", "hold"),
+                ("A", "Space, Enter"),
+                ("B", "Ctrl, Backspace"),
+                ("X", "R, X"),
+                ("LS", "Shift"),
+                ("View", "V, M"),
+            ],
+        }
+    }
+
+    /// Le fichier pose déjà toutes les valeurs de ce schéma.
+    pub fn applique(self, fichier: &Fichier) -> bool {
+        self.valeurs().into_iter().all(|(cle, valeur)| {
+            if let Some(action) = action_nommee(cle) {
+                valeur_d_action(action, valeur).is_ok_and(|attendue| {
+                    let courant = fichier.touches_de(action);
+                    courant.presente && courant.texte().eq_ignore_ascii_case(&attendue)
+                })
+            } else if let Some(reglage) = reglage_nomme(cle) {
+                let (courant, presente) = fichier.valeur_de(reglage);
+                presente && courant.eq_ignore_ascii_case(valeur)
+            } else {
+                false
+            }
+        })
+    }
 }
 
 /// Ce qu'une écriture a fait.
@@ -1357,6 +1441,7 @@ pub fn appliquer(ecriture: &Ecriture<'_>, changement: &Changement) -> Result<Com
         Changement::Importer { .. } => "touches.ecrit.importe",
         Changement::Adapter(Disposition::Qwerty) => "",
         Changement::Adapter(_) => "touches.ecrit.adapte",
+        Changement::Schema(_) => "touches.ecrit.schema",
     };
     let mut morceaux = Vec::new();
     if !etat.personnalise {
@@ -1505,6 +1590,24 @@ fn nouveau_fichier(profil: &Profil, etat: &Etat, changement: &Changement) -> Res
                 )));
             }
             Ok(Nouveau::simple(Fichier::lire(contenu), "", ""))
+        }
+        Changement::Schema(schema) => {
+            for (cle, valeur) in schema.valeurs() {
+                if let Some(action) = action_nommee(cle) {
+                    let valeur = valeur_d_action(action, valeur)?;
+                    nouveau.poser(action.cle, action.alias, &valeur);
+                } else if let Some(reglage) = reglage_nomme(cle) {
+                    let valeur = valeur_de_reglage(reglage, valeur)?;
+                    nouveau.poser(reglage.cle, reglage.alias, &valeur);
+                } else {
+                    return Err(inconnue(cle));
+                }
+            }
+            Ok(Nouveau::simple(
+                nouveau,
+                "",
+                texte(&format!("touches.schema.{}.nom", schema.identifiant())),
+            ))
         }
         Changement::Adapter(Disposition::Qwerty) => {
             let remise = remettre_le_qwerty(etat, &mut nouveau);

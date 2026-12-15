@@ -175,6 +175,10 @@ export interface EtatPartie {
   arret: string | null;
   code: number | null;
   lignes: LigneVue[];
+  /** Mode diagnostic actif pour cette partie (lanceur 0.4.0). */
+  mode_diagnostic: boolean;
+  /** Mods donnés à la couche pour cette partie. */
+  mods_actifs: number;
 }
 
 export interface ProfilVue {

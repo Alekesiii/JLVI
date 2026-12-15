@@ -1223,3 +1223,46 @@ fn comparer_a_la_couche(source: &str) {
         "fichier par défaut de la couche"
     );
 }
+
+#[test]
+fn schemas_classique_et_standard() {
+    let banc = Banc::nouveau("schemas");
+    let profil = banc.profil();
+    let action = |cle: &str| action_nommee(cle).unwrap();
+    let compte = banc.appliquer(&profil, Changement::Schema(Schema::Standard)).unwrap();
+    assert!(!compte.inchange);
+    let etat = lire(&profil, &banc.racine()).unwrap();
+    let noms = |cle: &str| etat.courant.touches_de(action(cle)).noms;
+    assert_eq!(noms("A"), ["Space", "Enter"]);
+    assert_eq!(noms("B"), ["Ctrl", "Backspace"]);
+    assert_eq!(noms("X"), ["R", "X"]);
+    assert_eq!(noms("LS"), ["Shift"]);
+    assert_eq!(noms("View"), ["V", "M"]);
+    assert_eq!(etat.courant.valeur_de(reglage_nomme("SprintMode").unwrap()).0, "hold");
+    // Les autres touches restent celles du fichier ; le fichier reste lisible par la couche.
+    assert_eq!(noms("MoveUp"), ["W"]);
+    assert!(etat.problemes().iter().all(|p| !p.bloquant()));
+    assert!(Schema::Standard.applique(&etat.courant));
+    assert!(!Schema::Classique.applique(&etat.courant));
+    // Le même schéma une seconde fois : rien à écrire.
+    assert!(banc.appliquer(&profil, Changement::Schema(Schema::Standard)).unwrap().inchange);
+    // Retour au schéma classique, celui du fichier par défaut de la couche (sauf View, qui gagne M pour la carte).
+    banc.appliquer(&profil, Changement::Schema(Schema::Classique)).unwrap();
+    let etat = lire(&profil, &banc.racine()).unwrap();
+    assert!(Schema::Classique.applique(&etat.courant));
+    assert_eq!(etat.courant.touches_de(action("A")).noms, ["Shift", "Enter"]);
+    assert_eq!(etat.courant.valeur_de(reglage_nomme("SprintMode").unwrap()).0, "tap");
+    for schema in Schema::TOUS {
+        assert_eq!(Schema::depuis(schema.identifiant()), Some(schema));
+        assert!(existe(&format!("touches.schema.{}.nom", schema.identifiant())));
+        assert!(existe(&format!("touches.schema.{}.description", schema.identifiant())));
+        // Chaque valeur est acceptée par le catalogue.
+        for (cle, valeur) in schema.valeurs() {
+            match action_nommee(cle) {
+                Some(a) => assert!(valeur_d_action(a, valeur).is_ok(), "{cle}={valeur}"),
+                None => assert!(valeur_de_reglage(reglage_nomme(cle).unwrap(), valeur).is_ok(), "{cle}={valeur}"),
+            }
+        }
+    }
+    assert_eq!(Schema::depuis("autre"), None);
+}

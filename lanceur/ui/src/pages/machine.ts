@@ -12,6 +12,7 @@ import type { Page } from "../coquille.js";
 import { appeler, texteErreur } from "../tauri.js";
 import { t, tv } from "../textes.js";
 import { propositionImport } from "./import-sauvegardes.js";
+import { sectionQualites } from "./outils.js";
 
 /** Commande Rust qui rend les textes de cette page (CLES_MACHINE de commandes_machine.rs). */
 const COMMANDE_TEXTES = "textes_machine";
@@ -262,6 +263,8 @@ async function afficher(parametres: Readonly<Record<string, string>>): Promise<v
       bouton(t("commun.relire"), () => void afficher(parametres), "btn", "relire"),
     ),
     zone,
+    // Lanceur 0.4.0 : qualité graphique proposée selon la mémoire vidéo et vive, appliquée à un profil sur un clic.
+    sectionQualites(),
   );
   let existe = true;
   try {

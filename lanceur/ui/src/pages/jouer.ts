@@ -9,6 +9,7 @@ import { bouton, chemin, el, encadre, etiquette, jauge } from "../dom.js";
 import { icone } from "../icones.js";
 import { texteErreur } from "../tauri.js";
 import { duree, t, tv } from "../textes.js";
+import { etiquettesPartie } from "./outils.js";
 import {
   COMMANDE_TEXTES,
   type BilanVue,
@@ -458,6 +459,11 @@ class EcranJouer {
         bloc.append(
           el("p", null, tv("partie.journal", { journal: partie.journal, taille_mo: partie.journal_taille_mo ?? "0,0" })),
         );
+      }
+      // Lanceur 0.4.0 : mode diagnostic actif, mods donnés au jeu.
+      const etiquettes = etiquettesPartie(partie);
+      if (etiquettes !== null) {
+        bloc.append(etiquettes);
       }
       if (partie.chauffe !== null) {
         bloc.append(avancementChauffe(partie.chauffe));

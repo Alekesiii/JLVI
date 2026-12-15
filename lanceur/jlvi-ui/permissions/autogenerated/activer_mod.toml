@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-activer-mod"
+description = "Enables the activer_mod command without any pre-configured scope."
+commands.allow = ["activer_mod"]
+
+[[permission]]
+identifier = "deny-activer-mod"
+description = "Denies the activer_mod command without any pre-configured scope."
+commands.deny = ["activer_mod"]

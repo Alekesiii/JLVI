@@ -49,6 +49,11 @@ enregistrerPage(pageMachine);
 import { pageTouches } from "./pages/touches.js";
 enregistrerPage(pageTouches);
 // ----- fin de la page Touches ------------------------------------------------------------------------------------
+// ----- Onglet Mods (lanceur 0.4.0) : mods et script hooks du profil, activés un par un ; ses textes servent aussi
+// aux sections ajoutées aux pages Machine, Diagnostic, Jouer, Touches et Paramètres (pages/outils.ts) ------------
+import { pageMods } from "./pages/mods.js";
+enregistrerPage(pageMods);
+// ----- fin de l'onglet Mods --------------------------------------------------------------------------------------
 // ----- Raccourcis Ctrl+1 à Ctrl+9 et Ctrl+0 des onglets (repris de MiniXS-Launcher) ---------------------------------------
 import { installerRaccourcisOnglets } from "./raccourcis.js";
 installerRaccourcisOnglets();

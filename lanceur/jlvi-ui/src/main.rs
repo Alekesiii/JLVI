@@ -25,11 +25,16 @@
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-#[cfg(not(windows))]
-compile_error!("jlvi-lanceur ne vise que Windows (WebView2).");
+#[cfg(not(any(windows, target_os = "linux")))]
+compile_error!("jlvi-lanceur vise Windows (WebView2) et Linux (WebKitGTK).");
 
 mod commandes;
 mod commandes_jouer;
+#[cfg(windows)]
+mod demarrage;
+// Sous Linux : refus de root, verrou flock de la fenêtre unique, boîtes de dialogue GTK.
+#[cfg(not(windows))]
+#[path = "demarrage_linux.rs"]
 mod demarrage;
 mod fenetre;
 
@@ -69,6 +74,9 @@ mod navigateur;
 // mises_a_jour\, et ses commandes (section Mises à jour de la page Paramètres, pastille de la barre latérale).
 mod commandes_mises_a_jour;
 mod mises_a_jour;
+// Lanceur 0.4.0 : qualité selon le matériel, mode diagnostic, rapport, vérifications du PC, onglet Mods, schémas de
+// touches et préréglages de diagnostic (fonctions reprises du lanceur de vodka-rdna v1.4.1-pre.1 et pre.2).
+mod commandes_outils;
 
 use std::process::ExitCode;
 
@@ -267,6 +275,21 @@ fn main() -> ExitCode {
             commandes_mises_a_jour::mettre_a_jour_profil,
             commandes_mises_a_jour::ouvrir_nouveau_lanceur,
             // Fin des mises à jour.
+            // Lanceur 0.4.0.
+            commandes_outils::textes_outils,
+            commandes_outils::qualites_machine,
+            commandes_outils::appliquer_qualite,
+            commandes_outils::etat_mode_diagnostic,
+            commandes_outils::regler_mode_diagnostic,
+            commandes_outils::verifications_pc,
+            commandes_outils::dossier_rapport_propose,
+            commandes_outils::preparer_rapport,
+            commandes_outils::lister_mods,
+            commandes_outils::activer_mod,
+            commandes_outils::prise_en_charge_mods,
+            commandes_outils::appliquer_schema_touches,
+            commandes_outils::appliquer_variables_diagnostic,
+            // Fin du lanceur 0.4.0.
         ])
         .setup(move |app| fenetre::creer(app, donnees_webview))
         .build(tauri::generate_context!());
@@ -454,6 +477,12 @@ mod tests {
                 .map(|commande| format!("allow-{}", commande.replace('_', "-"))),
         );
         // Fin des mises à jour.
+        // Lanceur 0.4.0.
+        attendues.extend(
+            commandes_outils::COMMANDES_OUTILS
+                .iter()
+                .map(|commande| format!("allow-{}", commande.replace('_', "-"))),
+        );
         // Même ordre que COMMANDES de build.rs (vérifié par une_permission_par_commande), sans doublon.
         assert_eq!(accordees, attendues, "permissions accordées");
         let mut triees = accordees.clone();

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-lister-mods"
+description = "Enables the lister_mods command without any pre-configured scope."
+commands.allow = ["lister_mods"]
+
+[[permission]]
+identifier = "deny-lister-mods"
+description = "Denies the lister_mods command without any pre-configured scope."
+commands.deny = ["lister_mods"]

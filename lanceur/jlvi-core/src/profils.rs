@@ -48,12 +48,15 @@ pub const MARQUE_FAMILLE: &str = ".jlvi-famille";
 pub const JETONS: [&str; 7] = ["paquet", "jeu", "donnees", "cache", "racine", "nom", "travail"];
 
 /// Variables de code tiers, interdites sans `"code_tiers": true` (S5).
-pub const VARIABLES_CODE_TIERS: [&str; 5] = [
+pub const VARIABLES_CODE_TIERS: [&str; 6] = [
     "LARP_MODS_DIR",
     "LARP_MFG_UNLOCKER",
     "LARP_DLSS_INT8",
     "LARP_DLSS_INT8_DIR",
     "LARP_WEATHER_FIX",
+    // Liste de script hooks (lanceur 0.4.0) : posée par JLVI depuis la page Mods ; écrite à la main dans un profil,
+    // c'est du code tiers.
+    "LARP_SCRIPT_HOOKS",
 ];
 
 const CHAMPS: [&str; 18] = [
@@ -358,7 +361,8 @@ fn depuis_json(json: &Json) -> Result<Profil, Erreur> {
     let famille = paquet.texte_obligatoire("famille")?;
     let paquet = Paquet {
         dossier: paquet.texte_obligatoire("dossier")?.to_owned(),
-        exe: paquet.texte_obligatoire("exe")?.to_owned(),
+        // Sous Linux, `bin\larp.exe` (profil écrit sous Windows) devient `bin/larp.exe`.
+        exe: exe_local(paquet.texte_obligatoire("exe")?),
         famille: Famille::depuis_nom(famille).ok_or_else(|| champ_invalide("paquet.famille", famille))?,
         sha256_debut: paquet.texte_obligatoire("sha256_debut")?.to_owned(),
         sha256: paquet.texte("sha256")?.map(str::to_owned),
@@ -592,6 +596,8 @@ impl Profil {
         } else {
             ligne
         };
+        // Sous Linux, une barre finale aussi (sauf `/`).
+        let ligne = if cfg!(windows) || ligne.len() < 2 { ligne } else { ligne.trim_end_matches('/') };
         if ligne.is_empty() {
             return Err(self.invalide(champ_manquant("jeu")));
         }
@@ -966,7 +972,10 @@ fn dossier_modele(champ: &str, valeur: &str, debuts: &[&str]) -> Result<(), Erre
     let mut texte = valeur.to_owned();
     for debut in debuts {
         if let Some(reste) = texte.strip_prefix(&format!("{{{debut}}}")) {
-            texte = if reste.is_empty() {
+            texte = if cfg!(not(windows)) {
+                // Sous Linux, le dossier remplacé est un chemin complet (`/x`), et les barres du modèle valent `/`.
+                format!("/x{}", reste.replace('\\', "/"))
+            } else if reste.is_empty() {
                 r"X:\".to_owned()
             } else {
                 format!("X:{reste}")
@@ -999,13 +1008,19 @@ fn caractere_interdit(c: char) -> bool {
     c.is_control() || matches!(c, '/' | ':' | '*' | '?' | '"' | '<' | '>' | '|' | '{' | '}')
 }
 
+/// Chemin de l'exe relatif au paquet, avec les barres du système (sous Linux, `\` devient `/`).
+pub(crate) fn exe_local(exe: &str) -> String {
+    if cfg!(windows) { exe.to_owned() } else { exe.replace('\\', "/") }
+}
+
 /// Chemin relatif au paquet, sans `.` ni `..`, finissant par `.exe`.
 fn est_exe_relatif(exe: &str) -> bool {
-    let dernier = exe.rsplit('\\').next().unwrap_or("");
+    let separateur = if cfg!(windows) { '\\' } else { '/' };
+    let dernier = exe.rsplit(separateur).next().unwrap_or("");
     dernier.len() > 4
         && dernier.to_ascii_lowercase().ends_with(".exe")
         && exe
-            .split('\\')
+            .split(separateur)
             .all(|s| !s.is_empty() && s != "." && s != ".." && !s.chars().any(caractere_interdit))
 }
 
@@ -1103,7 +1118,7 @@ fn remplacer_jetons(modele: &str, valeurs: &[(&str, String)]) -> String {
     if sortie.len() == 2 && sortie.as_bytes()[0].is_ascii_alphabetic() && sortie.ends_with(':') {
         sortie.push('\\');
     }
-    sortie
+    crate::config::chemin_local(sortie)
 }
 
 /// Texte d'un petit fichier : UTF-16 LE avec BOM (sortie par défaut de PowerShell 5.1), sinon UTF-8, BOM retiré.

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-verifications-pc"
+description = "Enables the verifications_pc command without any pre-configured scope."
+commands.allow = ["verifications_pc"]
+
+[[permission]]
+identifier = "deny-verifications-pc"
+description = "Denies the verifications_pc command without any pre-configured scope."
+commands.deny = ["verifications_pc"]

@@ -260,8 +260,20 @@ fn cles_presentes() {
     }
 }
 
+/// Sous Linux, un lien symbolique vers le dossier `cible` (qui doit exister) tient lieu de jonction.
+#[cfg(not(windows))]
+mod jonction {
+    use std::io;
+    use std::path::Path;
+
+    pub fn creer(lien: &Path, cible: &Path) -> io::Result<()> {
+        std::os::unix::fs::symlink(std::fs::canonicalize(cible)?, lien)
+    }
+}
+
 /// Création d'une jonction (point de montage) sans administrateur, par `FSCTL_SET_REPARSE_POINT`.
 /// Reprise de `chemins\tests.rs`.
+#[cfg(windows)]
 mod jonction {
     use std::fs;
     use std::io;

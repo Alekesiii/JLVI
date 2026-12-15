@@ -42,15 +42,17 @@ pub fn dossier_webview(racine: &Path) -> PathBuf {
     racine.join("webview")
 }
 
-/// Origine de nos pages embarquées sous Windows en production : Tauri 2.12 sert les ressources sur
-/// `http://tauri.localhost` tant que `use_https_scheme` est faux (valeur par défaut, redite dans [`creer`]) ; le
-/// schéma `tauri://localhost` ne sert que hors de Windows, où ce paquet ne compile pas.
+// Origine exacte des ressources intégrées de Tauri sur chaque plateforme.
+#[cfg(windows)]
 const SCHEMA_PAGES: &str = "http";
+#[cfg(windows)]
 const HOTE_PAGES: &str = "tauri.localhost";
+#[cfg(target_os = "linux")]
+const SCHEMA_PAGES: &str = "tauri";
+#[cfg(target_os = "linux")]
+const HOTE_PAGES: &str = "localhost";
 
-/// Navigation permise (revue de sécurité M7) : seulement nos pages embarquées, `http://tauri.localhost` exactement
-/// (ni `https`, ni port, ni identifiants : Tauri ne regarde pas le port, et `http://tauri.localhost:8080` irait
-/// ailleurs que nos pages), et la page vide.
+/// Seules les pages intégrées sans port ni identifiants et la page vide sont permises.
 pub fn navigation_permise(adresse: &Url) -> bool {
     match adresse.scheme() {
         SCHEMA_PAGES => {
@@ -91,6 +93,13 @@ mod tests {
 
     #[test]
     fn navigation_limitee_a_nos_pages() {
+        #[cfg(target_os = "linux")]
+        {
+            assert!(navigation_permise(&url("tauri://localhost/index.html")));
+            assert!(navigation_permise(&url("about:blank")));
+            assert!(!navigation_permise(&url("http://tauri.localhost/")));
+        }
+        #[cfg(windows)]
         for permise in [
             "http://tauri.localhost/index.html",
             "http://tauri.localhost/",
@@ -114,7 +123,10 @@ mod tests {
             // Schéma https : Tauri ne l'utilise pas ici (use_https_scheme(false)).
             "https://tauri.localhost/",
             "https://tauri.localhost:8443/",
-            // Schéma de Tauri hors de Windows : jamais utilisé par ce paquet, Windows seulement.
+            "tauri://localhost:8080/",
+            "tauri://user@localhost/",
+            "tauri://localhost.example.com/",
+            #[cfg(windows)]
             "tauri://localhost/index.html",
             // Identifiants dans l'adresse.
             "http://quelquun@tauri.localhost/",

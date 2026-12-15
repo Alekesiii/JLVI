@@ -36,6 +36,7 @@ mod mips;
 mod mods;
 mod native_funcs;
 mod pieces;
+mod rain;
 mod run;
 mod shader;
 mod subrender;
@@ -101,7 +102,7 @@ static BUILD_ID: &str = concat!("JLVI-BUILD-ID:", env!("JLVI_BUILD_ID"), ";");
 /// JLVI's own version, as the layer presents itself (the start's line, `--version`). The Cargo
 /// packages stay at 0.1.0 (CHANGELOG), and the build marker above keeps the form the release
 /// script checks. (JLVI 0.5.2, 13/12/2026: 0.5.1 had none in the layer.)
-const JLVI_VERSION: &str = "0.6.1";
+const JLVI_VERSION: &str = "0.6.3";
 
 #[derive(Parser)]
 #[command(
@@ -278,6 +279,18 @@ fn main() -> Result<()> {
     #[cfg(windows)]
     tune_allocator();
     larp_core::logging::init();
+    // (JLVI 0.6.3, vodka-rdna 20b03d5 by VGLALALA, GPL-3.0-or-later) `LARP_CRASH_LOG`: a panic
+    // before the title's `crashes.log` is named (`run`) goes to that file (vodka-rdna's
+    // launcher names the same file there). With the diagnostic mode (`LARP_DIAGNOSTIC`), an
+    // unhandled exception before the title's handlers is reported too (the final filter
+    // only: the vectored handler and its settings come with `report_crashes`, as before).
+    // Neither set: nothing here, as JLVI 0.6.2.
+    if let Some(crash_log) = std::env::var_os("LARP_CRASH_LOG").filter(|v| !v.is_empty()) {
+        larp_loader::log_crashes_to(PathBuf::from(crash_log));
+    }
+    if larp_core::logging::diagnostic_mode() {
+        larp_loader::report_unhandled_crashes();
+    }
     // The baseline launcher inspects this marker before starting a v3 binary
     // on older CPUs. Leave custom builds targeting a lower baseline alone.
     #[cfg(all(

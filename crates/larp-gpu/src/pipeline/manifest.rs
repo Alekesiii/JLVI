@@ -139,6 +139,7 @@ const RUNTIME_ONLY: &[&str] = &[
     "LARP_PIPELINE_BLOBS_MEMORY_MB",
     "LARP_WORKER_STACK_MB",
     "LARP_LOG",
+    "LARP_LOG_FILE",
     "LARP_CARD_TIMES",
     // Private recording paths, sample position and pacing have no effect
     // on translated title shaders or the pipeline descriptions they use.
@@ -162,6 +163,7 @@ const RUNTIME_ONLY: &[&str] = &[
     "LARP_HIDE_PIPELINE_BANNER",
     "LARP_GAME_LANGUAGE",
     "LARP_WEATHER_FIX",
+    "LARP_RAIN_FIX",
     "LARP_VSYNC",
     // (vodka 0.7.0) The overlay panel's scale (presentation), and the
     // DirectStorage inflate arenas kept (storage).
@@ -390,6 +392,11 @@ const RUNTIME_ONLY: &[&str] = &[
     "LARP_BARRIER_MERGE",
     // `pipeline`: translated DXIL let go after the warm-up, read back from
     // the shader cache when needed (the bytes are the same).
+    // vodka v0.7.2 / v0.7.3 (runtime only there too).
+    "LARP_TRANSITION_RUNS",
+    "LARP_COALESCE_LIST_BARRIERS",
+    "LARP_STRIPED_SWEEP",
+    "LARP_UPLOAD_TAILS",
     "LARP_SHED_DXIL",
     // `mips`: streamed textures' heaps compacted.
     "LARP_COMPACT_TEXTURES",
@@ -769,6 +776,31 @@ const RUNTIME_ONLY: &[&str] = &[
     // which pipelines are made early, from the same descriptions, never what one is made of.
     "LARP_PIPELINE_LIST",
 
+    // (JLVI 0.6.3) vodka-rdna v1.4.1-pre.1/pre.2 (9cd83d0, 20b03d5), each followed to where it
+    // is read (`VODKA_RDNA_063`, checked below):
+    // `xess` `extras`, `dlss` `dispatch`, `sharpen` `status`: XeSS's responsive mask, its preset
+    // and the sharpening after it: the upscaler's own work, never a pipeline of the title.
+    "LARP_XESS_EXTRAS",
+    // `larp_core::logging` `init`, `larp_loader` `crash`, `apps/larp` `main` (20b03d5): the
+    // diagnostic mode's log lines and crash reports, the early crash log and where minidumps
+    // go: what is written about a run, never a translation, a root signature or a description.
+    // (vodka-rdna also lists `LARP_D3D12_DEBUG` and `LARP_D3D12_GBV` here; JLVI keeps
+    // `LARP_D3D12_DEBUG` in the identity on purpose, `KEPT` below, and reads no `_GBV`.)
+    "LARP_DIAGNOSTIC",
+    "LARP_CRASH_LOG",
+    "LARP_CRASH_DUMP_DIR",
+    // `apps/larp` `mods` `load_script_hooks` (20b03d5): which listed DLLs are loaded beside the
+    // title, as `LARP_MODS` above: title-side code, never a pipeline's description.
+    "LARP_SCRIPT_HOOKS",
+    // `fsr` `create` (20b03d5): which FidelityFX upscaler provider a context is made with, as
+    // `LARP_FSR_FG_VERSION` above: never a pipeline of the title.
+    "LARP_FSR_VERSION",
+    // `barriers` `side`, `bracket_in_list`, `texture` `alias`, `passrec` (098203d, opt-in since
+    // 20b03d5; vodka-rdna lists it here too): the host layout a texture the title's shaders read
+    // rests in, and the brackets of the layer's copies: barriers, never a translation, a root
+    // signature, a description or a static sampler.
+    "LARP_KEEP_SRV_LAYOUT",
+
     // ---- end of vodka-rdna ----
 
     // (JLVI, port-larpcity-1213; `perf_flags`, each off unless asked, `LARPCITY_1213` checked
@@ -829,6 +861,34 @@ const RUNTIME_ONLY: &[&str] = &[
     "LARP_ALIAS_OWN",
     "LARP_ALIAS_WHOLE",
     "LARP_ALIAS_SHARE_MIN",
+    // vodka v0.7.2 (runtime only there too): the storage workers' priority, the texture
+    // job limits, cutscene and sibling pipeline preloading.
+    "LARP_DSTORAGE_PRIORITY",
+    "LARP_ADAPTIVE_MIP_LIMITS",
+    "LARP_CUT_PSO_PRELOAD",
+    "LARP_WARM_SIBLINGS",
+    // SDK discovery paths do not change the title's pipeline descriptions. (JLVI 0.6.3: vodka
+    // v0.7.5 names `LARP_DLSS_PATH`, `_FSR_PATH`, `_XESS_PATH` and `_LATEWARP_PATH` here; they
+    // are listed above already, and `runtime_only_names_each_knob_once` wants each once.)
+    // CPU scheduling, audio, streaming and promoted-stage cache knobs. (`LARP_TEXEVENT_THREADS`,
+    // which vodka v0.7.5 names here too, is in the vodka-rdna section above.)
+    "LARP_DISABLE_ECOQOS",
+    "LARP_PROMOTED_STAGE_CACHE",
+    "LARP_XMA_SIMD",
+    "LARP_SUBRENDER_LPT",
+    "LARP_SUBRENDER_FAST_POP",
+    "LARP_SUBRENDER_A2_FIRST",
+    "LARP_SUBRENDER_BOOST_PRIORITY",
+    "LARP_LPT_HOIST_DEP",
+    "LARP_LPT_DYNAMIC_POP",
+    "LARP_LIGHTING_SPLIT",
+    "LARP_LIGHTING_SPLIT_3WAY",
+    "LARP_LIGHTING_SPLIT_4WAY",
+    "LARP_LIGHTING_3WAY_SYNC",
+    "LARP_LIGHTING_BOOST",
+    "LARP_LIGHTING_PROF",
+    "LARP_P11_SPLIT",
+    "LARP_RT_PHASE_BOOST",
 ];
 /// Nor do those with these prefixes.
 const RUNTIME_ONLY_PREFIXES: [&str; 3] = ["LARP_PRELOAD_", "LARP_LOG_", "LARP_FRAME_WARP"];
@@ -1086,16 +1146,16 @@ pub(crate) fn flush() -> Option<io::Result<usize>> {
 
 fn flush_loaded(loaded: &Loaded) -> Option<io::Result<usize>> {
     let _one = FLUSHING.lock().unwrap_or_else(|e| e.into_inner());
-    let entries: Vec<([u8; 16], [u8; 16])> = {
+    let (count, mut bytes) = {
         let mut state = state(loaded);
         if !state.dirty {
             return None;
         }
         state.dirty = false;
-        state.entries.iter().map(|(k, v)| (*k, *v)).collect()
+        let entries = state.entries.iter().map(|(k, v)| (*k, *v));
+        (entries.len(), snapshot(&loaded.identity, entries))
     };
-    let count = entries.len();
-    let bytes = encode(&loaded.identity, entries);
+    finish_snapshot(&mut bytes);
     match write_whole(&loaded.path, &bytes) {
         Ok(()) => {
             loaded.trimmed.call_once(|| trim_manifests(&loaded.path));
@@ -1140,19 +1200,32 @@ fn decode(bytes: &[u8], identity: &[u8; IDENTITY]) -> Option<Entries> {
     Some(entries)
 }
 
-/// The file of `entries` (in sorted order, so that one content is one file).
-fn encode(identity: &[u8; IDENTITY], mut entries: Vec<([u8; 16], [u8; 16])>) -> Vec<u8> {
-    entries.sort_unstable();
-    let mut bytes = Vec::with_capacity(HEADER + entries.len() * RECORD + blake3::OUT_LEN);
-    bytes.extend_from_slice(MAGIC);
-    bytes.extend_from_slice(identity);
-    for (key, name) in entries {
-        bytes.extend_from_slice(&key);
-        bytes.extend_from_slice(&name);
+/// Copy the records directly into the file buffer while holding the state lock.
+/// Allocate the digest space now so we can finish the snapshot in place.
+fn snapshot(
+    identity: &[u8; IDENTITY],
+    entries: impl ExactSizeIterator<Item = ([u8; 16], [u8; 16])>,
+) -> Vec<u8> {
+    let end = HEADER + entries.len() * RECORD;
+    let mut bytes = vec![0; end + blake3::OUT_LEN];
+    bytes[..MAGIC.len()].copy_from_slice(MAGIC);
+    bytes[MAGIC.len()..HEADER].copy_from_slice(identity);
+    let (records, _) = bytes[HEADER..end].as_chunks_mut::<RECORD>();
+    for (record, (key, name)) in records.iter_mut().zip(entries) {
+        record[..16].copy_from_slice(&key);
+        record[16..].copy_from_slice(&name);
     }
-    let digest = blake3::hash(&bytes);
-    bytes.extend_from_slice(digest.as_bytes());
     bytes
+}
+
+/// Sort and hash after releasing the state lock. Reading each unique key
+/// as big-endian preserves the v2 byte order without comparing blob names.
+fn finish_snapshot(bytes: &mut [u8]) {
+    let (body, digest) = bytes.split_at_mut(bytes.len() - blake3::OUT_LEN);
+    let (records, tail) = body[HEADER..].as_chunks_mut::<RECORD>();
+    debug_assert!(tail.is_empty());
+    records.sort_unstable_by_key(|record| u128::from_be_bytes(*record.first_chunk().unwrap()));
+    digest.copy_from_slice(blake3::hash(body).as_bytes());
 }
 
 /// Writes `bytes` to a temporary name beside `path`, renamed over it when
@@ -1460,6 +1533,28 @@ fn blob_env(vars: impl Iterator<Item = (OsString, OsString)>) -> Vec<(Vec<u8>, V
 mod tests {
     use super::*;
 
+    fn encode(identity: &[u8; IDENTITY], entries: Vec<([u8; 16], [u8; 16])>) -> Vec<u8> {
+        let mut bytes = snapshot(identity, entries.into_iter());
+        finish_snapshot(&mut bytes);
+        bytes
+    }
+
+    #[test]
+    fn checkpoint_sorts_by_the_full_key_and_preserves_key_name_pairs() {
+        let identity = [7; IDENTITY];
+        let entries = (0..513u32).rev().map(|n| {
+            let key = u128::from(n);
+            (key.to_be_bytes(), (!key).to_be_bytes())
+        });
+        let mut bytes = snapshot(&identity, entries);
+        finish_snapshot(&mut bytes);
+        let decoded = decode(&bytes, &identity).unwrap();
+        assert_eq!(decoded.len(), 513);
+        for key in 0..513u128 {
+            assert_eq!(decoded[&key.to_be_bytes()], (!key).to_be_bytes());
+        }
+    }
+
     fn parts() -> Parts {
         Parts {
             dir: b"F:/cache/pipelines/blobs".to_vec(),
@@ -1522,7 +1617,7 @@ mod tests {
             "LARP_KEEP_WORLD_LOAD", "LARP_QUAD_PREWARM", "LARP_QUAD_VARIANT_WAIT", "LARP_PIPELINE_BLOBS_MEMORY_MB",
             "LARP_PIPELINE_WAIT_MS", "LARP_PIPELINE_HOLD_PRIORITY", "LARP_WORKER_STACK_MB", "LARP_LOG",
             "LARP_LOG_FILE", "LARP_CARD_TIMES", "LARP_WARM_MANIFEST", "LARP_HIDE_PIPELINE_BANNER",
-            "LARP_GAME_LANGUAGE", "LARP_WEATHER_FIX", "LARP_VSYNC", "LARP_NO_TEARING", "larp_log", "PATH", "LARPX",
+            "LARP_GAME_LANGUAGE", "LARP_WEATHER_FIX", "LARP_RAIN_FIX", "LARP_VSYNC", "LARP_NO_TEARING", "larp_log", "PATH", "LARPX",
             "LARP_SHADER_REPLACE", "VKD3D_CONFIG", "LARP_PRELOADX", "Larp_Pipeline_Blobs", "LARP_SHADER_SAVE",
         ];
         let env = blob_env(vars.iter().rev().map(|k| (OsString::from(k), OsString::from("v"))));
@@ -1785,6 +1880,43 @@ mod tests {
         assert_eq!(entries.get(&name(1)), Some(&name(2)));
     }
 
+    /// (JLVI 0.6.3) The variables of vodka-rdna v1.4.1-pre.1/pre.2's ports, each
+    /// listed by name: a run with any of them set, alone or all together, reads
+    /// the same manifest as a run without (the diagnostic mode's, the script
+    /// hooks' list and the upscalers' choices among them).
+    const VODKA_RDNA_063: &[(&str, &str)] = &[
+        ("LARP_XESS_EXTRAS", "1"),
+        ("LARP_DIAGNOSTIC", "1"),
+        ("LARP_CRASH_LOG", "D:/JLVI/data/7952987A/crashes.log"),
+        ("LARP_CRASH_DUMP_DIR", "D:/JLVI/logs"),
+        ("LARP_SCRIPT_HOOKS", r"D:\JLVI\hooks\a\ScriptHookVI.dll;D:\JLVI\hooks\b\menu.asi"),
+        ("LARP_FSR_VERSION", "3.1"),
+        ("LARP_KEEP_SRV_LAYOUT", "1"),
+    ];
+
+    #[test]
+    fn vodka_rdna_063_variables_keep_the_warm_manifest() {
+        let with = |extra: &[(&str, &str)]| {
+            let mut p = parts();
+            let vars = [("LARP_SHADER_REPLACE", "1")].into_iter().chain(extra.iter().copied());
+            p.env = blob_env(vars.map(|(k, v)| (OsString::from(k), OsString::from(v))));
+            p.identity()
+        };
+        let base = with(&[]);
+        let bytes = encode(&base, vec![(name(1), name(2))]);
+        for &(key, value) in VODKA_RDNA_063 {
+            assert!(RUNTIME_ONLY.contains(&key), "{key} is not listed as runtime-only");
+            assert!(!affects_blobs(OsStr::new(key)), "{key}");
+            for value in [value, "0", ""] {
+                assert_eq!(with(&[(key, value)]), base, "{key}={value} changed the identity");
+            }
+        }
+        let identity = with(VODKA_RDNA_063);
+        assert_eq!(identity, base, "the variables together changed the identity");
+        let entries = decode(&bytes, &identity).expect("the variables together invalidated the manifest");
+        assert_eq!(entries.get(&name(1)), Some(&name(2)));
+    }
+
     /// (JLVI 0.5, larpcity ports of 12/12.) Hot guarded blocks, the cuts of
     /// a submission, the loader's memory queries and the size check of a
     /// table's list: an A/B of any reads the same manifest.
@@ -1904,12 +2036,14 @@ mod tests {
             "LARP_NO_TEARING", "LARP_PERF_OVERLAY", "LARP_PANEL_SCALE", "LARP_OVERLAY_THEME", "LARP_DLSS_PRESET",
             "LARP_XESS_FG", "Larp_Input_Script", "LARP_PROMPTS", "LARP_MNK_BINDINGS", "LARP_DS_TRIGGERS",
             "LARP_DS_TRIGGER_STRENGTH", "LARP_DS_TRIGGER_RUMBLE", "LARP_DS_HAPTICS", "LARP_DS_LIGHTBAR",
-            "LARP_DS_TOUCHPAD", "LARP_DS_SDL", "LARP_OWNED", "LARP_DSTORAGE_CACHE_GB", "LARP_SUBRENDER_WORKERS",
+            "LARP_DS_TOUCHPAD", "LARP_DS_SDL", "LARP_OWNED", "LARP_DSTORAGE_CACHE_GB", "LARP_DSTORAGE_PRIORITY",
+            "LARP_SUBRENDER_WORKERS", "LARP_ADAPTIVE_MIP_LIMITS",
             "LARP_ASYNC_COMPUTE", "LARP_HOST_RAM_FLOOR_MB", "LARP_RECORD_PRIORITY", "LARP_TEXTURE_AT_CACHE",
             "LARP_TITLE_PRIORITY_MAX", "LARP_AUDIO_LOGICAL_CAP", "LARP_AUDIO_TIMING",
-            "LARP_MIXER_CADENCE", "LARP_PIPELINE_RECOVERY",
+            "LARP_MIXER_CADENCE", "LARP_PIPELINE_RECOVERY", "LARP_RAIN_FIX",
             "LARP_PIPELINE_WORKERS", "LARP_IN_WORLD_PIPELINE_WORKERS", "LARP_PRELOAD_THREADS", "LARP_PRELOAD_CPU",
             "LARP_CONTROLS", "LARP_NV_COMPILER_PRIO", "LARP_LAZY_PIPELINES", "LARP_LAZY_DRAWN_REPLAY",
+            "LARP_CUT_PSO_PRELOAD", "LARP_WARM_SIBLINGS",
             "LARP_DATA_DIR", "LARP_TILES_AFTER_COPIES", "LARP_COMPILER_GUARD", "LARP_AMD_FAST_FP",
             "LARP_SHADOW_SLABS", "LARP_COPY_SLAB", "LARP_DEFER_LISTS",
             "LARP_DLSS_BIAS_MASK", "LARP_ALIAS_SHARE", "LARP_ALIAS_OWN", "LARP_ALIAS_WHOLE", "LARP_ALIAS_SHARE_MIN",
@@ -1925,6 +2059,18 @@ mod tests {
             // `streamline::load_mfg_unlocker` (a library loaded by its path
             // before the host device) and made it runtime-only.
             "LARP_MFG_UNLOCKER",
+            "LARP_FRAME_RATE", "LARP_MEM_LOG", "LARP_LOG_FILE",
+            "LARP_TRANSITION_RUNS", "LARP_COALESCE_LIST_BARRIERS",
+            "LARP_DLSS_PATH", "LARP_FSR_PATH", "LARP_XESS_PATH",
+            "LARP_STRIPED_SWEEP", "LARP_UPLOAD_TAILS",
+            "LARP_DISABLE_ECOQOS", "LARP_PROMOTED_STAGE_CACHE",
+            "LARP_TEXEVENT_THREADS", "LARP_XMA_SIMD",
+            "LARP_SUBRENDER_LPT", "LARP_SUBRENDER_FAST_POP", "LARP_SUBRENDER_A2_FIRST",
+            "LARP_SUBRENDER_BOOST_PRIORITY",
+            "LARP_LPT_HOIST_DEP", "LARP_LPT_DYNAMIC_POP",
+            "LARP_LIGHTING_SPLIT", "LARP_LIGHTING_SPLIT_3WAY", "LARP_LIGHTING_SPLIT_4WAY",
+            "LARP_LIGHTING_3WAY_SYNC", "LARP_LIGHTING_BOOST", "LARP_LIGHTING_PROF",
+            "LARP_P11_SPLIT", "LARP_RT_PHASE_BOOST",
         ] {
             let entries = with(key).unwrap_or_else(|| panic!("{key} invalidated the manifest"));
             assert_eq!(entries.get(&name(1)), Some(&name(2)));
@@ -1936,7 +2082,9 @@ mod tests {
             // above, as it does `LARP_MFG_UNLOCKER`.
             "LARP_CAPTURE_UNKNOWN", "LARP_CAPTURE_WORLD_UNKNOWN", "LARP_CAPTUREX",
             "LARP_REPLAY_UNKNOWN", "LARP_TABLE_REPLAY_UNKNOWN",
+            "LARP_FSR_PATH_EXTRA",
             "LARP_MIXER_CADENCE_UNKNOWN", "LARP_PIPELINE_RECOVERY_UNKNOWN",
+            "LARP_FRAME_RATE_UNKNOWN", "LARP_MEM_LOG_UNKNOWN",
             "LARP_RT", "LARP_AMD_GLASS_PREPASS", "VKD3D_CONFIG",
         ] {
             assert!(with(key).is_none(), "{key} must stay in the identity");

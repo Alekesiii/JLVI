@@ -1,6 +1,7 @@
 //! WDDM video-memory residency priorities by tier
 //! (`ID3D12Device1::SetResidencyPriority`), behind `LARP_RESIDENCY_PRIORITY`
-//! (OFF unless `1`, `on`, `true` or `yes`: `crate::perf_flags::residency_priority`).
+//! (ON by default since JLVI 0.6.2, off with `0`, `off`, `false` or `no`:
+//! `crate::perf_flags::residency_priority`).
 //!
 //! Ported from MiniXS v2.2.0-rc.6 (Androtim, `5cdc5e848b`, `residency.rs`), itself
 //! from upstream `larpcity/larp` PR #1450 (GPL-3.0-or-later). JLVI's own
@@ -207,13 +208,14 @@ mod tests {
         assert_eq!(for_texture_flags(0x4), Some(Priority::Elevated));
     }
 
-    /// (JLVI.) Nothing asked, the switch is off and no priority is ever set: the
-    /// residency of JLVI 0.6.0.
+    /// (JLVI 0.6.2.) Nothing asked, the switch is on (it was off before 0.6.2);
+    /// `LARP_RESIDENCY_PRIORITY=0` turns it off. No device, nothing set.
     #[test]
-    fn residency_tiers_are_off_by_default_and_set_nothing() {
+    fn residency_tiers_are_on_by_default_and_off_with_zero() {
         if std::env::var_os("LARP_RESIDENCY_PRIORITY").is_none() {
-            assert!(!crate::perf_flags::residency_priority());
+            assert!(crate::perf_flags::residency_priority());
             assert_eq!(counts(), [0; 4]);
         }
+        assert!(!crate::perf_flags::default_on(Some(std::ffi::OsStr::new("0"))));
     }
 }

@@ -114,8 +114,49 @@ impl Transport for Interdit {
     }
 }
 
+/// Nom de l'archive de la version inventée 9.9.9 sur ce système : le zip Windows, ou l'archive Linux.
+const NOM_999: &str = if cfg!(windows) { "JLVI-9.9.9-windows-x64.zip" } else { "JLVI-9.9.9-linux-x86_64.tar.gz" };
+
 // ----- réponse de l'API ---------------------------------------------------------------------------------------------
 
+/// Sous Linux, la réponse figée de la v0.6.0 n'a pas d'archive Linux : refusée sans rien télécharger ; avec une
+/// archive Linux ajoutée, lue comme le zip sous Windows.
+#[cfg(not(windows))]
+#[test]
+fn reponse_de_l_api_sous_linux() {
+    let erreur = lire_reponse_api(API_060).unwrap_err();
+    assert!(erreur.contains("JLVI-0.6.0-linux-x86_64.tar.gz"), "{erreur}");
+    let avec_linux = reponse_modifiee(|json| {
+        json["assets"].as_array_mut().unwrap().push(serde_json::json!({
+            "name": "JLVI-0.6.0-linux-x86_64.tar.gz",
+            "size": 1234,
+            "browser_download_url":
+                "https://github.com/Alekesiii/JLVI/releases/download/v0.6.0/JLVI-0.6.0-linux-x86_64.tar.gz",
+            "digest": format!("sha256:{SHA_ZIP_060}"),
+        }));
+    });
+    let publiee = lire_reponse_api(&avec_linux).unwrap();
+    assert_eq!(publiee.zip.nom, "JLVI-0.6.0-linux-x86_64.tar.gz");
+    assert_eq!(publiee.zip.taille, 1234);
+    assert_eq!(publiee.zip.empreinte_api, Some(Empreinte::lire(SHA_ZIP_060).unwrap()));
+    assert_eq!(publiee.version_lanceur, Version::lire("0.2.0"));
+}
+
+/// Sous Linux, l'archive vérifiée n'est pas décompressée par le lanceur : le message donne le fichier.
+#[cfg(not(windows))]
+#[test]
+fn installation_a_la_main_sous_linux() {
+    let base = Temporaire::nouveau("linux-main");
+    let archive = base.0.join(NOM_999);
+    fs::write(&archive, b"archive").unwrap();
+    let version = Version::lire("9.9.9").unwrap();
+    let erreur = installer(&archive, &base.0.join("neuf"), &version, &ListeProtegee::nouvelle()).unwrap_err();
+    assert!(erreur.contains(&archive.display().to_string()), "{erreur}");
+    assert!(erreur.contains("tar -xzf"), "{erreur}");
+    assert!(!base.0.join("neuf").exists());
+}
+
+#[cfg(windows)]
 #[test]
 fn reponse_reelle_de_l_api_lue() {
     let publiee = lire_reponse_api(API_060).unwrap();
@@ -539,7 +580,7 @@ fn telechargement_verifie() {
     let racine = Temporaire::nouveau("telechargement");
     let zip = zip_de(&[("a.txt", b"bonjour", 8)]);
     let empreinte = Empreinte::des_octets(&zip);
-    let sommes = format!("{}  JLVI-9.9.9-windows-x64.zip\n", empreinte.complete());
+    let sommes = format!("{}  {NOM_999}\n", empreinte.complete());
     let (publiee, mut faux) = publication(&zip, &sommes, Some(empreinte));
     let mut etapes = Vec::new();
     let telecharge = telecharger(
@@ -555,7 +596,7 @@ fn telechargement_verifie() {
     assert_eq!(fs::read(&telecharge.zip).unwrap(), zip);
     assert_eq!(
         contenu_du_dossier(&telecharge.dossier),
-        ["JLVI-9.9.9-windows-x64.zip", "SHA256SUMS.txt"]
+        [NOM_999, "SHA256SUMS.txt"]
     );
     assert_eq!(
         etapes.last().unwrap(),
@@ -579,18 +620,18 @@ fn empreinte_fausse_refusee_et_fichier_supprime() {
     let zip = zip_de(&[("a.txt", b"bonjour", 8)]);
     let bonne = Empreinte::des_octets(&zip);
     let fausse = Empreinte::des_octets(b"autre chose");
-    let ligne = |empreinte: &Empreinte| format!("{}  JLVI-9.9.9-windows-x64.zip\n", empreinte.complete());
+    let ligne = |empreinte: &Empreinte| format!("{}  {NOM_999}\n", empreinte.complete());
     let differente = texte_avec(
         "maj.erreur.empreinte",
         &[
-            ("fichier", "JLVI-9.9.9-windows-x64.zip"),
+            ("fichier", NOM_999),
             ("sha", &bonne.abregee()),
             ("sha_attendu", &fausse.abregee()),
         ],
     );
     let sans_ligne = texte_avec(
         "maj.erreur.sommes_sans_ligne",
-        &[("fichier", "JLVI-9.9.9-windows-x64.zip")],
+        &[("fichier", NOM_999)],
     );
     for (cas, sommes, api, attendu) in [
         ("SHA256SUMS.txt faux", ligne(&fausse), Some(bonne), &differente),
@@ -623,7 +664,7 @@ fn empreinte_fausse_refusee_et_fichier_supprime() {
 fn taille_differente_ou_annulation_refusees() {
     let zip = zip_de(&[("a.txt", b"bonjour", 8)]);
     let empreinte = Empreinte::des_octets(&zip);
-    let sommes = format!("{}  JLVI-9.9.9-windows-x64.zip\n", empreinte.complete());
+    let sommes = format!("{}  {NOM_999}\n", empreinte.complete());
     // L'API annonce une autre taille.
     let racine = Temporaire::nouveau("taille");
     let (mut publiee, mut faux) = publication(&zip, &sommes, None);
@@ -647,7 +688,7 @@ fn taille_differente_ou_annulation_refusees() {
     let (publiee, mut faux) = publication(&zip, &sommes, None);
     let annuler = AtomicBool::new(false);
     let erreur = telecharger(&mut faux, &publiee, &racine.0, &annuler, &mut |fichier, _, _| {
-        if fichier.ends_with(".zip") {
+        if fichier == NOM_999 {
             annuler.store(true, OrdreAtomique::Relaxed);
         }
     })
@@ -672,7 +713,7 @@ fn taille_differente_ou_annulation_refusees() {
         .is_err()
     );
     assert!(
-        !faux.demandees.iter().any(|adresse| adresse.ends_with(".zip")),
+        !faux.demandees.iter().any(|adresse| adresse.ends_with(NOM_999)),
         "{:?}",
         faux.demandees
     );
@@ -871,6 +912,7 @@ fn zip_de_version(lanceur: &[u8], liste_lanceur: &[u8]) -> Vec<u8> {
     ])
 }
 
+#[cfg(windows)]
 #[test]
 fn installation_dans_un_dossier_neuf() {
     let base = Temporaire::nouveau("installation");
@@ -917,6 +959,7 @@ fn installation_dans_un_dossier_neuf() {
     );
 }
 
+#[cfg(windows)]
 #[test]
 fn installation_refusee_dans_un_dossier_protege() {
     let base = Temporaire::nouveau("protege");
@@ -953,6 +996,7 @@ fn installation_refusee_dans_un_dossier_protege() {
     assert!(installer(&zip, Path::new(r"\\serveur\partage\JLVI-9.9.9"), &version, &proteges).is_err());
 }
 
+#[cfg(windows)]
 #[test]
 fn installation_ratee_ne_laisse_rien() {
     let base = Temporaire::nouveau("ratee");
@@ -964,6 +1008,7 @@ fn installation_ratee_ne_laisse_rien() {
     assert_eq!(contenu_du_dossier(&base.0), ["version.zip"]);
 }
 
+#[cfg(windows)]
 #[test]
 fn lanceur_modifie_jamais_ouvert() {
     let base = Temporaire::nouveau("lanceur");
@@ -995,6 +1040,7 @@ fn installation_actuelle_trouvee() {
 
 /// Essai sur un vrai zip de version, désigné par `JLVI_ZIP_REEL` (jamais téléchargé par le test) : décompression
 /// complète dans un dossier temporaire et vérification du lanceur. Lancé à la main : `cargo test -- --ignored`.
+#[cfg(windows)]
 #[test]
 #[ignore = "demande un vrai zip de version (JLVI_ZIP_REEL)"]
 fn vrai_zip_de_version() {

@@ -233,6 +233,41 @@ fn title_version(desc: *const u8) -> Option<u32> {
     None
 }
 
+/// (JLVI 0.6.3, vodka-rdna 20b03d5 by VGLALALA, GPL-3.0-or-later) The upscaler
+/// provider `LARP_FSR_VERSION` names (`3.1`, `4.0`, a whole version): its id
+/// among those the runtime offers ([`crate::fsrfg::provider_id`], the same
+/// reading as `LARP_FSR_FG_VERSION`'s). Unset, empty or `default`: none, and
+/// the creation's chain is JLVI 0.6.2's (the runtime's newest). Read once; a
+/// line says the pin or why there is none, only when the variable is set.
+fn pinned_version() -> Option<u64> {
+    static PINNED: std::sync::OnceLock<Option<u64>> = std::sync::OnceLock::new();
+    *PINNED.get_or_init(|| {
+        let asked = std::env::var("LARP_FSR_VERSION").unwrap_or_default();
+        let asked = asked.trim();
+        if asked.is_empty() || asked.eq_ignore_ascii_case("default") {
+            return None;
+        }
+        let offered = ffx::versions(ffx::CREATE_UPSCALE);
+        let id = crate::fsrfg::provider_id(asked, &offered);
+        match id.and_then(|id| offered.iter().find(|(v, _)| *v == id)) {
+            Some((_, name)) => tracing::info!(asked, version = %name, "FSR: version pinned by LARP_FSR_VERSION"),
+            None => tracing::warn!(
+                asked,
+                offered = ?offered.iter().map(|(_, n)| n.as_str()).collect::<Vec<_>>(),
+                "FSR: LARP_FSR_VERSION names no version the runtime offers; the newest is taken"
+            ),
+        }
+        id
+    })
+}
+
+/// `ffxOverrideVersion`: the provider a creation is made with.
+#[repr(C)]
+struct OverrideVersion {
+    header: Header,
+    version_id: u64,
+}
+
 /// The title's `ffxCreateContextDescUpscale` made on the PC runtime: its
 /// flags and sizes, its version description, the host device's backend in
 /// place of its console's, and a message callback of ours (the title gives
@@ -252,10 +287,20 @@ pub(crate) fn create(desc: *const u8) -> (Context, u32) {
         (Context { runtime: None }, if result == ffx::OK { ffx::ERROR } else { result })
     };
     let Some(api) = ffx::api() else { return refused("no FidelityFX runtime", ffx::ERROR) };
+    if ffx::device_removed() {
+        return refused("the host device is removed", ffx::ERROR);
+    }
     let Some(mut backend) = ffx::backend() else { return refused("no host device", ffx::ERROR) };
     let version = title_version(desc);
     let mut version_desc = UpscaleVersion { header: Header::new(ffx::CREATE_UPSCALE_VERSION), version: version.unwrap_or(0) };
-    if version.is_some() {
+    // (JLVI 0.6.3, vodka-rdna 20b03d5) With `LARP_FSR_VERSION`, the provider asked
+    // in the chain, before the title's version description.
+    let pinned = pinned_version();
+    let mut override_desc = OverrideVersion { header: Header::new(ffx::OVERRIDE_VERSION), version_id: pinned.unwrap_or(0) };
+    if pinned.is_some() {
+        override_desc.header.next = if version.is_some() { &mut version_desc.header } else { std::ptr::null_mut() };
+        backend.header.next = &mut override_desc.header;
+    } else if version.is_some() {
         backend.header.next = &mut version_desc.header;
     }
     let mut create = CreateUpscale {
@@ -348,7 +393,10 @@ pub(crate) fn dispatch(ctx: &Context, ctx_flags: u32, desc: *const u8, title_lis
         ran = true;
         // A refused context can still receive dispatches. Resolve the list
         // first so its miss is attached to the correct deferred recording.
-        let (Some(api), Some(runtime)) = (ffx::api(), ctx.runtime.as_ref()) else {
+        // Match frame generation's device-loss guard. Keep the miss on this
+        // list and skip resource transitions as well as the SDK dispatch.
+        let api = ffx::api().filter(|_| !ffx::device_removed());
+        let (Some(api), Some(runtime)) = (api, ctx.runtime.as_ref()) else {
             if let Some(runtime) = &ctx.runtime {
                 runtime.missed();
             }
@@ -357,23 +405,37 @@ pub(crate) fn dispatch(ctx: &Context, ctx_flags: u32, desc: *const u8, title_lis
             return;
         };
         let named = title.resources.map(|r| r.resource as This);
+        let resolve = || -> Vec<_> {
+            (0..7)
+                .map(|i| match i {
+                    OUTPUT => crate::dlss::output_resource(list, named[i]),
+                    _ => crate::dlss::input_resource(list, named[i]),
+                })
+                .collect()
+        };
+        // (JLVI 0.6.3, vodka-rdna 20b03d5 by VGLALALA, GPL-3.0-or-later) On an AMD
+        // card, the host resources (an aliased texture's copy among them, recorded
+        // by `input_resource`) are resolved BEFORE the transitions below, so an
+        // aliased input (motion vectors, a reactive mask) is copied before it is
+        // moved to COMPUTE_READ, and a resource with no host copy is not moved.
+        // On any other card, JLVI 0.6.2's order (transitions first).
+        let early = larp_shader::emit::host_is_amd().then(resolve);
         // Each resource stated as the title states it, where that holds
         // the runtime's use; else moved for the dispatch (module comment).
         let needs = |i: usize| if i == OUTPUT { ffx::STATE_UNORDERED_ACCESS } else { ffx::STATE_COMPUTE_READ };
         let moved: Vec<(usize, u32, u32)> = (0..7)
             .filter(|&i| !named[i].is_null() && crate::resource::host_side(named[i]).is_some())
+            .filter(|&i| early.as_ref().is_none_or(|host| host[i].is_some()))
             .filter(|&i| title.resources[i].state & needs(i) == 0)
             .map(|i| (i, ffx::legacy_state(title.resources[i].state), ffx::legacy_state(needs(i))))
             .collect();
         for &(i, from, to) in &moved {
             crate::barriers::title_transition(list, named[i] as usize, u32::MAX, from, to);
         }
-        let host: Vec<_> = (0..7)
-            .map(|i| match i {
-                OUTPUT => crate::dlss::output_resource(list, named[i]),
-                _ => crate::dlss::input_resource(list, named[i]),
-            })
-            .collect();
+        let host: Vec<_> = match early {
+            Some(host) => host,
+            None => resolve(),
+        };
         let missing: Vec<usize> = REQUIRED.into_iter().chain([OUTPUT]).filter(|&i| host[i].is_none()).collect();
         let mut result = None;
         if missing.is_empty() {

@@ -1,20 +1,96 @@
 # Changelog
 
-## JLVI 0.6.1 — vodka v0.7.1 merged, ports from larp-amd 4.7.3, launcher 0.3.0
+## JLVI 0.6.3 — changes since 0.6.2
 
-JLVI 0.6.1 merges vodka v0.7.1 into JLVI 0.6.0 and keeps every JLVI fix and switch of 0.6.0 (26 of 26). It ports a few changes from larp-amd 4.7 to 4.7.3: a default for Intel cards (`LARP_NO_LIVE_QUADS=1` on an Intel card), `LARP_RT_KEEP_UPDATE_FLAGS` and `LARP_PROMPT_MOTION` (both off), and a `highest` value for `LARP_THIN_PRIORITY`. Intel Arc cards are experimental and not tested by JLVI. JLVI 0.6.1 comes with the JLVI launcher 0.3.0, which adds verified updates from this repository's GitHub releases (checked when the window opens unless you turn that off, downloaded and installed only on your click, verified against `SHA256SUMS.txt`, unzipped into a new folder next to the current one) and an assistant that imports your saves from another launcher (vodka, LarpCity, larp, MiniXS, larp-amd, VIctory and more; the originals are only read). vodka v0.7.1 changes the shader translation, so the shader cache is rebuilt once after upgrading. See the [v0.6.1 release notes](https://github.com/Alekesiii/JLVI/releases/tag/v0.6.1) for the requirements and the results; the detailed list of JLVI changes follows below.
+### In short
 
-## JLVI 0.6.0 — vodka v0.7.0 merged, launcher 0.2.0
+- **vodka v0.7.5.** JLVI now builds on vodka v0.7.5 (which contains v0.7.4) instead of v0.7.3: the falling rain fix, an optional Rain Fix, a reworked Reflex 2 Frame Warp (off), CPU, streaming, ray-tracing and audio work, hardening adapted from Beer-by-Foxhound, Japanese, and the DLSS 5 25% preset, with every JLVI fix kept.
+- **Your shader cache is kept.** Neither the shader translator nor the shader cache key changes from 0.6.2: no shader is translated again and cached pipelines are reused. Only the warm pipeline list is refreshed once on the first start, because the program changed.
+- **vodka-rdna v1.4.1-pre.1 and pre.2 (layer side).** Long-run card memory telemetry, XeSS extras for Intel Arc, a diagnostic mode with minidumps (off), script hooks (supported, empty list), and AMD-only FSR fixes. On an NVIDIA card, every new path is off.
+- **Defaults unchanged.** The four settings turned on in 0.6.2 stay on. Rain Fix, Frame Warp, Neural Rendering and the diagnostic mode stay off. `LARP_RT_DEFER_UNMAP` stays `never`.
 
-JLVI 0.6.0 merges vodka v0.7.0 into JLVI, keeps every JLVI fix of 0.5.x, adds four stability fixes ported from MiniXS v2.2.0-rc.5 (ray-tracing build bounds, safe views, a guard for geometry chunk moves, mouse buttons that stayed held) and comes with the JLVI launcher 0.2.0 and its PortWatch Lab protocol preset. See the [v0.6.0 release notes](https://github.com/Alekesiii/JLVI/releases/tag/v0.6.0) for the requirements and the results.
+### vodka v0.7.4 and v0.7.5 merged
 
-## JLVI 0.5.3 — first public release (2026-12-13)
+JLVI 0.6.3 contains vodka v0.7.5 in full (`926b76c`, with v0.7.4), merged into JLVI 0.6.2 (`f6e78c8`). Every JLVI fix is still present: the signature check (exact strings in `crates/` and `apps/`) finds 26 of 26. Ray-tracing tiles are still never unmapped while their buffer lives (`LARP_RT_DEFER_UNMAP`, default `never`). vodka's full list of changes and contributors is kept in `CHANGELOG.md`. In short, v0.7.4 and v0.7.5 bring this to the layer:
 
-First public release of JLVI. See the [v0.5.3 release notes](https://github.com/Alekesiii/JLVI/releases/tag/v0.5.3) for the GPU device-removal fix (`LARP_RT_DEFER_UNMAP` now defaults to never), the measured results and the requirements.
+- **Falling rain.** Rain streaks that were missing on promoted shaders are back. The copies of GPU-written weather particle counters in `HostList::card_srv_padded()` and `HostList::card_constants_at()` are now ordered by scoped enhanced barriers, and raw views of typed buffers are handled in `draw.rs`.
+- **Rain Fix (optional, off).** `LARP_RAIN_FIX=1` keeps rain falling with non-mission wet weather presets, and missions and cutscenes keep their own weather. It can be changed live in F10 ("Rain Fix override", which by default follows the variable). Ported by vodka from skuza-oss/vodka [#2326](https://github.com/skuza-oss/vodka/pull/2326), originally #1652.
+- **Reflex 2 Frame Warp (experimental, off).** vodka adds adaptive controller and mouse prediction, pairing with DLSS Frame Generation, an exact status in F9 and F10, and a reach setting, all adapted from [tomk134/vodka-fw](https://github.com/tomk134/vodka-fw). "Reflex 2 Frame Warp" and "Frame Warp reach" (1.0° to 4.0°, default 1.9°, `LARP_FRAME_WARP_MAX_DEG`) now appear in F10, in JLVI's own overlay style. Frame Warp works only once you turn it on and supply NVIDIA's `nvngx_latewarp.dll` (in `dlss\` or `streamline\`). JLVI does not ship this DLL. `scripts\get-runtimes.ps1 -Components DLSSLATEWARP` can fetch NVIDIA's signed copy, but only when you ask for it, and it is not in the default list.
+- **CPU and command recording.** Command-list state is lock-free and translation is dispatched directly. List counters are sharded and barrier groups live on the stack. A promoted-stage cache is added, along with a yielding record-read spin (larpcity #1419), lock-free host heap bitsets (larpcity #888) and a replay fast path. Render phases are scheduled by dynamic longest-first popping. Lighting and phase 11 are split, and the critical-path render phases get a priority boost (`LARP_LPT_DYNAMIC_POP`, `LARP_RT_PHASE_BOOST` and `LARP_SUBRENDER_BOOST_PRIORITY`, all on; each says its state in the log). Most of this is adapted from larp-more-better and cuddlyblanket/larp-frontier. Release builds use one code generation unit.
+- **Streaming.** The streamed textures' late reads now run on a pool of readers, one per texture address. A read the layer releases while it is being read is cancelled, and the drain and the readers keep a texture's reads in order. JLVI's `LARP_UPLOAD_UNRESERVE` (larpcity #3732, on) now rests on this: a cancelled read gives its upload bytes back. Other streaming changes:
+  - DirectStorage fixes worker starvation, shards its index, skips the CRC32 above its cap, and adjusts the priority of its leading workers.
+  - The DirectStorage staging floor now follows the PC's memory on every card (64 MiB from 14 GiB, 96 MiB from 20 GiB). With `LARP_ADAPTIVE_IO` (on AMD by default), vodka-rdna's larger floor applies.
+  - The stream pager yields on refusal and keeps a bounded pool of warm pages.
+- **Memory and ray tracing.** Each kind of heap now has its own lock. Title views use a sequence lock. Ray-tracing heap structures are read in one pass with a small live cache and batched publishing, and the watch table is a three-level radix tree.
+- **Audio.** Audio no longer crackles on 8-core/16-thread processors. The XMA heap is shared-read, the XApu slots are lock-free, and an AVX2 XMA FFT gives bit-exact results. Opus workers scale with the processor. EcoQoS throttling is disabled by default (`LARP_DISABLE_ECOQOS=0` to opt out), and the mixer keeps its timer opt-out when it falls back.
+- **Hardening adapted from [Beer-by-Foxhound](https://github.com/readmet3xt-lab/Beer-by-Foxhound) (GPL-3.0-or-later).**
+  - Alt+Enter fullscreen hardening and recovery.
+  - A 5120×2160 lighting split.
+  - The controller View + Menu chord to open F10.
+  - Process and system memory figures (`ram_mb`, `committed_mb`, `pc_ram_free_mb`, `pc_commit_free_mb`) in the 30-second card memory summary.
+  - Named camera-hook crash logging.
+  - `settings.ini` and `bindings.ini` writes retried when an antivirus holds the file.
+  - A skipped-shader breakdown in `prepare-shaders`.
+- **Controls.** Gym clicks are now told apart from safe drilling (adapted from @Strykus, #1084). The `V` binding is now described as Map / View.
+- **DLSS 5 Neural Rendering.** A 25% model resolution is added and workstation RTX cards are supported (#2255). It stays off by default.
+
+Where vodka and JLVI differ, JLVI chooses:
+
+- **Ray-tracing post-build size copies.** vodka v0.7.4 scopes the barrier after these copies to the buffers copied into. JLVI keeps the global barrier of vodka v0.7.3 and JLVI 0.6.2, which its map-loss validation ran with, because title memory is placed and may alias. Every other scoped barrier of vodka v0.7.4 is taken.
+- **`LARP_HEAP_DIRECT`.** JLVI keeps its default: on with an AMD card, off on any other. vodka now has it off everywhere, so on an NVIDIA card the result is the same.
+- **Upload heap growth.** JLVI's `LARP_UPLOAD_GROWTH_GATE` (off) and its own heap take are kept on top of vodka's per-kind locks.
+- **Thread priority.** The relay threads no longer lower a thread that is already above normal, such as one raised by `LARP_RECORD_PRIORITY`. `LARP_THIN_PRIORITY` accepts JLVI's `highest` and vodka's new `normal-unthrottled`.
+- **DirectStorage worker panics.** JLVI's guard is kept: a request whose worker panics fails, the worker lives on (MiniXS #628), and vodka's adaptive worker priority is applied around it.
+- **AMD Anti-Lag 2** stays out of F10, as in JLVI 0.6.0. Frame Warp and its reach are listed in F10, as in vodka.
+
+### Ported from vodka-rdna v1.4.1-pre.1 and pre.2 (layer side)
+
+From [VGLALALA/vodka-rdna](https://github.com/VGLALALA/vodka-rdna) (GPL-3.0-or-later) `9cd83d0` (v1.4.1-pre.1) and `20b03d5` (v1.4.1-pre.2), by VGLALALA (@ddxsuperman). Each commit names its source. These ports change no translation, no translator source and no shader cache key on any card, and no file of `larp-shader` is touched. The new variables are runtime-only for the warm pipeline list.
+
+- **Card memory summary, long-run fields.** `placed_textures`, `placed_hosted`, `placed_hosted_mb`, `idle_lists`, `pooled_allocators` and `loose_windows` are added beside the figures vodka v0.7.4 added. No field is reported twice.
+- **XeSS extras (`LARP_XESS_EXTRAS`, Intel Arc, experimental).** XeSS gets three additions:
+  - the title's reactive mask, used as XeSS's responsive mask;
+  - the Ultra Quality Plus preset (up to 1.35×);
+  - the layer's sharpening, applied after XeSS.
+
+  When the variable is unset, the extras are on with an Intel adapter and off on any other, so XeSS on NVIDIA is the same as in 0.6.2. `1` or `0` decides on any card.
+- **Diagnostic mode (`LARP_DIAGNOSTIC`, off).** When on, the log becomes more detailed (`info,larp=debug`, with thread and source line). A crash report then names the thread and lists the modules loaded outside System32, and a minidump (`MiniDumpWriteDump`) is written to `LARP_CRASH_DUMP_DIR`, or beside the crash log if that is not set. `LARP_CRASH_LOG` receives panics that happen before the title's crash log exists. When off, the log and the reports are the same as in 0.6.2.
+- **Script hooks (`LARP_SCRIPT_HOOKS`, supported, empty).**
+  - The variable takes a `;`-separated list of absolute paths of `.dll` or `.asi` files, each in its own folder.
+  - Each file is loaded with `LoadLibraryExW(LOAD_WITH_ALTERED_SEARCH_PATH)`, so the DLLs beside it resolve from its own folder.
+  - Only the listed files load, and no folder is searched. If the variable is unset or empty, nothing loads and nothing is logged; a test checks this.
+  - The `mods` folder still loads only with `LARP_MODS=1`. `LARP_NO_MODS=1`, which JLVI's launcher always sets, turns off the `mods` folder only; the listed hooks still load.
+- **FSR.** `LARP_FSR_VERSION` (for example `3.1` or `4.0`) pins the FidelityFX upscaler version; unset, the newest available is used as before. On AMD cards only, the upscaler's resources, aliased copies included, are resolved before the title's transitions.
+- **`LARP_KEEP_SRV_LAYOUT=1` (off; for trials on AMD only).** The title's shader-resource layout is kept on the host, which preserves DCC/HTILE compression, and the layer's in-list copies set their reads around it.
+- **Already in JLVI, not ported again:**
+  - an explicit `LARP_MIP_BIAS` is never added on top of a DLSS bias;
+  - the RX 7600M XT (`0x73F0`) counts as RDNA 3;
+  - `LARP_HEAP_NONUNIFORM` applies to RDNA 2 only;
+  - the face-rig guard applies to AMD under Wine only;
+  - the owned-copy slab changes.
+- **Not ported:**
+  - the four-copy HUD-less ring of the FSR frame-generation proxy, because JLVI has no such proxy path;
+  - the deferred swap of the bottom-level structures an in-place top-level rebuild holds, because it touches ray-tracing lifetimes, the area of the map-loss fix, and needs a measured change of its own;
+  - the Chinese F10 texts;
+  - vodka-rdna's launcher defaults (`lazy_pipelines` on, a `pipeline_workers` setting). The layer's defaults are unchanged.
+
+### Settings
+
+All settings that were on by default in 0.6.2 are still on: `LARP_RECORD_PRIORITY`, `LARP_MIPS_UPLOAD_STREAM`, `LARP_RESIDENCY_PRIORITY` and `LARP_TEXTURE_AT_CACHE`. vodka v0.7.4 has its own versions of `LARP_RECORD_PRIORITY` and `LARP_TEXTURE_AT_CACHE`, which it leaves off; JLVI keeps them on. `0` (or `off`) turns each one off.
+
+These stay off unless you turn them on: `LARP_RAIN_FIX`, Reflex 2 Frame Warp (`frame_warp` in `settings.ini` or F10), DLSS 5 Neural Rendering, `LARP_THIN_PRIORITY=highest`, `LARP_DIAGNOSTIC`, `LARP_KEEP_SRV_LAYOUT` and `LARP_FSR_VERSION`. `LARP_XESS_EXTRAS` is on only with an Intel adapter. `LARP_SCRIPT_HOOKS` loads nothing unless you give it a list.
+
+### Not taken
+
+As in earlier JLVI versions, vodka's and vodka-rdna's launchers (with their runtime downloads and updaters), the Linux launcher and the packaging are not taken. `jlvi.exe` still has no updater, no telemetry and no network code of its own.
+
+### Credits
+
+skuza and every vodka v0.7.4 and v0.7.5 contributor named above and in vodka's `CHANGELOG.md`; tomk134 (vodka-fw); the Beer-by-Foxhound authors; @Strykus; VGLALALA (@ddxsuperman) and the vodka-rdna contributors; and the larpcity, larp-more-better, larp-frontier, MiniXS, larp-amd and Revive authors they credit.
 
 ## JLVI — changes from vodka
 
-JLVI started from vodka v0.5.5 (commit `8c65543`) and has merged vodka v0.6.0 (`88d765f`, see [vodka v0.6.0 merged](#vodka-v060-merged)), then v0.6.1 and v0.6.3 (`a3afc7a`, `b419376`, see [vodka v0.6.1 to v0.6.3 merged](#vodka-v061-to-v063-merged)), then v0.7.0 (`ad61e45`), then v0.7.1 (`0585b40`). Version 0.1.0 in `Cargo.toml`; no JLVI release has been published yet. This entry lists what JLVI changes; the vodka history it builds on follows below, unchanged except for removed links.
+JLVI started from vodka v0.5.5 (commit `8c65543`) and has merged vodka v0.6.0 (`88d765f`, see [vodka v0.6.0 merged](#vodka-v060-merged)), then v0.6.1 and v0.6.3 (`a3afc7a`, `b419376`, see [vodka v0.6.1 to v0.6.3 merged](#vodka-v061-to-v063-merged)), then v0.7.0 (`ad61e45`), then v0.7.1 (`0585b40`), then v0.7.3 (`8ae22b0`, which contains v0.7.2). Version 0.1.0 in `Cargo.toml`; no JLVI release has been published yet. This entry lists what JLVI changes; the vodka history it builds on follows below, unchanged except for removed links.
 
 Every port names its source commit in its own commit message. The gains reported upstream were measured on other PCs: JLVI states none of them as its own, and each change is meant to be measured on your PC, one at a time.
 
@@ -213,6 +289,19 @@ Five pull requests of skuza-oss/vodka that were still open (not merged into vodk
 - `LARP_PIPELINE_LIST=1`: a fresh cache takes a shipped list of the title's pipelines, and `prepare-shaders` stores the containers it names from the user's own game files (`792daea`). Off by default.
 - **Not ported yet:** the deferred swap of the BLAS a rebuilt-in-place top level holds (`9cd83d0`, a pre-release), the slotfree release hold with its t255 guard (`1d86ea3`, larp-amd PR #209), committed ray-query fields read only after a hit (`18c5722`), RADV wave64 facial animation (`50865a8`, Linux), the FSR frame-generation swap-chain proxy (`04d66b4`) and HUD-less capture (`cc81af5`, `4d0c6d9`), pacing from GPU completion (`9cbe23f`), DCC/HTILE kept on SRV layouts (`098203d`), the game's "Default" bindings (`19f5131`) and the Chinese F10 menu (`72a4ee1`).
 
+### Ported from vodka-rdna v1.4.1-pre.1/pre.2 (JLVI 0.6.3)
+
+[VGLALALA/vodka-rdna](https://github.com/VGLALALA/vodka-rdna) (GPL-3.0-or-later) `9cd83d0` (v1.4.1-pre.1) and `20b03d5` (v1.4.1-pre.2), by VGLALALA, layer side only (`crates/`, `apps/`); its launcher and scripts are not part of this entry. Each commit names its source. The rule of the earlier vodka-rdna ports holds: **an NVIDIA card keeps JLVI 0.6.2's paths**, and no translation, translator source or shader cache key changes on any card (no file of `larp-shader` is touched).
+
+- **Card memory summary, long-run fields:** `placed_textures`, `placed_hosted`, `placed_hosted_mb`, `idle_lists`, `pooled_allocators` and `loose_windows` beside the fields vodka v0.7.4 added; the line keeps its own `ram_mb` (working set), vodka-rdna's private working set is not added, and a test checks that no field is named twice.
+- **XeSS extras (`LARP_XESS_EXTRAS`, Intel Arc, experimental):** the title's reactive mask as XeSS's responsive mask (made readable as for DLSS), the Ultra Quality Plus preset up to 1.35x, and the layer's sharpening after XeSS. Unset, on with an Intel adapter and off on any other, where XeSS is JLVI 0.6.2's; `1`/`0` decide on any card. The XeSS context's line says `extras=`.
+- **Diagnostic mode (`LARP_DIAGNOSTIC`, off):** the log's default filter `info,larp=debug`, up to `TRACE` when `LARP_LOG` asks, each line with its thread and source line; an unhandled exception's report names the thread, lists the modules loaded outside System32 (and the graphics drivers) and writes a minidump (`MiniDumpWriteDump`) to `LARP_CRASH_DUMP_DIR`, else beside the crash log; a panic always has its backtrace. `LARP_CRASH_LOG` takes the panics before the title's `crashes.log` is named. Off, the log and the reports are JLVI 0.6.2's. The three variables are runtime-only for the warm manifest.
+- **Script hooks (`LARP_SCRIPT_HOOKS`, supported, empty):** a `;`-separated list of absolute paths of `.dll` or `.asi` files, each kept in a folder of its own, loaded with `LoadLibraryExW(LOAD_WITH_ALTERED_SEARCH_PATH)` so the DLLs beside each one resolve from its folder first. Only the listed files load: no folder is searched; unset or empty, nothing loads and nothing is said. Independent of `LARP_MODS` (the `mods` folder still loads only with `LARP_MODS=1`) and of `LARP_NO_MODS`: `LARP_NO_MODS=1`, which JLVI's launcher always sets, turns off the `mods` folder only, and the listed hooks still load (vodka-rdna turned both off).
+- **FSR on request and on AMD:** `LARP_FSR_VERSION` (`3.1`, `4.0`, a whole version) pins the FidelityFX upscaler provider, read as `LARP_FSR_FG_VERSION`; unset, the runtime's newest as before. On an AMD card, the upscaler's host resources (aliased copies among them) are resolved before the title's transitions to the dispatch's states; elsewhere the order is JLVI 0.6.2's.
+- **`LARP_KEEP_SRV_LAYOUT=1` (off, `098203d` made opt-in by `20b03d5`):** the title's SHADER_RESOURCE layout is kept on the host (DCC/HTILE compression on AMD) instead of being widened to GENERIC_READ with COPY_SOURCE, and the layer's copies inside a title list (a cast view's copy, the pass recorder) bracket their reads from the layouts that list set, or are not made. Frame generation's input copies were bracketed already. Other readers of the layer are not covered: for trials on AMD only.
+- **Already in JLVI, not ported again:** an explicit `LARP_MIP_BIAS` is never added to a DLSS bias (JLVI's samplers have one bias policy, `mip_bias`, off unless set); the RX 7600M XT (`0x73F0`) counted as RDNA 3; `LARP_HEAP_NONUNIFORM` by default on one program on RDNA 2 only, keyed on AMD hosts only; the portable face-rig replacement limited to AMD, Wine, wave64 and the portable heap slots; the effective kill policy and RDNA 2 flag in the AMD key (`hash_amd_settings`); the keyboard defaults and the first-key reading of single-key actions; the owned-copy slabs' heap dropped off the lock (#78); and from `9cd83d0` the pressure past the system's budget, the low-4GiB guard, the AMD global UAV barriers around ray tracing and the tighter copy slabs.
+- **Not ported:** the FSR frame-generation proxy's ring of four HUD-less copies (JLVI has no swap-chain proxy path to rotate); the deferred swap of the bottom levels an in-place top-level rebuild holds (`9cd83d0`, ray tracing lifetimes, left for a measured change of its own); the Chinese F10 menu texts and the controller preset labels (no such menu here); vodka-rdna's launcher defaults (`lazy_pipelines` on, a `pipeline_workers` setting): the layer's defaults are unchanged.
+
 ### Ported on 13/12, evening (larpcity, MiniXS, larp-amd; off by default)
 
 Nine ports on JLVI 0.6.0 (`12e39f1`), merged beside the vodka-rdna ports; each commit names its source commit and author. One is a pure fix and is on; every other change is behind a switch that is off unless set to `1` (`on`, `true`, `yes`): off, the path is JLVI 0.6.0's. Each switch says its state in the log at the start and is runtime-only for the warm manifest; none changes a translation, so no shader or pipeline cache is invalidated.
@@ -238,14 +327,174 @@ vodka v0.7.1 (`0585b40`) merged into JLVI 0.6.0 (`2c4f8cc`) with `git merge`. Wh
 - **vodka-rdna ports** (`LARP_AMD_FAST_FP`, the R32_UINT classifier, the glass prepass policy, the two AMD branch folds): vodka's versions; `bitcode/opt/amd_folds.rs` is removed, vodka's `amd_branches` has its passes and tests. JLVI's AMD exclusions of `LARP_KILLS_GO_ON` stay on by default on AMD.
 - **Heap pass echo** (vodka's `By::HeapPass`, from the same larp-amd source as `LARP_PASS_NO_ECHO`): vodka's skip always, JLVI's switch (off) on top of it.
 - **Low address reservation:** vodka's `reserve_low4g_cushion` (on) is the one reservation; `LARP_LOW_VA_GUARD=1` only makes it earlier.
-- **`LARP_RECORD_PRIORITY`:** JLVI's meaning and default (off) are kept; vodka's render-phase raise is never taken by this variable.
+- **`LARP_RECORD_PRIORITY`:** JLVI's meaning and default (off; on from JLVI 0.6.2) are kept; vodka's render-phase raise is never taken by this variable.
 - **`LARP_WARM_MANIFEST_SCOPED`:** vodka now keeps one warm manifest per identity (#1314), so the switch, still read and logged, chooses nothing.
 
 Not taken: `launcher/`, `linux/`, `scripts/publish-mirror.ps1` and their tests.
 
-## Vodka history (v0.7.1 and earlier)
+### vodka v0.7.3 merged (JLVI 0.6.2)
+
+vodka v0.7.3 (`8ae22b0`, which contains v0.7.2) merged into JLVI 0.6.1 (`7caab3a`) with `git merge`. vodka's launcher, its Linux launcher and their tests stay out of JLVI. Where vodka now does what JLVI already did, one implementation is kept:
+
+- **Ray tracing data kept while the GPU can use it** (vodka v0.7.2, after vodka-rdna): vodka's generations, fenced TLAS publication and restored UAV barriers. vodka now makes the barriers around the builds global on every card and lets the view-heap slots of an ended top level go: JLVI's `LARP_RT_GLOBAL_BARRIERS` and `LARP_RT_SLOTS_LET_GO` (vodka PR #961), which did this on request, are removed. JLVI's `rtdiag` breadcrumbs, its oversize-build warning and `LARP_RT_DEFER_UNMAP` (never, by default) are kept.
+- **Card memory past the system's budget:** vodka v0.7.2 raises the streaming pressure to 4 and lets empty heaps go after a second on every card; JLVI's `LARP_VRAM_OVER_BUDGET` (vodka-rdna `9cd83d0`), which did this on request, is removed.
+- **BCPack:** JLVI already decoded with fast-bcpack 0.2.0 (larp-amd PR #855); JLVI's module is kept (`LARP_FAST_BCPACK=0`, fallback to JLVI's decoder for a stream the crate refuses, which also covers vodka's BC6H/BC7 control fallback). vodka's frozen copy of the old decoder and its parity tests are not taken; JLVI's `fast_tests` compare both decoders.
+- **Owned-copy slabs released outside the lock** (vodka #1644, JLVI's A8 port of the same larpcity fix): JLVI's version, with vodka's order (fit checked before a heap is made).
+- **Descriptor cleanup:** JLVI's quarter-at-a-time sweep stays the default; vodka's `LARP_STRIPED_SWEEP=1` is available, both through vodka's re-check under the entry's lock.
+- **Texture compaction:** vodka's refusal history, limits and deadline, with JLVI's `LARP_TEXHEAP_TIGHT` and `LARP_D3D12MA_DENSER` on top (the denser search also fills vodka's revision snapshot).
+- **DirectStorage:** vodka's burst workers and conditional wake-ups, with JLVI's adaptive staging and workers (`LARP_ADAPTIVE_IO`), its E-core placement and its panic-safe job runner.
+- **Log file** (`LARP_LOG_FILE`, vodka v0.7.2): written beside JLVI's own log writer thread.
+- **Translator priority:** vodka v0.7.3's `Demand` mode is the default (normal priority, raised only for work the title waits on, #2091). JLVI's `LARP_THIN_PRIORITY=highest` (or `2`) stays available, only when asked; it is not the default because a permanent raise is what #2091 removes on CPU-bound PCs.
+- **Replacement shader `f0c91b4d2578f5bf`:** vodka's promoted bindings with JLVI's NaN-safe iris maths.
+- **Texture compaction thread:** vodka v0.7.3 makes its worker the default; JLVI's `LARP_COMPACT_THREAD` (vodka PR #947) now chooses nothing (`LARP_COMPACT_TEXTURES=1` or `sync` keeps the look on the submission's thread).
+- **Placed texture lookups (`LARP_TEXTURE_AT_CACHE`):** each thread's entries are now dropped when JLVI lets placed textures go (`LARP_PLACED_TEXTURES_LET_GO`, vodka PR #961), so an entry let go is never handed out again from the cache; needed now that the cache is on by default.
+- **Tests:** vodka's `v072_cache_compat` keeps only its disk-format check (its other checks pin vodka's own translator and replacement digests, which JLVI changes by design); JLVI's loop-budget goldens are taken again on vodka v0.7.3's translator; vodka's translator-sources check leaves out JLVI's `@amd` and `@loop-budget` files, as JLVI's cache identity does.
+
+Four settings are on by default from 0.6.2; each says its state in the log at the start and `0` (or `off`) turns it off: `LARP_RECORD_PRIORITY` (recording and frame threads raised as they start; its author reports crackling sound on some machines), `LARP_MIPS_UPLOAD_STREAM`, `LARP_RESIDENCY_PRIORITY` and `LARP_TEXTURE_AT_CACHE` (which now writes a state line).
+
+vodka v0.7.2's experimental DLSS 5 Neural Rendering stays off unless asked (`neural_rendering = on` in `settings.ini`, or F10). Its openNR loader for RTX 20, 30 and 40 cards loads a third-party DLL (`dlss-nr-compat\nvngx_dlssnr.dll`, pinned by SHA-256) that JLVI neither ships nor downloads.
+
+Version: JLVI 0.6.2.
+
+## Vodka history (v0.7.3 and earlier)
 
 The entries below are vodka's (by skuza). They describe vodka and its launcher; the launcher, the Linux launcher (vodka 0.7.1), its updater, its installer, its mirror and its community links are not part of JLVI.
+## 0.7.5 - 1-click Reflex 2 Frame Warp runtime installer
+
+**Upgrading from v0.7.2, v0.7.3, or v0.7.4?** Keep your existing shader cache. v0.7.5 preserves **100% of existing CPU VSH5 shader translations and cached PSO blobs** with **zero full shader rebuild**.
+
+### 1-click Reflex 2 Frame Warp runtime (`nvngx_latewarp.dll`)
+- **Get Runtimes integration:** Add `NVIDIA Reflex 2 Frame Warp 310.7` (`dlss-latewarp`, ~0.9 MB, NVIDIA Authenticode-signed `nvngx_latewarp.dll` 310.7.0.0 hosted on `skuza-oss/vodka-runtimes` and verified strictly by SHA-256) to **System -> Get Runtimes** in the launcher and to `scripts/get-runtimes.ps1` (`-Components DLSSLATEWARP`).
+- **Automatic recommendation:** Enabling **Reflex 2 Frame Warp** on an NVIDIA RTX GPU now automatically includes `dlss-latewarp` in the launcher's recommended runtimes list so players can install it in one click.
+- **Clearer guidance across all 13 locales:** Update the in-game F9/F10 missing-DLL status text, `docs/frame-warp.md`, and all 13 launcher translations to point directly to **Get Runtimes**.
+
+## 0.7.4 - Zero-rebuild CPU & streaming overhaul, falling rain fix, Reflex 2 Frame Warp upgrade, MnK & stability fixes
+
+**Upgrading from v0.7.2 or v0.7.3?** Keep your existing shader cache — v0.7.4 preserves **100% of existing CPU VSH5 shader translations and cached PSO blobs** with **zero full shader rebuild** (only the startup manifest index refreshes quickly on first launch from cached PSO blobs).
+
+### Falling rain particles fix & opt-in Rain Fix
+- **Fix missing falling rain streaks on promoted shaders:** Replace legacy D3D12 UAV barriers in `HostList::card_srv_padded()` and `HostList::card_constants_at()` with tightly scoped Enhanced Buffer Barriers (`shader_sync | SYNC_CLEAR_UAV | SYNC_COPY`, `ACCESS_UNORDERED_ACCESS | ACCESS_COPY_DEST` for sources; `SYNC_DRAW | SYNC_ALL_SHADING` for direct-list `DATA_STATIC_WHILE_SET_AT_EXECUTE` destinations — no `SYNC_ALL` or `ACCESS_COMMON` full-GPU drains) so 4-byte GPU-written weather particle counters are visible to `CopyBufferRegion`. Also handle raw-SRV reinterpretation of shape-10 typed buffers in `draw.rs`. Verified live on stock shaders with full airborne rain streaks and splashes.
+- **Opt-in Rain Fix (`LARP_RAIN_FIX`, off by default):** Add a live F10 / launcher toggle (all 13 locales) that remaps non-mission seasonal wet weather presets to working rainy presets and keeps falling-rain intensity synchronized with weather blends while preserving scripted mission/cutscene weather and external FX overrides. Cache verified committed memory regions in a 16-slot `MappedCache` (invalidated on root pointer changes) so steady-state weather ticks make zero `VirtualQuery` syscalls and avoid Windows VAD lock contention (**35.90 FPS / 99% GPU** vs **35.80 FPS / 98% GPU** off on `city-spin`). Ported from [#2326](https://github.com/skuza-oss/vodka/pull/2326) (originally [#1652](https://github.com/skuza-oss/vodka/pull/1652) by `@kGierek`, adapted from Enlil / KetcappDev).
+
+### Reflex 2 Frame Warp upgrade (Experimental, off by default)
+- **Adaptive controller & mouse prediction:** Replace fixed-gain right-stick calibrators with adaptive `cam_rate` velocity tracking, smooth slow-pan mouse velocity blending, `even`/`span` timing normalization, `slow_fade` deadband, input-delay parity, and hardened reset/reversal suppression. Eliminates `"calibrating camera..."` dropouts on eased controller pans.
+- **Sane opt-in defaults & DLSS Frame Generation pairing:** Keep `frame_warp` off by default, while enabling `WITH_FG`, `FG_FIELD`, pure-rotation `ORBIT=0`, `PITCH=0`, and 96 px mirrored `EDGE_PAD` when opted in (all remain env-overridable) on top of VODKA's analytic `RotationField` (`field.rs`), bounded fence-leased `margin.rs`, and strict Streamline tag-failure guards.
+- **Live F10, reach control & honest telemetry:** Expose **Reflex 2 Frame Warp** and **Frame Warp reach** (`1.0°–4.0°`, default `1.9°`, `LARP_FRAME_WARP_MAX_DEG`) live in F10 and the launcher, unblock Frame Warp alongside 2×/3×/4× DLSS Frame Generation (keeping FSR/XeSS FG blocked with localized hints across all 13 locales), and show exact `WarpState` status in F9/F10.
+- Adapted from [tomk134/vodka-fw](https://github.com/tomk134/vodka-fw) (Build 21, `0ede3b2`, GPL-3.0-or-later). Thanks to `tomk134` (`tomgks#1371`).
+
+### CPU, streaming, ray tracing & audio performance (zero cache rebuild)
+- **Command recording & draw hot paths:** Lock-free `List::state` and direct `thin::translate()` dispatch, 16-shard `LIST_COUNTERS`, stack `BARRIER_GROUPS`, `PromotedStageCache` with direct-CBV and cross-slot invalidation, yielding `read_record` spin budget (`128` spins with yield at `64`, adapted from `larpcity/larp#1419`), lock-free `HostHeap` bitsets (`larpcity/larp#888`), and `replay.rs` dirty fast-path.
+- **Render-phase scheduling & 8C/16T audio stability:** Restore `Auto` `subrender_workers` in the launcher (preserving 6C/12T core-aware worker scaling), 4,096-slot `track_cell`, and Dynamic LPT scheduling + 4-way Lighting & Phase 11 splits + critical-path priority boost (`ABOVE_NORMAL` default, strictly below `+2` Opus/DSP & `+15` XMA/mixer) with CET-safe stubs and drain guards (adapted from `larp-more-better` / `cuddlyblanket/larp-frontier`, GPL-3.0-or-later). Restore `(logical / 4).clamp(1, 4)` Opus worker scaling and extend streaming/submission guardrails (`mips`, `dstorage`, `sendprep`) through `<= 16T` to eliminate audio crackling and `prep_ms` priority inversion on 8C/16T CPUs.
+- **D3D12 host, RT/BVH & memory:** Lock-free `titleviews` seqlock + `SectionIndex`, release `safecopy::Step` elision (`larpcity/larp#1260`), non-target `TARGET_VIEW_EPOCH` filtering, collapsed `Host::submit` scans, `boost_mmcss_games` guard, sharded `heaps::POOLS`, single-pass RT `heap_structures` + 4-entry live cache + batched `publish_builds` + scoped UAV barriers (`larpcity/larp#6757`) + BVH TLS scratch, 3-level 64 KiB `PageBits` radix table in `watch.rs`, and opt-in `LARP_HEAP_DIRECT=1` direct GPU upload path (thanks to `@ddxsuperman` / `VGLALALA/vodka-rdna#79`).
+- **Streaming, audio, HLE & build:** DirectStorage fast-driving starvation fix + 16-shard index + over-cap CRC32 skip, 6C/8C-safe FIFO sharded `texevents` + bounded mip/detile pools, Stream Pager refusal yield + bounded LIFO `WarmPool` + off-lock `VirtualFree` (`larpcity/larp#6659`, `#6758`), 32-shard `xmem` registry, shared-read XMA heap + active-slot bitsets + lock-free XApu slots + bit-exact AVX2 XMA FFT/overlap-add, default EcoQoS disable (`LARP_DISABLE_ECOQOS=0` to opt out) with independent `IGNORE_TIMER_RESOLUTION` fallback so the 5.3 ms audio mixer never silently loses timer-throttling opt-out, and release `codegen-units = 1`.
+
+### Controls, display, stability & launcher UX
+- **Keyboard & mouse fixes (`#1380`):** Discriminate safe-drilling from weightlifting via the drill control signature (adapted from `@Strykus` PR `#1084`) so gym clicks respond immediately while safe drills keep smooth analog pressure and survive transient F10/pause overlays; clarify the default `V` binding as **Map / View** with Quick Navigation (`D-Pad Down` + `Space`) and `F7` camera hints across all 13 locales; add NPC dialogue prompt/input regression coverage across Standard, Classic, and custom layouts.
+- **Hardening & diagnostics (adapted from [Beer-by-Foxhound](https://github.com/readmet3xt-lab/Beer-by-Foxhound), GPL-3.0-or-later):**
+  - Alt+Enter DXGI fullscreen hardening & automatic exclusive-fullscreen recovery across both plain and Streamline-wrapped DXGI factories (`b001b2f`).
+  - Native 5K2K (`5120×2160`) indirect final-gather lighting split `SPLIT = 6` (`1f0317d`).
+  - Controller **View + Menu** chord to toggle the in-game F10 overlay (`58ac30e`).
+  - Process & system RAM/commit telemetry (`ram_mb`, `committed_mb`, `pc_ram_free_mb`, `pc_commit_free_mb`) in the 30-second `cardmem` summary (`8605958`).
+  - Named camera-hook `abort_lost_return` crash logging to tracing and `crashes.log` (`9b40356`).
+  - Atomic `settings.ini` and `bindings.ini` persist retry on transient Windows antivirus `PermissionDenied` locks (`7cfbd14`).
+  - Deterministic `prepare-shaders` skipped-shader breakdown by normalized reason with hash prefixes (`3a862ed`).
+- **Launcher, DLSS 5 & localization:** Add Japanese (`ja`) localization (bringing total to 13 languages), DLSS 5 **25%** scale preset, workstation RTX DLSS 5 support (`#2255`), and 18 zero-rebuild community PRs covering shader discovery, streaming, Windows checks, and Linux launcher scripts.
+
+## 0.7.3 - Zero-rebuild RTX 40 tile fix, all-RTX DLSS 5, streaming & CPU pacing, unified Linux launcher
+
+**Upgrading from v0.7.2?** Keep your existing shader cache — v0.7.3 preserves all v0.7.2 CPU shader translations and cached pipelines with **zero full shader rebuild** (only the two guarded NVIDIA sun-tile compute pipelines compile once in milliseconds and stay cached).
+
+**Upgrading straight from v0.7.1 via the launcher?** v0.7.3 automatically restores any missing promoted shader sidecar files skipped by the older v0.7.1 updater on startup and before launch.
+
+### RTX 40 dark 16×16 tile hotfix & `shader-replace/` protection
+- Route the two affected NVIDIA sun-tile compute shaders (`2f03a2df10503cef` depth processor and `9991e29feaa26e3e` sun-tile classifier) through unpromoted bindings (`lean = true`) on NVIDIA without altering global shader translations or rebuilding the rest of the pipeline cache, keeping v0.7.2's promoted-binding FPS gains everywhere else. Thanks to `@PandaChanMan` (`PandaChanMan#1221`) for isolating `2f03a2df10503cef`.
+- Fix promoted-binding runtime cache and write-ordering bugs in `draw.rs` and `host.rs`: expire CPU-padded piece snapshots on GPU writes, use exact range-aware pending-write overlap checks for same-list GPU writes, prevent unrelated barriers from forcing uncached CBV copies, and refresh texture readiness without evicting cached buffer descriptors.
+- Harden `shader-replace/` integrity end-to-end: reject incompatible resource dimensions, conflicting shift fields, corrupt bundled DXIL, and mismatched promoted sidecars at runtime; verify the bundled pack against its SHA-256 fingerprint in PC Setup; quarantine stale files with rollback on update failure; auto-restore missing v0.7.2+ promoted sidecars on upgrades from v0.7.1; and use a safe explicit sidecar allowlist for future launcher updates.
+
+### Experimental DLSS 5 Neural Rendering on all RTX GPUs (RTX 20 / 30 / 40 / 50)
+- Add a dual native Neural Rendering backend (opt-in, off by default):
+  - **RTX 50:** Uses NVIDIA's signed NGX runtime (`dlss/nvngx_dlssnr.dll`).
+  - **RTX 20 / 30 / 40:** Uses a strict SHA-256-pinned direct openNR compatibility loader (`dlss-nr-compat/nvngx_dlssnr.dll`, `310.9.16.0`, requires NVIDIA driver 610.88+ and native Windows) with zero global Authenticode weakening and no OptiScaler proxy.
+- Wire optional 1-click **DLSS 5 Neural Rendering** downloads into **Get Runtimes**, extracting only the SHA-256-verified DLL for each backend. Updated launcher UI, F10 overlay text, and all 12 translations.
+- Thanks to [clshortfuse](https://github.com/clshortfuse/openNR) for openNR, [ShyVortex](https://github.com/ShyVortex/dlss-unlocked/releases/tag/NR-v0.10.11) for the packaged binaries, and `@Git-Uzair` / `@morphberry` for the earlier compatibility investigation.
+
+### Streaming, driving stutter & CPU/frame-pacing improvements
+- **GPU detile scratch pool (`#1310`):** Expand card-heap scratch arenas to 16 MiB (covering 4096×4096 BC7 mips), add VRAM-aware burst caps, fix the arena re-pinning livelock across in-flight frames, and trim idle arenas. Add opt-in `VODKA_BATCH_DETILE=1` wave batching.
+- **2× faster BCPack decompression (`#470`):** Integrate pinned `fast-bcpack 0.2.0` with byte-identical `dstorage` cache keys and batched `store.rs` writes (16 MiB cap). Thanks to [SergeAx](https://github.com/skuza-oss/vodka/pull/470).
+- **DirectStorage & mip maintenance:** Add up to two below-normal overflow burst workers on ≤12-thread CPUs, convert the mip map lock to `RwLock` with atomic kept-byte tracking, default mip compaction to background worker slices with deadline cursor advancement, and offload GPU heap teardown to `larp-heap-release` (capped at 256 MiB pending and bypassed under memory pressure).
+- **CPU scheduling & `thin_wait_ms` tail latency (`#2091`):** Switch command-list translator priority to demand-driven inheritance (`PriorityMode::Demand`) so translators stop preempting title workers on CPU-bound rigs, enable early-priority and largest-first dispatch by default (`WORKER_QUANTUM=1`), move `back_list()` off the queue lock, and apply core-aware subrender worker defaults (6 on ≤12T, 7 on 14T, 8 on ≥16T). Matched prologue tests on Ryzen 5 7600 + RTX 3070 measured **+4.4% heavy-scene FPS, −14.3% median p99 frame time, and −34 MiB Bind VRAM** vs v0.7.2.
+- **Host D3D12 barriers & descriptor safety:** Fix descriptor sweep publication timestamp ordering, reduce barrier/cleanup allocations, and add opt-in `VODKA_SCOPED_BARRIERS=1` scoped waits (adapted from [@frizzynero](https://github.com/nerofrizzy)'s Whiskey work).
+
+### Audio, Linux & stability
+- **Unified cross-platform Linux launcher:** Retire the legacy Python/Tk `linux/launcher.py` and make the shared Tauri `vodka-launcher` the single launcher on Windows and Linux (preserving `run.sh`, `common.sh`, Proton logging, and settings migration). Thanks to [dim-ghub](https://github.com/skuza-oss/vodka/pull/1820).
+- **SMT audio stability (`#416`):** Fix XMA buffer lifetime, atomic context updates, independently pinned decoder input ranges, and strict overlap rejection so synchronous audio notifications no longer stall the mixer.
+- **Proton/Wine watchdog diagnostics (`#1889`):** Add opt-in `LARP_TITLE_WATCHDOG=lock-retry` backoff and semaphore diagnostics.
+- **RDNA review:** Reviewed [vodka-rdna](https://github.com/VGLALALA/vodka-rdna) through `v1.4.1-pre.2` (`20b03d55`) and confirmed existing VRAM pressure and ray-tracing lifetime changes remain covered. Thanks to `@ddxsuperman` (VGLALALA).
+
+## 0.7.2 - Launcher redesign, shader performance, memory use and ray tracing stability
+
+**Upgrading from v0.7.1 on Windows?** Run `VODKA-Setup.exe` or extract the full `vodka-win64.zip`, including `shader-replace/`. The v0.7.1 updater skips the new shader binding files. If you already used it, v0.7.2 automatically uses translated shaders for incomplete replacements. Install the full package to restore all four optimized shaders.
+
+The v0.7.2 launcher includes `.cbvs`, `.srvs`, `.tsrvs` and `.tuavs` in future updates and checks for missing files. The Linux archive includes them too.
+
+### GPU and shader performance
+- Bind eligible shader resources directly through the D3D12 root signature. Set `LARP_PROMOTE_BINDINGS=0` to disable promotion. Update four replacement compute shaders and their binding sidecars to match. Thanks to [@frizzynero](https://github.com/nerofrizzy) for the direct bindings and shader work in [Whiskey v0.1.1](https://github.com/nerofrizzy/Whiskey/releases/tag/v0.1.1).
+- Share constant buffers across command lists through `CardConstPool`. Keep at most 32 MiB of spare buffers and cache up to 48 lightweight lists per queue type. This avoids roughly 600 MiB of extra Bind VRAM seen with per-list buffers in development tests.
+- Recover early depth testing for eligible pixel shaders (`LARP_EARLY_DEPTH_RECOVER`). Select compiler profiles per shader and skip wave and lighting work when no lane needs it.
+- Pair lanes in selected shadow shaders. Thanks to [megafist-dragon](https://github.com/skuza-oss/vodka/pull/468) for the local shadow work and @frizzynero for the paired versions.
+- Combine adjacent texture transitions and compatible barriers on the same command list (`LARP_TRANSITION_RUNS` and `LARP_COALESCE_LIST_BARRIERS`). Track each depth texture and its color copy separately so writing one pair leaves unrelated copies in sync.
+- Read consecutive `s_buffer_load` values in groups of up to four while preserving address wraparound. Adapted from [Arkenoz](https://github.com/skuza-oss/vodka/pull/1088).
+- Restore shader compiler settings after a translation failure so the next shader on the same worker starts with its own settings. Thanks to [hodenbaer](https://github.com/skuza-oss/vodka/pull/1505).
+- Store promoted bindings in the VSH5 shader cache and check each entry against a BLAKE3 digest before loading it. Upgrading from 0.7.1 rebuilds CPU shader translations once. Keep your existing cache.
+
+### VRAM, memory and streaming
+- Check streamed memory releases against the pages actually committed. Thanks to [borxR](https://github.com/skuza-oss/vodka/pull/1689).
+- Limit the pager to 64 MiB of returned pages by default on PCs with 16 GiB of RAM or less. Trim spare heaps sooner on systems with less RAM. Thanks to [JamesCicada](https://github.com/skuza-oss/vodka/pull/1675).
+- Compact textures only when a fuller heap in the same pool has room for them. Skip repeatedly refused moves without holding up other textures. Thanks to [JamesCicada](https://github.com/skuza-oss/vodka/pull/1675), [hodenbaer](https://github.com/skuza-oss/vodka/pull/1580) and [HailLucifer666](https://github.com/skuza-oss/vodka/pull/1678).
+- Let streaming pressure reach level 4 when VRAM use exceeds the budget. This allows nearby textures to drop detail under pressure and releases eligible spare heaps after one second of inactivity. Thanks to [allanmst4-source](https://github.com/skuza-oss/vodka/issues/1905) for the RX 6600M report, [Testgithub-cpu](https://github.com/skuza-oss/vodka/pull/1377), [hodenbaer](https://github.com/skuza-oss/vodka/pull/1541) and [VGLALALA](https://github.com/VGLALALA/vodka-rdna/releases/tag/v1.4.1-pre.1).
+- Check for cold NVIDIA driver cache pages after bursts of pipeline compilation during gameplay on Windows. Trimming these pages frees RAM and leaves the cache files on disk intact.
+- Set `LARP_DSTORAGE_PRIORITY=match` to let storage workers match the command list translators' priority. Set `LARP_ADAPTIVE_MIP_LIMITS=1` to adjust texture job limits together when frames fall behind. Both options are off by default. Thanks to [marquezinii](https://github.com/skuza-oss/vodka/pull/1276) for the priority change and [adaptive limits](https://github.com/skuza-oss/vodka/pull/1296).
+- Add opt-in tests for preloading cutscene and related pipelines (`LARP_CUT_PSO_PRELOAD=1` and `LARP_WARM_SIBLINGS=1`), splitting descriptor cleanup across passes (`LARP_STRIPED_SWEEP=1`) and reusing spare space at the end of upload buffers (`LARP_UPLOAD_TAILS=1`).
+
+### Ray tracing and D3D12 stability
+- Keep each generation of ray tracing data unchanged and available while the GPU can still use it. Publish a rebuilt top-level acceleration structure only after its GPU fence completes. Restore missing UAV barriers around geometry decoding, builds and copies. Thanks to [Bebew31](https://github.com/skuza-oss/vodka/issues/1568) for the RX 7900 XTX report.
+- Release replaced GPU heaps after dropping the allocation lock so other workers can continue while the driver frees memory. Thanks to [VGLALALA](https://github.com/skuza-oss/vodka/pull/1644), [Yahiake](https://github.com/larpcity/larp/pull/6276) and [VictoryX-dev](https://github.com/VictoryX-dev/Revive/pull/110).
+- Thanks to [@ddxsuperman (VGLALALA)](https://github.com/VGLALALA) for the ray tracing lifetime, barrier and VRAM pressure work in vodka-rdna. Reviewed [v1.4.1-pre.1](https://github.com/VGLALALA/vodka-rdna/releases/tag/v1.4.1-pre.1) (`9cd83d07`) and [main at `098203d4`](https://github.com/VGLALALA/vodka-rdna/commit/098203d4).
+- Skip compaction of updatable ray tracing structures on NVIDIA under Wine and Proton. Thanks to [lysergia25](https://github.com/larpcity/larp/pull/6204) and [dekrom](https://github.com/larpcity/larp/pull/4021).
+- Release DXIL validator COM objects before unloading their DLL. Thanks to [Assaf112](https://github.com/skuza-oss/vodka/pull/1711).
+- Use the correct D3D12 layout values when mapping barriers for compute command lists. Thanks to [kench3n](https://github.com/skuza-oss/vodka/pull/1659).
+
+### Experimental DLSS 5 Neural Rendering
+- Add Neural Rendering for GeForce RTX 50 cards on native Windows. It is disabled by default and costs FPS and VRAM. Enable DLSS, FSR or XeSS upscaling and supply an NVIDIA-signed `dlss/nvngx_dlssnr.dll` locally. VODKA does not bundle or download the model.
+- Render to a separate output texture, handle HDR10 highlights in the conversion shaders and preserve Frame Warp. Adjust Neural Rendering in the launcher or F10 in all 12 languages. GPU timing stays local. Neural Rendering sends no remote telemetry.
+- Adapted from [bangforyourbuck-sudo](https://github.com/skuza-oss/vodka/pull/479) with capability checks, debouncing of settings changes and local timing from [somacoder](https://github.com/skuza-oss/vodka/pull/272). Thanks to [Git-Uzair](https://github.com/larpcity/larp/pull/579) and [morphberry](https://github.com/larpcity/larp/pull/3157) for the original work, [Giuseppe Barchetta (giuseppe99barchetta)](https://github.com/larpcity/larp/pull/3190) for HDR and [Jx275](https://github.com/larpcity/larp/pull/5231) for resolution scaling.
+
+### Launcher and Linux
+- Guide first-run setup through folder checks, save imports and shader preparation. See what still needs attention on Play, search Settings and check conflicting bindings. The redesigned launcher is available in all 12 languages.
+- Check your PC and installed components in System. Preview save slots before importing, back up saves and restore a previous backup from Saves.
+- Filter Logs, see recovery steps on Play after a crash and review diagnostics with private details redacted locally.
+- Add a Quick Play desktop shortcut, remember window placement between launches and open Fluxer and Ko-fi from the sidebar.
+- Share the Windows Tauri launcher with an optional native Linux preview. Platform adapters handle paths, setup and launching through Proton or Wine. Tk remains the default on Linux. In archives that include the preview, run `./vodka-launcher-native` to try it. Adapted from [dim-ghub](https://github.com/skuza-oss/vodka/pull/1820).
+- Guard the launcher's Update action while another operation is running. Keep a `last-run.log` when Proton drops console output. Override the log path with `LARP_LOG_FILE`. Thanks to YusufDemirtasGit for the [updater](https://github.com/skuza-oss/vodka/pull/1898) and [Proton logging](https://github.com/skuza-oss/vodka/pull/1890) changes.
+- Reuse the warm pipeline list after changing the frame rate cap or memory logging. Thanks to [sanleesam](https://github.com/skuza-oss/vodka/pull/1873).
+
+### Keyboard and controls
+- Keep actions reachable when `AutoPadLayout` would assign the same key twice. The launcher and game now read older custom bindings literally unless the file explicitly enables automatic layout changes.
+- Keep the current action and prompt until you release a held key if a layout rescan would move it.
+- Recover each key separately after closing F10. Limit how long a missed release can block that key while letting unrelated keys work immediately.
+
+### Prologue measurements (diagnostic)
+
+Ryzen 5 7600 and RTX 3070 8 GiB at 1080p with DLSS Quality, hardware ray tracing, a 60 FPS cap and frame generation off. We compared two candidate runs with a saved v0.7.1 run. Times start at the first DLSS frame.
+
+| Scene | v0.7.1 FPS | v0.7.2 median FPS | Second run (F1_02) FPS | Mean GPU busy time per frame, baseline to candidate median |
+| --- | ---: | ---: | ---: | ---: |
+| Prologue, 15–75 s | 52.07 | 56.42 (+8.4%) | 56.77 (+9.0%) | 19.12 → 16.63 ms (−13.0%) |
+| Heavy exterior, 15–40 s | 45.44 | 51.44 (+13.2%) | 52.20 (+14.9%) | 21.81 → 18.53 ms (−15.1%) |
+
+Peak VRAM stayed close to v0.7.1. The second run used 6,880 MiB overall and 144 MiB for Bind, compared with 6,889 MiB and 142 MiB on v0.7.1. The first run peaked at 6,910 MiB overall and 153 MiB for Bind.
+
+**These results are preliminary.** Both runs had outstanding pipelines and the separate visual check dropped an indirect execution. We couldn’t confirm matching rendering. The first run’s 1% low fell from 32.72 to 28.37 FPS and the second reached 33.87 FPS. Peak resident RAM rose from 10,317 MiB to 21,973 and 18,438 MiB. These runs don’t establish a repeatable performance gain.
 
 ## 0.7.1 - Particle fix, Linux launcher, shader preparation and stability
 

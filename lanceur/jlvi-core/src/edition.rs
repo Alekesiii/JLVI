@@ -64,7 +64,11 @@ pub const CONTENU_EXPORT: &str = "jlvi-export";
 pub const DONNEES_PAR_DEFAUT: &str = r"{racine}\donnees\{nom}";
 
 /// Exe de la couche par défaut, relatif au paquet.
+#[cfg(windows)]
 pub const EXE_PAR_DEFAUT: &str = r"bin\larp.exe";
+/// Sous Linux, avec des barres obliques.
+#[cfg(not(windows))]
+pub const EXE_PAR_DEFAUT: &str = "bin/larp.exe";
 
 /// Longueur maximale d'une valeur de variable, en caractères.
 pub const LONGUEUR_VALEUR: usize = 1000;
@@ -545,6 +549,14 @@ pub const CHAMPS_REGLAGES: &[Champ] = &[
         Redemarrage::Aucun,
     ),
     champ("reglages", Genre::Reglages, false, Defaut::Absent, Redemarrage::Partie).en_avance(),
+    // Mode diagnostic (lanceur 0.4.0) : éteint par défaut ; vaut à la partie suivante.
+    champ(
+        "mode_diagnostic",
+        Genre::Booleen,
+        false,
+        Defaut::Booleen(false),
+        Redemarrage::Partie,
+    ),
 ];
 
 /// Champs d'un profil, dans l'ordre de `exemples\profils\FORMAT.md` ; ceux de `paquet` sont nommés `paquet.<champ>`.
@@ -1092,6 +1104,11 @@ pub const VARIABLES: &[Variable] = &[
         .en_avance(),
     // Diagnostic.
     var("LARP_LOG", Genre::Texte { longueur_max: 200 }).en_avance(),
+    // Mode diagnostic de la couche (lanceur 0.4.0, repris de vodka-rdna v1.4.1-pre.2) : posé par JLVI quand
+    // `mode_diagnostic` est allumé dans jlvi.json ; le profil peut aussi le poser en mode avancé.
+    var("LARP_DIAGNOSTIC", INTERRUPTEUR).couche("0").en_avance(),
+    var("LARP_CRASH_LOG", ECRITURE).en_avance(),
+    var("LARP_CRASH_DUMP_DIR", ECRITURE).en_avance(),
     // Journal écrit par un fil à part : le fil du jeu ne l'attend plus.
     var("LARP_LOG_ASYNC", MARCHE_ARRET).couche("1").en_avance(),
     var("LARP_D3D12_DEBUG", INTERRUPTEUR).couche("0").en_avance(),
@@ -1103,6 +1120,8 @@ pub const VARIABLES: &[Variable] = &[
     var("LARP_MFG_UNLOCKER", INTERRUPTEUR).couche("0").tiers(),
     var("LARP_DLSS_INT8", INTERRUPTEUR).tiers(),
     var("LARP_DLSS_INT8_DIR", LECTURE).tiers(),
+    // Script hooks (lanceur 0.4.0) : posé par JLVI depuis la page Mods ; écrit à la main, c'est du code tiers.
+    var("LARP_SCRIPT_HOOKS", Genre::Texte { longueur_max: LONGUEUR_VALEUR }).tiers(),
     // Correctif de la météo (sov87/larp-weather-fix) : MiniXS l'a retiré (MiniXS v2.2.0-rc.4 #668, MiniXS-Launcher
     // v0.2.21 #32) après des plantages 0x887A0006, la carte graphique perdue. JLVI le garde, sans jamais le
     // recommander ni le poser par un préréglage, et avertit quand il est allumé.
@@ -1111,6 +1130,24 @@ pub const VARIABLES: &[Variable] = &[
         .tiers()
         .a_risque("avertissement.meteo_perte_carte"),
 ];
+
+/// Préréglages de diagnostic de la page Paramètres (lanceur 0.4.0) : un clic pose une variable utile pour comprendre
+/// un plantage, dans le profil choisi. Idée des boutons de variables du lanceur de vodka-rdna v1.4.1-pre.1 (#82) ;
+/// seulement des variables connues de JLVI, jamais du code tiers ni une variable à risque. Chaque entrée :
+/// `(identifiant, variable, valeur)` ; le libellé est `parametres.diagnostic.<identifiant>`.
+pub const PREREGLAGES_DIAGNOSTIC: [(&str, &str, &str); 3] = [
+    ("journal_detaille", "LARP_LOG", "info,larp=debug"),
+    ("plantage_carte", "LARP_D3D12_DRED", "1"),
+    ("debogage_d3d12", "LARP_D3D12_DEBUG", "1"),
+];
+
+/// Le changement d'un préréglage de diagnostic, ou `None` pour un identifiant inconnu.
+pub fn prereglage_diagnostic(identifiant: &str) -> Option<Changement> {
+    PREREGLAGES_DIAGNOSTIC
+        .iter()
+        .find(|(id, _, _)| *id == identifiant)
+        .map(|(_, variable, valeur)| Changement::valeur(format!("variables.{variable}"), *valeur))
+}
 
 /// Variable connue de ce nom (casse comprise).
 pub fn variable_connue(nom: &str) -> Option<&'static Variable> {
@@ -1682,7 +1719,10 @@ fn est_chemin_modele(valeur: &str, debuts: &[&str]) -> bool {
     let mut texte = valeur.to_owned();
     for debut in debuts {
         if let Some(reste) = texte.strip_prefix(&format!("{{{debut}}}")) {
-            texte = if reste.is_empty() {
+            texte = if cfg!(not(windows)) {
+                // Sous Linux, le dossier remplacé est un chemin complet (`/x`), et les barres du modèle valent `/`.
+                format!("/x{}", reste.replace('\\', "/"))
+            } else if reste.is_empty() {
                 r"X:\".to_owned()
             } else {
                 format!("X:{reste}")
@@ -1857,7 +1897,7 @@ pub fn chemin_de_fichier_json(saisie: &str) -> Result<PathBuf, Echec> {
 
 /// Contrôle une variable posée ou changée : nom permis, valeur sans caractère de contrôle, type d'une variable
 /// connue ; une variable inconnue ou avancée demande le mode avancé.
-fn valider_variable(nom: &str, valeur: &str, avance: bool) -> Result<(), Echec> {
+pub(crate) fn valider_variable(nom: &str, valeur: &str, avance: bool) -> Result<(), Echec> {
     if !est_nom_de_variable(nom) {
         return Err(Echec::refus(
             Erreur::nouvelle("refus.nom_de_variable").avec("variable", montrer(nom)),
@@ -1982,6 +2022,7 @@ fn valeur_reglage(config: &Config, cle: &str) -> Valeur {
             .map_or(Valeur::Absente, |p| Valeur::Texte(p.identifiant().to_owned())),
         "reglages" if config.reglages.is_empty() => Valeur::Absente,
         "reglages" => Valeur::Variables(config.reglages.clone()),
+        "mode_diagnostic" => Valeur::Booleen(config.mode_diagnostic),
         _ => Valeur::Absente,
     }
 }
@@ -2011,6 +2052,8 @@ fn poser_reglage(config: &mut Config, cle: &str, valeur: Valeur) -> Result<(), E
         ("prereglage", Valeur::Absente) => config.prereglage = None,
         ("reglages", Valeur::Variables(v)) => config.reglages = v,
         ("reglages", Valeur::Absente) => config.reglages = Vec::new(),
+        ("mode_diagnostic", Valeur::Booleen(b)) => config.mode_diagnostic = b,
+        ("mode_diagnostic", Valeur::Absente) => config.mode_diagnostic = false,
         (cle, _) => return Err(Echec::interne(cle)),
     }
     Ok(())

@@ -20,7 +20,11 @@ use jlvi_core::gardes;
 /// Nom du profil de test.
 pub const PROFIL: &str = "TEST";
 /// Exe du faux paquet, relatif au paquet.
+#[cfg(windows)]
 pub const EXE_DU_PAQUET: &str = r"bin\couche-factice.exe";
+/// Sous Linux, le même chemin avec une barre oblique.
+#[cfg(not(windows))]
+pub const EXE_DU_PAQUET: &str = "bin/couche-factice.exe";
 /// Marqueur sans lequel `jlvi-faux-larp` n'écrit rien dans le faux jeu.
 const MARQUEUR_FAUX_JEU: &str = ".jlvi-faux-jeu";
 
@@ -378,8 +382,33 @@ pub fn etat_arborescence(dossier: &Path) -> Vec<(PathBuf, u64, SystemTime)> {
     sortie
 }
 
+/// Sous Linux, la « jonction » des tests est un lien symbolique vers le dossier absolu `cible` : les gardes la
+/// suivent de la même façon.
+#[cfg(not(windows))]
+pub mod jonction {
+    use std::io;
+    use std::path::Path;
+
+    /// Crée `lien`, lien symbolique vers le dossier absolu `cible`.
+    pub fn creer(lien: &Path, cible: &Path) -> io::Result<()> {
+        std::os::unix::fs::symlink(cible, lien)
+    }
+
+    /// Retire le lien `lien` sans toucher à sa cible.
+    pub fn retirer(lien: &Path) {
+        std::fs::remove_file(lien).unwrap_or_else(|e| panic!("retrait du lien {} : {e}", lien.display()));
+    }
+
+    /// Fait pointer le lien `lien` vers une autre cible.
+    pub fn rediriger(lien: &Path, cible: &Path) {
+        retirer(lien);
+        creer(lien, cible).unwrap_or_else(|e| panic!("lien {} -> {} : {e}", lien.display(), cible.display()));
+    }
+}
+
 /// Création d'une jonction (`mklink /J`) pour les tests, par `DeviceIoControl` : sans administrateur ni commande, et
 /// seulement dans un dossier temporaire.
+#[cfg(windows)]
 pub mod jonction {
     use std::ffi::{OsStr, c_void};
     use std::io;

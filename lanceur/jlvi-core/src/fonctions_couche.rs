@@ -13,6 +13,14 @@ use std::path::Path;
 const MARQUE_FOV: &[u8] = b"LARP_FOV_THIRD_ON_FOOT";
 /// Noms dont la présence dit que la couche a la synchro du menu F10 (`larp-hle\src\settings\sync.rs`).
 const MARQUES_SYNCHRO: [&[u8]; 2] = [b"LARP_LAUNCHER_SYNC", b"LARP_F10_SYNC_PATH"];
+/// Mode diagnostic de la couche (lanceur 0.4.0, repris de vodka-rdna v1.4.1-pre.2) : journal détaillé.
+const MARQUE_DIAGNOSTIC: &[u8] = b"LARP_DIAGNOSTIC";
+/// Journal des plantages écrit où le lanceur le dit.
+const MARQUE_JOURNAL_PLANTAGES: &[u8] = b"LARP_CRASH_LOG";
+/// Minidumps écrits dans le dossier que le lanceur donne.
+const MARQUE_MINIDUMPS: &[u8] = b"LARP_CRASH_DUMP_DIR";
+/// Script hooks chargés depuis la liste explicite du lanceur.
+const MARQUE_SCRIPT_HOOKS: &[u8] = b"LARP_SCRIPT_HOOKS";
 /// Taille des morceaux lus.
 const MORCEAU: usize = 1 << 20;
 
@@ -23,6 +31,14 @@ pub struct FonctionsCouche {
     pub champ_de_vision: bool,
     /// Synchro du menu F10 vers le profil (module `synchro_f10`).
     pub synchro_f10: bool,
+    /// Mode diagnostic (`LARP_DIAGNOSTIC`).
+    pub diagnostic: bool,
+    /// Journal des plantages à l'endroit donné (`LARP_CRASH_LOG`).
+    pub journal_plantages: bool,
+    /// Minidumps dans le dossier donné (`LARP_CRASH_DUMP_DIR`).
+    pub minidumps: bool,
+    /// Script hooks de la liste du lanceur (`LARP_SCRIPT_HOOKS`, module `mods`).
+    pub script_hooks: bool,
 }
 
 /// Ce que lit la couche de cet exe ; un exe illisible ne sait rien lire (aucune variable n'est ajoutée).
@@ -32,8 +48,16 @@ pub fn relever(exe: &Path) -> FonctionsCouche {
 
 fn chercher(exe: &Path) -> io::Result<FonctionsCouche> {
     let mut fichier = File::open(exe)?;
-    let mut trouves = [false; 3];
-    let motifs: [&[u8]; 3] = [MARQUE_FOV, MARQUES_SYNCHRO[0], MARQUES_SYNCHRO[1]];
+    let motifs: [&[u8]; 7] = [
+        MARQUE_FOV,
+        MARQUES_SYNCHRO[0],
+        MARQUES_SYNCHRO[1],
+        MARQUE_DIAGNOSTIC,
+        MARQUE_JOURNAL_PLANTAGES,
+        MARQUE_MINIDUMPS,
+        MARQUE_SCRIPT_HOOKS,
+    ];
+    let mut trouves = [false; 7];
     let recouvrement = motifs.iter().map(|m| m.len()).max().unwrap_or(1) - 1;
     let mut tampon = vec![0u8; MORCEAU + recouvrement];
     let mut garde = 0usize;
@@ -58,6 +82,10 @@ fn chercher(exe: &Path) -> io::Result<FonctionsCouche> {
     Ok(FonctionsCouche {
         champ_de_vision: trouves[0],
         synchro_f10: trouves[1] && trouves[2],
+        diagnostic: trouves[3],
+        journal_plantages: trouves[4],
+        minidumps: trouves[5],
+        script_hooks: trouves[6],
     })
 }
 
@@ -97,23 +125,44 @@ mod tests {
             relever(&exe),
             FonctionsCouche {
                 champ_de_vision: true,
-                synchro_f10: true
+                synchro_f10: true,
+                ..FonctionsCouche::default()
             }
         );
         // Une couche sans ces fonctions (JLVI 0.4, vodka, larp) : rien.
         std::fs::write(&exe, b"MZ LARP_FOV LARP_LAUNCHER LARP_F10_SYNC_PATH").unwrap();
-        assert_eq!(
-            relever(&exe),
-            FonctionsCouche {
-                champ_de_vision: false,
-                synchro_f10: false
-            }
-        );
+        assert_eq!(relever(&exe), FonctionsCouche::default());
         assert_eq!(
             relever(&dossier.chemin().join("absent.exe")),
             FonctionsCouche::default()
         );
         assert!(contient(b"xxLARP_FOVyy", b"LARP_FOV"));
         assert!(!contient(b"LARP_FO", b"LARP_FOV"));
+    }
+
+    #[test]
+    fn fonctions_de_la_couche_0_7() {
+        let dossier = DossierTemporaire::nouveau("fonctions-couche-diag");
+        let exe = dossier.chemin().join("larp.exe");
+        std::fs::write(&exe, b"MZ\0LARP_DIAGNOSTIC\0LARP_CRASH_LOG\0LARP_CRASH_DUMP_DIR\0LARP_SCRIPT_HOOKS\0").unwrap();
+        assert_eq!(
+            relever(&exe),
+            FonctionsCouche {
+                diagnostic: true,
+                journal_plantages: true,
+                minidumps: true,
+                script_hooks: true,
+                ..FonctionsCouche::default()
+            }
+        );
+        // Une couche qui n'a que le journal des plantages : seul lui.
+        std::fs::write(&exe, b"MZ LARP_CRASH_LOG ").unwrap();
+        assert_eq!(
+            relever(&exe),
+            FonctionsCouche {
+                journal_plantages: true,
+                ..FonctionsCouche::default()
+            }
+        );
     }
 }

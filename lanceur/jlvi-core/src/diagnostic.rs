@@ -1575,28 +1575,176 @@ mod systeme {
 
 #[cfg(not(windows))]
 mod systeme {
-    //! Hors de Windows, rien ne se lit : chaque valeur est « inconnu ».
+    //! Sous Linux : cartes graphiques lues dans `/sys/class/drm` (fabricant PCI, mémoire vidéo des pilotes amdgpu et
+    //! radeon) et `/proc/driver/nvidia` (nom et version du pilote propriétaire), mémoire dans `/proc/meminfo`, place
+    //! des disques par `statvfs`, montage d'un dossier dans `/proc/self/mountinfo`, nom du système dans
+    //! `/etc/os-release` et refus de `root`. Les réglages propres à Windows (fichier d'échange, HAGS, GPU préféré,
+    //! alimentation, écran) restent « inconnu ». Rien n'est écrit ni lancé.
+    use std::fs;
     use std::path::Path;
 
     use super::{
         Adaptateur, Alimentation, Disque, Echange, Ecran, GpuPrefere, Hags, Memoire, ModeAlimentation, ProcessusGenant,
     };
 
+    fn lire(chemin: impl AsRef<Path>) -> Option<String> {
+        fs::read_to_string(chemin).ok().map(|t| t.trim().to_owned())
+    }
+
+    fn hexa(texte: &str) -> Option<u32> {
+        u32::from_str_radix(texte.trim().trim_start_matches("0x"), 16).ok()
+    }
+
+    /// Nom et version du pilote NVIDIA propriétaire pour la carte d'adresse PCI `adresse` (`0000:01:00.0`).
+    fn nvidia(adresse: &str) -> (Option<String>, Option<String>) {
+        let modele = lire(format!("/proc/driver/nvidia/gpus/{adresse}/information")).and_then(|texte| {
+            texte
+                .lines()
+                .find_map(|l| l.strip_prefix("Model:").map(|m| m.trim().to_owned()))
+        });
+        (modele, lire("/sys/module/nvidia/version"))
+    }
+
+    /// Nom lisible d'un fabricant PCI.
+    fn nom_fabricant(fabricant: u32) -> &'static str {
+        match fabricant {
+            0x10DE => "NVIDIA",
+            0x1002 => "AMD",
+            0x8086 => "Intel",
+            _ => "GPU",
+        }
+    }
+
     pub(super) fn adaptateurs() -> Option<Vec<Adaptateur>> {
-        None
+        let mut cartes = Vec::new();
+        let mut entrees: Vec<_> = fs::read_dir("/sys/class/drm").ok()?.flatten().collect();
+        entrees.sort_by_key(|e| e.file_name());
+        for entree in entrees {
+            let nom = entree.file_name().to_string_lossy().into_owned();
+            // card0, card1… seulement (pas card0-HDMI-A-1 ni renderD128).
+            if !nom.strip_prefix("card").is_some_and(|n| !n.is_empty() && n.bytes().all(|o| o.is_ascii_digit())) {
+                continue;
+            }
+            let peripherique = entree.path().join("device");
+            let Some(fabricant) = lire(peripherique.join("vendor")).and_then(|t| hexa(&t)) else {
+                continue;
+            };
+            let modele = lire(peripherique.join("device")).and_then(|t| hexa(&t)).unwrap_or(0);
+            let adresse = fs::canonicalize(&peripherique)
+                .ok()
+                .and_then(|c| c.file_name().map(|n| n.to_string_lossy().into_owned()))
+                .unwrap_or_default();
+            let pilote = fs::read_link(peripherique.join("driver"))
+                .ok()
+                .and_then(|c| c.file_name().map(|n| n.to_string_lossy().into_owned()));
+            let (nom_nvidia, version_nvidia) = if fabricant == 0x10DE { nvidia(&adresse) } else { (None, None) };
+            let nom = nom_nvidia.unwrap_or_else(|| {
+                format!(
+                    "{} {fabricant:04X}:{modele:04X}{}",
+                    nom_fabricant(fabricant),
+                    pilote.as_deref().map(|p| format!(" ({p})")).unwrap_or_default()
+                )
+            });
+            let memoire_dediee = lire(peripherique.join("mem_info_vram_total"))
+                .and_then(|t| t.parse().ok())
+                .unwrap_or(0);
+            cartes.push(Adaptateur {
+                nom,
+                fabricant,
+                memoire_dediee,
+                pilote: version_nvidia,
+                rapide: false,
+            });
+        }
+        // Carte rapide : celle qui a le plus de mémoire vidéo, à défaut la première qui n'est pas Intel.
+        let rapide = cartes
+            .iter()
+            .enumerate()
+            .max_by_key(|(rang, c)| (c.memoire_dediee, c.fabricant != 0x8086, std::cmp::Reverse(*rang)))
+            .map(|(rang, _)| rang);
+        if let Some(rang) = rapide {
+            cartes[rang].rapide = true;
+        }
+        Some(cartes)
     }
+
     pub(super) fn memoire() -> Option<Memoire> {
-        None
+        let texte = fs::read_to_string("/proc/meminfo").ok()?;
+        let valeur = |cle: &str| -> Option<u64> {
+            texte.lines().find_map(|l| {
+                let reste = l.strip_prefix(cle)?.strip_prefix(':')?;
+                reste.split_whitespace().next()?.parse::<u64>().ok().map(|ko| ko * 1024)
+            })
+        };
+        Some(Memoire {
+            totale: valeur("MemTotal")?,
+            libre: valeur("MemAvailable").or_else(|| valeur("MemFree"))?,
+        })
     }
+
+    /// Montages lus dans `/proc/self/mountinfo` : (point de montage, type).
+    fn montages() -> Vec<(String, String)> {
+        let Ok(texte) = fs::read_to_string("/proc/self/mountinfo") else {
+            return Vec::new();
+        };
+        texte
+            .lines()
+            .filter_map(|ligne| {
+                let (avant, apres) = ligne.split_once(" - ")?;
+                let point = avant.split(' ').nth(4)?.replace("\\040", " ");
+                Some((point, apres.split(' ').next()?.to_owned()))
+            })
+            .collect()
+    }
+
+    /// Systèmes de fichiers d'un disque où l'on peut ranger des données (pas /proc, /sys, tmpfs…).
+    const SYSTEMES_DISQUE: &[&str] = &["ext4", "ext3", "btrfs", "xfs", "f2fs", "zfs", "ntfs3", "ntfs", "fuseblk", "vfat", "exfat"];
+
     pub(super) fn disques_fixes() -> Option<Vec<Disque>> {
-        None
+        let mut disques: Vec<Disque> = Vec::new();
+        for (point, type_) in montages() {
+            if !SYSTEMES_DISQUE.contains(&type_.as_str()) || disques.iter().any(|d| d.racine == point) {
+                continue;
+            }
+            if let Some((libre, total)) = place(&point) {
+                disques.push(Disque {
+                    racine: point,
+                    libre,
+                    total,
+                    usages: Vec::new(),
+                });
+            }
+        }
+        Some(disques)
     }
-    pub(super) fn place(_racine: &str) -> Option<(u64, u64)> {
-        None
+
+    pub(super) fn place(racine: &str) -> Option<(u64, u64)> {
+        let nom = std::ffi::CString::new(racine).ok()?;
+        // SAFETY: structure de données simple remplie par statvfs ; le nom est une chaîne C vivante pendant l'appel.
+        let mut infos: libc::statvfs = unsafe { std::mem::zeroed() };
+        // SAFETY: voir ci-dessus ; statvfs ne garde aucun pointeur.
+        if unsafe { libc::statvfs(nom.as_ptr(), &mut infos) } != 0 {
+            return None;
+        }
+        let bloc = infos.f_frsize as u64;
+        Some((infos.f_bavail as u64 * bloc, infos.f_blocks as u64 * bloc))
     }
-    pub(super) fn racine_du_volume(_chemin: &Path) -> Option<String> {
-        None
+
+    pub(super) fn racine_du_volume(chemin: &Path) -> Option<String> {
+        // Un dossier pas encore créé est sur le disque de son plus proche parent qui existe.
+        let final_ = chemin.ancestors().find_map(|parent| fs::canonicalize(parent).ok())?;
+        let texte = final_.to_str()?;
+        montages()
+            .into_iter()
+            .map(|(point, _)| point)
+            .filter(|point| {
+                point == "/"
+                    || texte == point
+                    || (texte.starts_with(point.as_str()) && texte.as_bytes().get(point.len()) == Some(&b'/'))
+            })
+            .max_by_key(String::len)
     }
+
     pub(super) fn echange() -> Option<Echange> {
         None
     }
@@ -1606,8 +1754,21 @@ mod systeme {
     pub(super) fn gpu_prefere(_exe: &Path) -> Option<GpuPrefere> {
         None
     }
+    /// Sous Linux : le nom du système (`PRETTY_NAME` de `/etc/os-release`) et la version du noyau.
     pub(super) fn version_windows() -> Option<String> {
-        None
+        let nom = fs::read_to_string("/etc/os-release").ok().and_then(|texte| {
+            texte.lines().find_map(|l| {
+                l.strip_prefix("PRETTY_NAME=")
+                    .map(|v| v.trim_matches('"').to_owned())
+            })
+        });
+        let noyau = lire("/proc/sys/kernel/osrelease");
+        match (nom, noyau) {
+            (Some(nom), Some(noyau)) => Some(format!("{nom}, Linux {noyau}")),
+            (Some(nom), None) => Some(nom),
+            (None, Some(noyau)) => Some(format!("Linux {noyau}")),
+            (None, None) => None,
+        }
     }
     pub(super) fn alimentation() -> Option<Alimentation> {
         None
@@ -1624,8 +1785,10 @@ mod systeme {
     pub(super) fn ecran() -> Option<Ecran> {
         None
     }
+    /// Sous Linux, « élevé » veut dire `root` (identifiant effectif 0).
     pub(super) fn est_eleve() -> Option<bool> {
-        None
+        // SAFETY: geteuid(2) n'a pas d'argument et ne peut pas échouer.
+        Some(unsafe { libc::geteuid() } == 0)
     }
 }
 

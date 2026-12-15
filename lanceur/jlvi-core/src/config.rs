@@ -26,6 +26,7 @@
 //! | `dossier_du_jeu` | chemin absolu | non | Dossier du jeu trouvé sur ce PC par `configurer` ([`crate::recommandation`]), proposé aux nouveaux profils. |
 //! | `prereglage` | texte | non | Préréglage de l'annexe A conseillé pour ce PC (`leger`, `net`, `qualite`, `sans-generation`, `personnalise`). |
 //! | `reglages` | objet, noms et valeurs en texte | non | Réglages de la couche conseillés pour ce PC, dans l'ordre : une variable `LARP_…` ou une option `--…`, et sa valeur ([`Config::reglages`]). |
+//! | `mode_diagnostic` | booléen | non, par défaut `false` | Mode diagnostic (lanceur 0.4.0) : la couche écrit un journal détaillé, et ses plantages et minidumps dans `journaux\diagnostic\<profil>` ([`Config::mode_diagnostic`]). |
 //!
 //! Les trois derniers champs sont écrits par `jlvi-launcher.exe configurer` d'après la machine (jalon 214), et chacun
 //! se change à la main ou dans la fenêtre. Un `jlvi.json` existant n'est jamais remplacé sans le demander
@@ -70,7 +71,7 @@ pub const LONGUEUR_NOM_DE_PROFIL: usize = 32;
 /// périphérique ([`est_nom_reserve_windows`]).
 const NOMS_RESERVES_WINDOWS: [&str; 6] = ["CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$"];
 
-const CHAMPS_CONFIG: [&str; 10] = [
+const CHAMPS_CONFIG: [&str; 11] = [
     "format",
     "racine",
     "profil_par_defaut",
@@ -81,11 +82,12 @@ const CHAMPS_CONFIG: [&str; 10] = [
     "dossier_du_jeu",
     "prereglage",
     "reglages",
+    "mode_diagnostic",
 ];
 
 /// Variables qu'un réglage de `jlvi.json` ne peut pas poser : celles que tiennent les règles de JLVI (S6) et
 /// celles du code tiers (S5).
-const VARIABLES_INTERDITES_EN_REGLAGE: [&str; 9] = [
+const VARIABLES_INTERDITES_EN_REGLAGE: [&str; 13] = [
     "LARP_DATA_DIR",
     "LARP_CACHE_DIR",
     "LARP_NO_MODS",
@@ -95,6 +97,11 @@ const VARIABLES_INTERDITES_EN_REGLAGE: [&str; 9] = [
     "LARP_DLSS_INT8",
     "LARP_DLSS_INT8_DIR",
     "LARP_WEATHER_FIX",
+    // Tenues par JLVI (lanceur 0.4.0) : liste de la page Mods, et dossier du mode diagnostic.
+    "LARP_SCRIPT_HOOKS",
+    "LARP_DIAGNOSTIC",
+    "LARP_CRASH_LOG",
+    "LARP_CRASH_DUMP_DIR",
 ];
 const OBLIGATOIRES_CONFIG: [&str; 2] = ["format", "racine"];
 
@@ -466,8 +473,36 @@ impl<'a> Objet<'a> {
 // ---------------------------------------------------------------------------------------------------------------
 // Chemins, comparés sur le texte
 
+/// Sous Linux, un chemin des réglages ou d'un profil écrit avec des barres obliques inverses (modèles de profil venus
+/// de Windows, comme `{jeu}\game_scarlett_master.exe`) prend des barres obliques ; ailleurs, le texte reste tel quel.
+/// Seul un texte qui commence par `/` (un chemin complet) est touché.
+pub fn chemin_local(texte: String) -> String {
+    if cfg!(windows) || !texte.starts_with('/') || !texte.contains('\\') {
+        texte
+    } else {
+        texte.replace('\\', "/")
+    }
+}
+
+/// Sous Linux : chemin complet qui commence par `/`, puis des segments non vides, sans `.` ni `..`, sans caractère de
+/// contrôle, barre oblique inverse ni accolade.
+#[cfg(not(windows))]
+pub(crate) fn est_chemin_absolu(chemin: &str) -> bool {
+    let Some(reste) = chemin.strip_prefix('/') else {
+        return false;
+    };
+    reste.is_empty()
+        || reste.split('/').all(|segment| {
+            !segment.is_empty()
+                && segment != "."
+                && segment != ".."
+                && !segment.chars().any(|c| c.is_control() || matches!(c, '\\' | '{' | '}'))
+        })
+}
+
 /// Chemin local absolu : lettre de lecteur, `\`, puis des segments non vides, sans `.` ni `..`, sans espace ni point
 /// final, sans caractère interdit par Windows ni accolade (même règle que `outils\tester-profils.ps1`).
+#[cfg(windows)]
 pub(crate) fn est_chemin_absolu(chemin: &str) -> bool {
     let octets = chemin.as_bytes();
     if octets.len() < 3 || !octets[0].is_ascii_alphabetic() || octets[1] != b':' || octets[2] != b'\\' {
@@ -503,12 +538,24 @@ pub(crate) enum Relation {
     Contient,
 }
 
+#[cfg(windows)]
 fn normaliser(chemin: &str) -> String {
     let mut c = chemin.trim().replace('/', "\\").to_lowercase();
     while c.len() > 1 && c.ends_with('\\') && !c.ends_with(":\\") {
         c.pop();
     }
     c
+}
+
+/// Sous Linux : casse gardée, barres obliques inverses lues comme des barres, barre finale retirée (sauf `/`), et les
+/// comparaisons de [`relation`] se font sur `\` comme sous Windows.
+#[cfg(not(windows))]
+fn normaliser(chemin: &str) -> String {
+    let mut c = chemin.trim().replace('\\', "/");
+    while c.len() > 1 && c.ends_with('/') {
+        c.pop();
+    }
+    c.replace('/', "\\")
 }
 
 /// Relation de `a` par rapport à `b`, casse ignorée, ou `None` s'ils sont disjoints.
@@ -729,6 +776,9 @@ pub struct Config {
     /// [`crate::environnement::reglages_de_la_machine`] : seules passent les variables citées dans `paquet.options_connues`
     /// que le profil ne pose pas. Les variables tenues par JLVI (S6) et celles du code tiers (S5) sont refusées ici.
     pub reglages: Vec<(String, String)>,
+    /// Mode diagnostic (lanceur 0.4.0), éteint par défaut : la couche reçoit `LARP_DIAGNOSTIC=1`, et écrit son journal
+    /// des plantages (`LARP_CRASH_LOG`) et ses minidumps (`LARP_CRASH_DUMP_DIR`) dans `journaux\diagnostic\<profil>`.
+    pub mode_diagnostic: bool,
 }
 
 impl Config {
@@ -744,6 +794,7 @@ impl Config {
             dossier_du_jeu: None,
             prereglage: None,
             reglages: Vec::new(),
+            mode_diagnostic: false,
         }
     }
 
@@ -824,6 +875,7 @@ impl Config {
                         .collect::<Result<Vec<_>, _>>()?
                 }
             },
+            mode_diagnostic: objet.booleen("mode_diagnostic")?.unwrap_or(false),
         })
     }
 
@@ -925,6 +977,9 @@ impl Config {
                 .map(|(nom, valeur)| (nom.clone(), Json::texte(valeur.as_str())))
                 .collect();
             champs.push(("reglages".to_owned(), Json::Objet(reglages)));
+        }
+        if self.mode_diagnostic {
+            champs.push(("mode_diagnostic".to_owned(), Json::Booleen(true)));
         }
         Json::Objet(champs).vers_texte()
     }

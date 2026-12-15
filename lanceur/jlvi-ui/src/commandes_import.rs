@@ -100,6 +100,7 @@ pub const CLES_IMPORT: &[&str] = &[
 ];
 
 /// Clés de `fr.json` employées par le Rust de ce module.
+#[cfg_attr(not(windows), allow(dead_code))]
 pub const CLES_RUST: &[&str] = &[
     "import.assistant.derniere",
     "import.assistant.derniere_inconnue",

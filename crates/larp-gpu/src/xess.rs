@@ -310,12 +310,48 @@ unsafe extern "C" fn log(message: *const std::ffi::c_char, level: i32) {
     }
 }
 
+/// (JLVI 0.6.3, vodka-rdna 20b03d5 by VGLALALA, GPL-3.0-or-later) Whether the
+/// host adapter is Intel's (VendorId 0x8086), set once the host device is made
+/// (`host` `create`), before any XeSS context.
+static HOST_INTEL: AtomicBool = AtomicBool::new(false);
+
+/// Notes the host adapter's vendor for [`extras`].
+pub(crate) fn set_host_vendor(vendor: u32) {
+    HOST_INTEL.store(vendor == 0x8086, Relaxed);
+}
+
+/// (JLVI 0.6.3, vodka-rdna 20b03d5 by VGLALALA, GPL-3.0-or-later; Intel Arc,
+/// experimental.) vodka-rdna's three XeSS changes, as a group
+/// (`LARP_XESS_EXTRAS`): the title's reactive mask handed to XeSS as its
+/// responsive mask, the Ultra Quality Plus preset (`<= 1.35x`) and the layer's
+/// sharpening after XeSS (`crate::sharpen`, as after DLSS). Unset (or empty): on
+/// with an Intel host adapter, off on any other, where XeSS runs as in JLVI
+/// 0.6.2 (no mask, Ultra Quality from 1.01x, no sharpening); `1`, `on`, `true`
+/// or `yes` turn it on and any other value off, on every card. Read once, at
+/// the first XeSS context; no line of its own in the log (vodka-rdna writes
+/// none): the context's line says it (`extras`).
+pub(crate) fn extras() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| extras_of(std::env::var_os("LARP_XESS_EXTRAS").as_deref(), HOST_INTEL.load(Relaxed)))
+}
+
+/// [`extras`]' reading of a value, for the host adapter (`intel`).
+fn extras_of(value: Option<&std::ffi::OsStr>, intel: bool) -> bool {
+    match value.and_then(|v| v.to_str()).map(str::trim) {
+        None | Some("") => intel,
+        Some(v) => ["1", "on", "true", "yes"].iter().any(|asked| v.eq_ignore_ascii_case(asked)),
+    }
+}
+
 /// `xess_quality_settings_t` for a ratio of output to render size: the
 /// preset whose range of input sizes (`xess_sr_developer_guide`, "Dynamic
 /// Input Resolution", XeSS 1.3 and later) holds it, the tightest first.
-fn preset(ratio: f32) -> (i32, &'static str) {
+/// With [`extras`] (`ultra_plus`), Ultra Quality Plus up to 1.35x (vodka-rdna
+/// 20b03d5); without, Ultra Quality from 1.01x, as JLVI 0.6.2.
+fn preset(ratio: f32, ultra_plus: bool) -> (i32, &'static str) {
     match ratio {
         r if r <= 1.01 => (106, "native anti-aliasing"),
+        r if ultra_plus && r <= 1.35 => (105, "ultra quality plus"),
         r if r <= 1.51 => (104, "ultra quality"),
         r if r <= 1.71 => (103, "quality"),
         r if r <= 2.01 => (102, "balanced"),
@@ -405,7 +441,7 @@ pub(crate) fn create(desc: *const u8) -> (Context, u32) {
     let max_render = [read(0x14), read(0x18)];
     let output = [read(0x1C), read(0x20)];
     let ratio = (output[0] as f32 / max_render[0].max(1) as f32).max(output[1] as f32 / max_render[1].max(1) as f32);
-    let (quality, quality_name) = preset(ratio);
+    let (quality, quality_name) = preset(ratio, extras());
     let mut ctx = Context { runtime: None, flags, max_render, output, quality };
     let refused = |why: String| {
         REFUSED.fetch_add(1, Relaxed);
@@ -438,6 +474,7 @@ pub(crate) fn create(desc: *const u8) -> (Context, u32) {
         max_render = format_args!("{}x{}", max_render[0], max_render[1]),
         output = format_args!("{}x{}", output[0], output[1]),
         preset = quality_name,
+        extras = extras(),
         pipelines = %result_name(built),
         build_ms = started.elapsed().as_millis() as u64,
         "XeSS: the title's upscaler context made"
@@ -465,6 +502,10 @@ pub(crate) struct Dispatch {
     pub depth: This,
     pub vectors: This,
     pub exposure: This,
+    /// The host copy of the title's reactive mask, resolved and in a read
+    /// state (`crate::dlss` `reactive_input`), only with [`extras`]; null
+    /// else (vodka-rdna 20b03d5).
+    pub reactive: *mut c_void,
     pub output: This,
     pub jitter: [f32; 2],
     pub vectors_scale: [f32; 2],
@@ -532,6 +573,16 @@ pub(crate) fn dispatch(
         return Err(());
     };
     let exposure = crate::dlss::input_resource(list, d.exposure);
+    // (JLVI 0.6.3, vodka-rdna 20b03d5) With [`extras`], XeSS writes into the
+    // sharpening's scratch target when sharpening is on, and the sharpening
+    // pass writes the title's output from it (`crate::sharpen`, as after DLSS);
+    // without, XeSS writes the title's output, as JLVI 0.6.2.
+    let hdr = ctx.flags & FFX_HDR != 0;
+    let sharpen_src = if extras() { crate::sharpen::prepare_dlss_target(output.as_raw(), hdr) } else { None };
+    let xess_out = sharpen_src.as_ref().map_or(output.as_raw(), |(r, _, _)| {
+        list.keep(r);
+        r.as_raw()
+    });
     let mut s = runtime.state.lock().unwrap_or_else(|e| e.into_inner());
     let flags = match s.initialised {
         Some(flags) => flags,
@@ -614,8 +665,9 @@ pub(crate) fn dispatch(
         velocity: vectors.as_raw(),
         depth: depth.as_raw(),
         exposure_scale: exposure_texture,
-        responsive_mask: std::ptr::null_mut(),
-        output: output.as_raw(),
+        // (vodka-rdna 20b03d5) The title's reactive mask, with [`extras`] only.
+        responsive_mask: if extras() { d.reactive } else { std::ptr::null_mut() },
+        output: xess_out,
         jitter,
         exposure: 1.0,
         reset_history: u32::from(d.reset || !s.evaluated),
@@ -641,6 +693,9 @@ pub(crate) fn dispatch(
     if result < SUCCESS {
         once_failed("executing", result);
         return Err(());
+    }
+    if let Some((src, strength, mode)) = sharpen_src {
+        crate::sharpen::record_from(list, state, &src, output.as_raw(), hdr, strength, mode);
     }
     runtime.state.lock().unwrap_or_else(|e| e.into_inner()).evaluated = true;
     EVALUATED.fetch_add(1, Relaxed);
@@ -669,11 +724,37 @@ mod tests {
 
     #[test]
     fn presets_hold_the_title_ratios() {
-        assert_eq!(preset(1.0).0, 106);
-        assert_eq!(preset(1.5).0, 104); // quality, 2/3
-        assert_eq!(preset(1.0 / 0.58).0, 102); // balanced
-        assert_eq!(preset(2.0).0, 102); // performance, 1/2
-        assert_eq!(preset(3.0).0, 100); // ultra performance, 1/3
+        for ultra_plus in [false, true] {
+            assert_eq!(preset(1.0, ultra_plus).0, 106);
+            assert_eq!(preset(1.5, ultra_plus).0, 104); // quality, 2/3
+            assert_eq!(preset(1.0 / 0.58, ultra_plus).0, 102); // balanced
+            assert_eq!(preset(2.0, ultra_plus).0, 102); // performance, 1/2
+            assert_eq!(preset(3.0, ultra_plus).0, 100); // ultra performance, 1/3
+        }
+        // (vodka-rdna 20b03d5) Ultra Quality Plus (0.77 -> 1.30x) with the extras
+        // only; without, Ultra Quality as in JLVI 0.6.2.
+        assert_eq!(preset(1.0 / 0.77, true).0, 105);
+        assert_eq!(preset(1.0 / 0.77, false).0, 104);
+        assert_eq!(preset(1.36, true).0, 104);
+    }
+
+    /// (JLVI 0.6.3, vodka-rdna 20b03d5) Unset, the XeSS extras are on with an
+    /// Intel adapter and off on any other (NVIDIA keeps JLVI 0.6.2's XeSS); a
+    /// value decides on every card.
+    #[test]
+    fn xess_extras_are_off_on_nvidia_unless_asked() {
+        use std::ffi::OsStr;
+        assert!(!extras_of(None, false));
+        assert!(extras_of(None, true));
+        assert!(!extras_of(Some(OsStr::new(" ")), false));
+        for intel in [false, true] {
+            for on in ["1", " on ", "TRUE", "yes"] {
+                assert!(extras_of(Some(OsStr::new(on)), intel), "{on:?}");
+            }
+            for off in ["0", "off", "no", "2"] {
+                assert!(!extras_of(Some(OsStr::new(off)), intel), "{off:?}");
+            }
+        }
     }
 
     #[test]

@@ -460,15 +460,17 @@ pub(super) mod fixtures {
 
     /// The fixtures by name: the program, whether it is lowered as lane pairs, and the BLAKE3
     /// of its translation by JLVI 0.5 (d86c2cf, before the budget), taken there.
+    // (JLVI 0.6.2) Goldens taken again with the budget off on vodka v0.7.3's translator, which
+    // changes the compute fixtures' DXIL (the pixel one is unchanged).
     pub fn all() -> Vec<(&'static str, NativeProgram, bool, &'static str)> {
         vec![
-            ("plain", compute(&plain(), 32, false), false, "b2c44bd355b02be2e8946c114966935aff1e6e92a2b87c2a43335178b02de4e2"),
-            ("one_loop", compute(&one_loop(), 32, false), false, "382ced77b1a61f66d89845d6f73b1f7995b298c9588f4a4c51f1a2161c0a2e59"),
-            ("nested_jump", compute(&nested_jump(), 32, false), false, "f8a322a33d0b3535ec9740d4d378c26065a75fc1d2c322ebb666c88569c825b7"),
-            ("nested_branch", compute(&nested_branch(), 32, false), false, "e7355306c420611f1dda0596e4c9d70c5c8f922a69db70e6e50cdc9425af20cc"),
-            ("barrier_after", compute(&barrier_after(), 64, false), false, "ec020158226a698424c64a30b759b68989fa3ab88924e607d987c79203b79982"),
-            ("barrier_before", compute(&barrier_before(), 64, false), false, "2683ff6cc673d5db404aab8735cbb9e1e19f5e2bd09294300e4efdfa7864afbd"),
-            ("wave64_paired", compute(&wave64_nested(), 64, true), true, "cfff01916de7c6f5448eb44c6fb596611c3ff027f5308497739016aa9be53057"),
+            ("plain", compute(&plain(), 32, false), false, "c42fce646a9e7d0d4232cf0f4d6ca2a713a8a8bd03f7534bddf3e0610afc3572"),
+            ("one_loop", compute(&one_loop(), 32, false), false, "500fb6812e0a50b63f2779a172516ac286d80e05ad143b23cef0260ddb01dd20"),
+            ("nested_jump", compute(&nested_jump(), 32, false), false, "8264411e414940caeb59bae946d4fd24a9e08c3143d4fdca9fc4a3e4d459e294"),
+            ("nested_branch", compute(&nested_branch(), 32, false), false, "39441087183ccd2e5633c3ade3cec2cce2833208cc0851c70899b2b825d1dda6"),
+            ("barrier_after", compute(&barrier_after(), 64, false), false, "fc95eaa68ad13a59d8f62dd31f7e5ced8e7fc44266e21087d6a5165255bfea49"),
+            ("barrier_before", compute(&barrier_before(), 64, false), false, "18e1adbf39dc077fcd3570369f43d3f77317e30f92943b3e86b271a2f6381c1f"),
+            ("wave64_paired", compute(&wave64_nested(), 64, true), true, "73dbbce4c5425714c0bbbf0c2cd20938d9f7b1ada8e6998bb411a016807eabf7"),
             ("pixel_nested", pixel(&nested_branch()[1..]), false, "128ce08ac2ee328a7b741d3b9820fe184cf541f497c2737bd2259881ae97f9de"),
         ]
     }

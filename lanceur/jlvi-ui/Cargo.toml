@@ -41,6 +41,12 @@ windows-sys = { workspace = true, features = [
     "Win32_Networking_WinHttp",
 ] }
 
+# Sous Linux seulement (lanceur Linux) : geteuid(2), flock(2) et kill(2) (libc), et les boîtes de dialogue d'avant la
+# fenêtre (gtk, déjà tiré par Tauri sous Linux). Aucune fonction réseau.
+[target.'cfg(target_os = "linux")'.dependencies]
+libc = "0.2.191"
+gtk = "0.18.2"
+
 [dev-dependencies]
 
 [build-dependencies]

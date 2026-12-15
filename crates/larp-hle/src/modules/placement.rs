@@ -936,7 +936,8 @@ fn room_for(thread: *mut c_void) -> bool {
 }
 
 /// What `LARP_RECORD_PRIORITY` asks of the recording and frame threads
-/// ([`raise`]): left as they are made (JLVI 0.5.2, the default here), or raised
+/// ([`raise`]): left as they are made (JLVI 0.5.2; `0` or `off` since JLVI
+/// 0.6.2), or raised (the default since JLVI 0.6.2)
 /// from the start (larp-amd's default since Mike's word of 2026-12-10;
 /// standing, 35.8 to 39.2 fps raised against 34.0 to 36.1 as made on a
 /// Ryzen 7 5800X3D; the pull request's author warns of crackling sound on
@@ -947,19 +948,13 @@ enum Raise {
     On,
 }
 
-/// [`Raise`] from `LARP_RECORD_PRIORITY` (`own`) and the group
-/// ([`cpu_a_threads`]): set to something (not empty), it decides alone (`1`,
-/// `on`, `true`, `yes` or `all`: raised; anything else, `0` and `off` among
-/// them: as made); unset, the group decides.
-fn raise_asked(own: Option<&str>, group: bool) -> Raise {
+/// [`Raise`] from `LARP_RECORD_PRIORITY` (`own`): set to something (not
+/// empty), it decides alone (`1`, `on`, `true`, `yes` or `all`: raised;
+/// anything else, `0` and `off` among them: as made); unset, raised (JLVI
+/// 0.6.2; before, the group [`cpu_a_threads`] decided, `group` here).
+fn raise_asked(own: Option<&str>, _group: bool) -> Raise {
     match own.map(str::trim) {
-        None | Some("") => {
-            if group {
-                Raise::On
-            } else {
-                Raise::Off
-            }
-        }
+        None | Some("") => Raise::On,
         Some(v) if v.eq_ignore_ascii_case("all") || switch_asked(Some(v)) => Raise::On,
         Some(_) => Raise::Off,
     }
@@ -972,13 +967,12 @@ fn raise_mode() -> Raise {
         let mode = raise_asked(own.as_deref(), cpu_a_threads());
         match mode {
             Raise::Off => tracing::info!(
-                "recording and frame threads: left as they are made (LARP_RECORD_PRIORITY unset or off and \
-                 LARP_CPU_A_THREADS off: JLVI 0.5.2)"
+                "recording and frame threads: left as they are made (LARP_RECORD_PRIORITY=0 or off: JLVI 0.5.2)"
             ),
             Raise::On => tracing::info!(
                 all = own.as_deref().is_some_and(|v| v.trim().eq_ignore_ascii_case("all")),
-                "recording and frame threads: raised to highest as each starts (LARP_RECORD_PRIORITY, or \
-                 LARP_CPU_A_THREADS; larp-amd 4.7)"
+                "recording and frame threads: raised to highest as each starts (LARP_RECORD_PRIORITY, on by \
+                 default since JLVI 0.6.2, 0 or off: as made; larp-amd 4.7)"
             ),
         }
         mode
@@ -1066,6 +1060,15 @@ pub extern "system" fn SetThreadGroupAffinity(
     }
 }
 
+/// Effective logical processor count available to title and frame threads
+/// (the bound P-core / L3-domain pool when `LARP_CORES=fast` binds, else total
+/// logical processors).
+pub fn effective_frame_threads() -> usize {
+    bound_to()
+        .map(|m| m.count_ones() as usize)
+        .unwrap_or_else(|| std::thread::available_parallelism().map_or(8, |n| n.get()))
+}
+
 /// Caps title thread priority requests on 6-core/12-thread and smaller CPUs
 /// (`LARP_TITLE_PRIORITY_MAX`, default `1` = `THREAD_PRIORITY_ABOVE_NORMAL` on
 /// <=12 logical processors, unclamped on larger CPUs; MiniXS #501).
@@ -1082,9 +1085,7 @@ fn title_priority_max() -> Option<i32> {
                 return Some(v.clamp(-2, 15));
             }
         }
-        let logical = bound_to()
-            .map(|m| m.count_ones() as usize)
-            .unwrap_or_else(|| std::thread::available_parallelism().map_or(8, |n| n.get()));
+        let logical = effective_frame_threads();
         if logical <= 12 {
             tracing::info!(
                 max_priority = 1,
@@ -1113,7 +1114,8 @@ fn recording_opt_in(value: Option<&str>) -> bool {
 /// [`raise_mode`]): recording threads raised to highest as the title places them, with room
 /// left for two processors ([`room_for`]). Every value vodka v0.7.1 takes as on ([`recording_opt_in`])
 /// turns JLVI's on as well, which keeps its meaning: vodka's raise runs only where JLVI's is off,
-/// that is never with this variable. Off by default on both sides.
+/// that is never with this variable. JLVI's is on by default since JLVI 0.6.2 (`0` or `off`
+/// turns both off); vodka's stays off.
 pub fn recording_priority_enabled() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     *ON.get_or_init(|| {
@@ -1331,9 +1333,11 @@ mod tests {
             assert!(super::recording_opt_in(Some(value)));
             assert_eq!(super::raise_asked(Some(value), false), super::Raise::On);
         }
-        for value in [None, Some("0"), Some("off")] {
+        for value in [Some("0"), Some("off")] {
             assert_eq!(super::raise_asked(value, false), super::Raise::Off);
         }
+        // (JLVI 0.6.2) Unset: JLVI's raise, so vodka's stays off.
+        assert_eq!(super::raise_asked(None, false), super::Raise::On);
     }
 
     #[test]
@@ -1532,8 +1536,9 @@ mod cpu_a_tests {
 
     #[test]
     fn recording_threads_are_left_as_made_unless_asked() {
-        assert_eq!(raise_asked(None, false), Raise::Off);
-        assert_eq!(raise_asked(Some(" "), false), Raise::Off);
+        // (JLVI 0.6.2) Unset or empty: raised, whatever the group; `0`/`off`: as made.
+        assert_eq!(raise_asked(None, false), Raise::On);
+        assert_eq!(raise_asked(Some(" "), false), Raise::On);
         assert_eq!(raise_asked(None, true), Raise::On);
         assert_eq!(raise_asked(Some(""), true), Raise::On);
         for group in [false, true] {
@@ -1568,8 +1573,9 @@ mod cpu_a_tests {
 
     #[test]
     fn unset_leaves_the_threads_as_made() {
+        // (JLVI 0.6.2) The name is kept for the proof's list; unset now raises them.
         if std::env::var_os("LARP_RECORD_PRIORITY").is_none() && std::env::var_os("LARP_CPU_A_THREADS").is_none() {
-            assert_eq!(super::raise_mode(), Raise::Off);
+            assert_eq!(super::raise_mode(), Raise::On);
             assert!(!super::cpu_a_threads());
         }
     }

@@ -17,6 +17,9 @@
 
 mod font;
 pub mod perf;
+mod theme;
+
+pub(crate) use theme::branded;
 
 use std::sync::{Mutex, OnceLock};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
@@ -67,6 +70,10 @@ pub enum Band {
     /// scale). The row is three pixels higher than the bar. Its spans are
     /// not drawn.
     Meter { parts: Vec<(u16, [u8; 3])>, mark: Option<u16>, thick: u8 },
+    /// (JLVI) A title row with the mark: two lines' height on the title's
+    /// gradient, its first span drawn twice the size in the sunset
+    /// ([`theme`]), the others standing on its baseline.
+    Brand,
 }
 
 /// Text at a column of the panel's grid.
@@ -233,8 +240,8 @@ impl Look {
 
 /// Theme palette for all in-game overlays (F9 performance HUD, F10 settings
 /// menu, and pipeline compilation banner). Mirrors the vodka launcher's CSS
-/// design tokens (its `launcher/src/theme.css`, not part of JLVI), defaulting to **Ember** (dark
-/// volcanic charcoal & orange) and overridable via `LARP_OVERLAY_THEME`.
+/// design tokens (its `launcher/src/theme.css`, not part of JLVI). (JLVI) Defaults to **JLVI**
+/// ([`theme::JLVI`], night violet and sunset), overridable via `LARP_OVERLAY_THEME`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct OverlayPalette {
     bg: [u8; 3],
@@ -247,6 +254,9 @@ struct OverlayPalette {
     fg_muted: [u8; 3],
     fg_subtle: [u8; 3],
     accent: [u8; 3],
+    /// A value's text and the frame graph's bars (JLVI: apart from the
+    /// accent; the accent in the other presets).
+    value: [u8; 3],
     ok: [u8; 3],
     warn: [u8; 3],
     danger: [u8; 3],
@@ -279,6 +289,7 @@ impl OverlayPalette {
         fg_muted: [0xa8, 0x9f, 0x96],
         fg_subtle: [0x73, 0x6a, 0x62],
         accent: [0xf9, 0x73, 0x16],
+        value: [0xf9, 0x73, 0x16],
         ok: [0x4a, 0xde, 0x80],
         warn: [0xfb, 0xbf, 0x24],
         danger: [0xf8, 0x71, 0x71],
@@ -295,6 +306,7 @@ impl OverlayPalette {
         fg_muted: [0xa3, 0xa3, 0xa3],
         fg_subtle: [0x6e, 0x6e, 0x6e],
         accent: [0xf5, 0xf5, 0xf5],
+        value: [0xf5, 0xf5, 0xf5],
         ok: [0x7f, 0xa6, 0x8a],
         warn: [0xbf, 0xa0, 0x6c],
         danger: [0xbf, 0x75, 0x75],
@@ -311,6 +323,7 @@ impl OverlayPalette {
         fg_muted: [0x52, 0x50, 0x4c],
         fg_subtle: [0x82, 0x7f, 0x78],
         accent: [0x14, 0x14, 0x13],
+        value: [0x14, 0x14, 0x13],
         ok: [0x3f, 0x6b, 0x4b],
         warn: [0x8f, 0x6c, 0x2e],
         danger: [0x94, 0x3d, 0x3d],
@@ -327,6 +340,7 @@ impl OverlayPalette {
         fg_muted: [0xa1, 0xa1, 0xaa],
         fg_subtle: [0x71, 0x71, 0x7a],
         accent: [0xf4, 0xf4, 0xf6],
+        value: [0xf4, 0xf4, 0xf6],
         ok: [0x7e, 0xa6, 0x8d],
         warn: [0xc2, 0xa4, 0x6e],
         danger: [0xc2, 0x78, 0x7c],
@@ -343,6 +357,7 @@ impl OverlayPalette {
         fg_muted: [0x4a, 0x4a, 0x48],
         fg_subtle: [0x72, 0x72, 0x6f],
         accent: [0x1a, 0x1a, 0x1a],
+        value: [0x1a, 0x1a, 0x1a],
         ok: [0x38, 0x61, 0x44],
         warn: [0x87, 0x64, 0x28],
         danger: [0x8c, 0x38, 0x38],
@@ -359,6 +374,7 @@ impl OverlayPalette {
         fg_muted: [0xc2, 0xc2, 0xc2],
         fg_subtle: [0x80, 0x80, 0x80],
         accent: [0xff, 0xff, 0xff],
+        value: [0xff, 0xff, 0xff],
         ok: [0xff, 0xff, 0xff],
         warn: [0xb8, 0xb8, 0xb8],
         danger: [0xff, 0xff, 0xff],
@@ -372,12 +388,13 @@ impl OverlayPalette {
             "zinc" => Some(Self::ZINC),
             "chalk" => Some(Self::CHALK),
             "ink" => Some(Self::INK),
+            "jlvi" => Some(theme::JLVI),
             _ => None,
         }
     }
 
     fn parse(spec: &str) -> Self {
-        let mut p = Self::EMBER;
+        let mut p = theme::JLVI;
         for part in spec.split(';').map(str::trim).filter(|s| !s.is_empty()) {
             if let Some((key, val)) = part.split_once('=') {
                 if key.eq_ignore_ascii_case("preset") {
@@ -398,6 +415,7 @@ impl OverlayPalette {
                     "fg-muted" => p.fg_muted = rgb,
                     "fg-subtle" => p.fg_subtle = rgb,
                     "accent" => p.accent = rgb,
+                    "value" => p.value = rgb,
                     "ok" => p.ok = rgb,
                     "warn" => p.warn = rgb,
                     "danger" => p.danger = rgb,
@@ -426,7 +444,7 @@ fn palette() -> &'static OverlayPalette {
             .ok()
             .filter(|s| !s.trim().is_empty())
             .map(|s| OverlayPalette::parse(&s))
-            .unwrap_or(OverlayPalette::EMBER)
+            .unwrap_or(theme::JLVI)
     })
 }
 
@@ -456,7 +474,7 @@ fn tone(t: Tone) -> [u8; 3] {
         Tone::Heading => p.fg,
         Tone::Text => p.text(),
         Tone::Dim => p.fg_muted,
-        Tone::Value => p.accent,
+        Tone::Value => p.value,
         Tone::Fixed => p.warn,
         Tone::Now => p.ok,
         Tone::Later => p.warn,
@@ -468,7 +486,7 @@ fn row_height(band: &Band, look: &Look) -> u32 {
     match band {
         Band::Title => TITLE_H,
         Band::Rule => RULE_H,
-        Band::Bars(_) | Band::Head => 2 * look.row,
+        Band::Bars(_) | Band::Head | Band::Brand => 2 * look.row,
         Band::Meter { thick, .. } => u32::from(*thick) + 3,
         Band::Plain | Band::Selected | Band::Slider { .. } => look.row,
     }
@@ -477,7 +495,7 @@ fn row_height(band: &Band, look: &Look) -> u32 {
 /// Where the first row starts before scaling: a title row against the
 /// border, any other a margin below it.
 fn top(panel: &Panel, look: &Look) -> u32 {
-    if panel.rows.first().is_some_and(|r| r.band == Band::Title) { 1 } else { look.margin }
+    if panel.rows.first().is_some_and(|r| matches!(r.band, Band::Title | Band::Brand)) { 1 } else { look.margin }
 }
 
 /// The panel's size in pixels before scaling.
@@ -548,7 +566,8 @@ fn raster(panel: &Panel, look: Look) -> Picture {
     let px = |v: u32| look.px(v);
     let (width, height) = (px(w).max(1), px(h).max(1));
     let one = px(1).max(1);
-    let mut pixels = vec![p.bg; (width * height) as usize];
+    let mut pixels: Vec<[u8; 3]> =
+        (0..height).flat_map(|y| std::iter::repeat_n(theme::backdrop(p, y, height), width as usize)).collect();
     let mut fill = |x0: u32, y0: u32, x1: u32, y1: u32, colour: [u8; 3]| {
         let (x0, x1) = (x0.min(width), x1.min(width));
         for y in y0..y1.min(height) {
@@ -560,21 +579,24 @@ fn raster(panel: &Panel, look: Look) -> Picture {
     };
     if look.border {
         fill(0, 0, width, one, p.border_strong);
-        fill(0, height - one, width, height, p.border_strong);
+        fill(0, height - one, width, height, theme::horizon(p));
         fill(0, 0, one, height, p.border_strong);
         fill(width - one, 0, width, height, p.border_strong);
     }
     let mut y = top(panel, &look);
     // Text, drawn once the bands are down: column, top before scaling, the
     // glyphs' size (1, or 2 for a head row's first span), text, colour.
-    let mut texts: Vec<(u32, u32, u32, &str, [u8; 3])> = Vec::new();
+    // (JLVI) And whether it is the mark, drawn in the sunset.
+    let mut texts: Vec<(u32, u32, u32, &str, [u8; 3], bool)> = Vec::new();
     for row in &panel.rows {
         let rh = row_height(&row.band, &look);
         let (y0, y1) = (px(y), px(y + rh));
         match &row.band {
-            Band::Title => {
-                fill(one, y0, width - one, y1, p.bg_elevated);
-                fill(one, y1.saturating_sub(one), width - one, y1, p.border);
+            Band::Title | Band::Brand => {
+                for x in one..width - one {
+                    fill(x, y0, x + 1, y1, theme::title_band(p, x, width));
+                }
+                fill(one, y1.saturating_sub(one), width - one, y1, theme::title_rule(p));
             }
             Band::Selected | Band::Slider { selected: true, .. } => {
                 let left = px(look.margin / 2);
@@ -611,7 +633,14 @@ fn raster(panel: &Panel, look: Look) -> Picture {
                 let mut at = 0u64;
                 for &(len, colour) in parts {
                     let next = (at + u64::from(len)).min(u64::from(u16::MAX));
-                    fill(along(at), top, along(next), bottom, colour);
+                    if colour == p.accent {
+                        // (JLVI) The accent along a track is the sunset.
+                        for x in along(at)..along(next) {
+                            fill(x, top, x + 1, bottom, theme::stripe(x - left, right - left));
+                        }
+                    } else {
+                        fill(along(at), top, along(next), bottom, colour);
+                    }
                     at = next;
                 }
                 if let Some(mark) = mark {
@@ -635,7 +664,8 @@ fn raster(panel: &Panel, look: Look) -> Picture {
         // Glyphs sit in the middle of their row. In a head row the first
         // span's are twice the size and the others stand on its baseline (a
         // glyph's is 14 of its 18 rows down).
-        let head = row.band == Band::Head;
+        let head = matches!(row.band, Band::Head | Band::Brand);
+        let mark = row.band == Band::Brand;
         let first = y + rh.saturating_sub(GLYPH_H * if head { 2 } else { 1 }) / 2;
         for (n, span) in row.spans.iter().enumerate() {
             let (big, at) = match (head, n) {
@@ -643,15 +673,18 @@ fn raster(panel: &Panel, look: Look) -> Picture {
                 (true, _) => (1, first + 14),
                 (false, _) => (1, first),
             };
-            texts.push((u32::from(span.column), at, big, span.text.as_str(), tone(span.tone)));
+            texts.push((u32::from(span.column), at, big, span.text.as_str(), tone(span.tone), mark && n == 0));
         }
         y += rh;
     }
     if look.border {
-        let stripe = px(2).max(1);
-        fill(one, one, width.saturating_sub(one), (one + stripe).min(height), p.accent);
+        // (JLVI) The sunset along the top.
+        let stripe = px(3).max(1);
+        for x in one..width.saturating_sub(one) {
+            fill(x, one, x + 1, (one + stripe).min(height), theme::stripe(x, width));
+        }
     }
-    for (column, top, big, text, colour) in texts {
+    for (column, top, big, text, colour, sunset) in texts {
         for (i, c) in text.chars().enumerate() {
             let column = column + i as u32 * big;
             if column + big > u32::from(panel.columns) {
@@ -671,6 +704,11 @@ fn raster(panel: &Panel, look: Look) -> Picture {
             let y1 = (y0 + (GLYPH_H as f32 * k).ceil() as u32).min(height);
             for y in y0..y1 {
                 let (v0, v1) = ((y - y0) as f32 / k, (y + 1 - y0) as f32 / k);
+                // (JLVI) The mark: the sunset top to bottom, two thin cuts.
+                if sunset && theme::cut((v0 + v1) / 2.0, GLYPH_H) {
+                    continue;
+                }
+                let colour = if sunset { theme::sunset(v0 / GLYPH_H as f32) } else { colour };
                 for x in x0..x1 {
                     let (u0, u1) = ((x - x0) as f32 / k, (x + 1 - x0) as f32 / k);
                     let mut cover = 0.0f32;
@@ -1151,7 +1189,7 @@ mod theme_tests {
         assert_eq!(OverlayPalette::parse("ember"), OverlayPalette::EMBER);
         assert_eq!(OverlayPalette::parse("paper"), OverlayPalette::PAPER);
         assert_eq!(OverlayPalette::parse("ink"), OverlayPalette::INK);
-        assert_eq!(OverlayPalette::parse("unknown"), OverlayPalette::EMBER);
+        assert_eq!(OverlayPalette::parse("unknown"), theme::JLVI);
 
         let custom = OverlayPalette::parse("obsidian;accent=#ff5500;bg=#101010;ok=#00ff88");
         assert_eq!(custom.bg, [0x10, 0x10, 0x10]);

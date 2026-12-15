@@ -195,6 +195,7 @@ fn main() -> ExitCode {
             commandes_gestion::comparer_profils,
             commandes_gestion::suivre_journal,
             commandes_gestion::copie_assainie,
+            commandes_gestion::assistant_dossiers,
             commandes_gestion::modeles_de_profil,
             commandes_gestion::creer_profil,
             commandes_gestion::examiner_import_profil,

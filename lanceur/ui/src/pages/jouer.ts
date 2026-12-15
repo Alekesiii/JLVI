@@ -38,7 +38,7 @@ import {
   verdictDe,
   vueBilan,
 } from "./vues-lanceur.js";
-import { actionsPartieEnCours, boutonArreterJeu, dernierArret } from "./complements.js";
+import { boutonAssistant, aideDossiers, actionsPartieEnCours, boutonArreterJeu, dernierArret } from "./complements.js";
 
 /** Relecture de l'état de la partie pendant son lancement, puis pendant la partie. */
 const RELECTURE_LANCEMENT_MS = 1000;
@@ -115,6 +115,7 @@ class EcranJouer {
     if (this.liste.profils.length === 0) {
       this.sceneContenu.append(
         encadre("info", null, el("p", null, tv("profils.aucun", { dossier: this.liste.dossier }))),
+        boutonAssistant(),
         bouton(t("onglet.profils"), () => allerA("profils"), "btn", "profils"),
       );
       return;
@@ -309,6 +310,7 @@ class EcranJouer {
           bouton(t("jouer.bouton_jouer_quand_meme"), () => void this.jouer(true), "btn btn-danger"),
         );
       };
+      if (essai.verdicts.some((v) => v.statut === "refus" && /\bS(?:1|5|10)\b/.test(v.regle))) this.sas.append(aideDossiers());
       this.sas.append(listeVerifications(essai.verdicts, actionsRefus));
     }
 

@@ -44,6 +44,7 @@ const COMMANDES: &[&str] = &[
     "comparer_profils",
     "suivre_journal",
     "copie_assainie",
+    "assistant_dossiers",
     "modeles_de_profil",
     "creer_profil",
     "examiner_import_profil",

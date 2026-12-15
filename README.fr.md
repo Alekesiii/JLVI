@@ -26,6 +26,15 @@
 
 <p align="center"><a href="README.md">English</a> · <b>Français</b></p>
 
+### [Windows · Télécharger JLVI 0.6.3 avec le lanceur 0.4.1](https://github.com/Alekesiii/JLVI/releases/download/launcher-v0.4.1/JLVI-0.6.3-launcher-0.4.1-windows-x64.zip)
+
+1. Extrayez le ZIP complet dans un nouveau dossier sur le disque de votre choix. Ouvrez `launcher\jlvi-lanceur.exe`. Au premier démarrage, vérifiez et enregistrez la configuration proposée.
+2. Cliquez sur **Configurer JLVI**. Pour corriger un profil existant, ouvrez **Profils**, sélectionnez le profil et cliquez sur **Relier ce profil à JLVI**. Cette action met à jour les chemins et les références du moteur. Choisissez un nouveau profil si vous souhaitez conserver les anciens réglages séparément.
+3. Vérifiez le dossier détecté contenant `jlvi.exe`, puis choisissez le dossier du jeu et celui des sauvegardes. Sans sauvegarde, créez un dossier vide distinct. Validez, vérifiez le paquet avant de l’enregistrer et importez une copie des sauvegardes. Lancez un essai à blanc.
+4. Si vous compilez vous-même, sélectionnez le dossier de votre propre paquet complet. Le lanceur calcule son empreinte. Les empreintes publiées servent à vérifier les téléchargements officiels.
+
+Les liens de la version 0.6.3 d’origine plus bas incluent le lanceur 0.4.0.
+
 JLVI fait tourner, sur un PC, un titre Xbox Series de la génération actuelle, conçu avec le GDK de Microsoft, à partir d'une copie de ce titre qui vous appartient. Deux programmes partagent ce dépôt :
 
 - **la couche** (`jlvi.exe`), écrite en Rust sous licence GPL-3.0-or-later. Elle charge l'exécutable du titre en mémoire, répond à ses appels système de console (HLE), recompile ses shaders de console en DXIL et dessine chaque image avec Direct3D 12. Elle tourne sous Windows, et sous Linux par Proton ou Wine ;

@@ -17,7 +17,7 @@
 //! | [`a_propos`] | `allow-a-propos` | version, identifiant de construction, licence et crédits ([`jlvi_core::a_propos`]) |
 //! | [`textes_complements`] | `allow-textes-complements` | textes de `fr.json` des compléments ([`CLES_COMPLEMENTS`]) |
 //!
-//! La page ne donne jamais de chemin : un nom de profil ou de modèle, un nom nu de journal de partie, ou le contenu
+//! Hors assistant de dossiers, la page ne donne jamais de chemin : un nom de profil ou de modèle, un nom nu de journal de partie, ou le contenu
 //! d'un fichier de profil qu'elle a lu elle-même (au plus [`nouveaux_profils::TAILLE_IMPORT_MAX`] octets). Pour la
 //! source des sauvegardes, elle rend le rang et le dossier qu'on lui a montrés : le dossier ne sert qu'à vérifier que la
 //! liste n'a pas changé, et c'est celui de la recherche refaite qui est écrit.
@@ -54,6 +54,7 @@ pub const COMMANDES_GESTION: &[&str] = &[
     "comparer_profils",
     "suivre_journal",
     "copie_assainie",
+    "assistant_dossiers",
     "modeles_de_profil",
     "creer_profil",
     "examiner_import_profil",
@@ -115,7 +116,31 @@ pub const CLES_COMPLEMENTS: &[&str] = &[
     "commun.copier",
     "commun.copie_faite",
     // Profils : nouveau profil et import.
-    "profils.nouveau",
+    "onglet.profils",
+    "assistant.link",
+    "assistant.change",
+    "assistant.confirm",
+    "assistant.changed",
+    "assistant.browse",
+    "assistant.start",
+    "assistant.repair",
+    "assistant.hint",
+    "assistant.paquet",
+    "assistant.jeu",
+    "assistant.sauvegardes",
+    "assistant.paquet_hint",
+    "assistant.jeu_hint",
+    "assistant.sauvegardes_hint",
+    "assistant.paquet_error",
+    "assistant.jeu_error",
+    "assistant.sauvegardes_error",
+    "assistant.found",
+    "assistant.ok",
+    "assistant.next",
+    "assistant.advanced",
+    "assistant.warning",
+    "assistant.name",
+    "assistant.fix",
     "profils.creation.titre",
     "profils.creation.modele",
     "profils.creation.nom",
@@ -1181,3 +1206,120 @@ fn erreur_ecriture(chemin: &Path, erreur: &io::Error) -> String {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(windows)]
+fn demander_dossier() -> Option<String> {
+    use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance, CoTaskMemFree};
+    use windows::Win32::UI::Shell::{
+        FOS_FORCEFILESYSTEM, FOS_NOCHANGEDIR, FOS_PATHMUSTEXIST, FOS_PICKFOLDERS, FileOpenDialog, IFileOpenDialog,
+        SIGDN_FILESYSPATH,
+    };
+    // Tauri runs synchronous commands on its COM-initialized UI thread.
+    // Copy the shell-owned UTF-16 string before freeing it with the matching allocator.
+    unsafe {
+        let picker: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER).ok()?;
+        picker
+            .SetOptions(
+                picker.GetOptions().ok()? | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST | FOS_NOCHANGEDIR,
+            )
+            .ok()?;
+        picker.Show(None).ok()?;
+        let path = picker.GetResult().ok()?.GetDisplayName(SIGDN_FILESYSPATH).ok()?;
+        let value = path.to_string().ok();
+        CoTaskMemFree(Some(path.0.cast()));
+        value
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn demander_dossier() -> Option<String> {
+    use gtk::prelude::*;
+    let picker = gtk::FileChooserNative::new(
+        None,
+        None::<&gtk::Window>,
+        gtk::FileChooserAction::SelectFolder,
+        None,
+        None,
+    );
+    if picker.run() == gtk::ResponseType::Accept {
+        picker.filename()?.to_str().map(str::to_owned)
+    } else {
+        None
+    }
+}
+
+fn paquet_voisin(exe: &Path) -> Option<String> {
+    let parent = exe.parent()?;
+    [Some(parent), parent.parent()]
+        .into_iter()
+        .flatten()
+        .find(|dir| dir.join("jlvi.exe").is_file())
+        .and_then(Path::to_str)
+        .map(str::to_owned)
+}
+
+/// Only inspect the fixed markers for the selected folder. Never start or register a program here.
+#[tauri::command]
+pub fn assistant_dossiers(action: String, chemin: Option<String>) -> Option<String> {
+    match action.as_str() {
+        "parcourir" => demander_dossier(),
+        "detecter" => paquet_voisin(&std::env::current_exe().ok()?),
+        "jeu" | "paquet" | "sauvegardes" => {
+            let path = Path::new(chemin.as_deref()?);
+            if !path.is_absolute() || !path.is_dir() {
+                return None;
+            }
+            let dir = match action.as_str() {
+                "paquet" => {
+                    if path.join("jlvi.exe").is_file() {
+                        path
+                    } else if path.file_name()? == "launcher" && path.parent()?.join("jlvi.exe").is_file() {
+                        path.parent()?
+                    } else {
+                        return None;
+                    }
+                }
+                "jeu" if !path.join("game_scarlett_master.exe").is_file() => return None,
+                _ => path,
+            };
+            dir.to_str().map(str::to_owned)
+        }
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests_assistant {
+    use super::*;
+    #[test]
+    fn detection_et_validation() {
+        let base = std::env::temp_dir().join(format!(
+            "jlvi-assistant-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir(&base).unwrap();
+        let launcher = base.join("launcher");
+        std::fs::create_dir(&launcher).unwrap();
+        let exe = launcher.join("jlvi-lanceur");
+        let value = base.to_str().map(str::to_owned);
+        assert!(paquet_voisin(&exe).is_none());
+        assert!(assistant_dossiers("jeu".into(), value.clone()).is_none());
+        std::fs::write(base.join("jlvi.exe"), b"").unwrap();
+        assert_eq!(paquet_voisin(&exe), value);
+        assert_eq!(
+            assistant_dossiers("paquet".into(), launcher.to_str().map(str::to_owned)),
+            value
+        );
+        std::fs::write(base.join("game_scarlett_master.exe"), b"").unwrap();
+        assert_eq!(assistant_dossiers("jeu".into(), value.clone()), value);
+        assert!(assistant_dossiers("sauvegardes".into(), Some(".".into())).is_none());
+        std::fs::remove_file(base.join("game_scarlett_master.exe")).unwrap();
+        std::fs::remove_file(base.join("jlvi.exe")).unwrap();
+        std::fs::remove_dir(launcher).unwrap();
+        std::fs::remove_dir(base).unwrap();
+    }
+}

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-assistant-dossiers"
+description = "Enables the assistant_dossiers command without any pre-configured scope."
+commands.allow = ["assistant_dossiers"]
+
+[[permission]]
+identifier = "deny-assistant-dossiers"
+description = "Denies the assistant_dossiers command without any pre-configured scope."
+commands.deny = ["assistant_dossiers"]

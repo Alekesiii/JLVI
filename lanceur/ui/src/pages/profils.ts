@@ -19,7 +19,7 @@ import {
   profilAMontrer,
 } from "./lanceur.js";
 import { detailsEssai, listeVerifications, phraseVerdict, resumeVerifications } from "./vues-lanceur.js";
-import { actionsProfils, enregistrementPaquet, importSauvegardes, messageProfilAjoute } from "./complements.js";
+import { relierProfil, actionsProfils, enregistrementPaquet, importSauvegardes, messageProfilAjoute } from "./complements.js";
 import { propositionImport } from "./import-sauvegardes.js";
 
 /** Ligne de fiche : libellé et valeur. */
@@ -184,6 +184,7 @@ class EcranProfils {
           ...ligneFiche(t("profils.libelle.empreinte"), el("span", "empreinte", empreinte)),
           ...ligneFiche(t("profils.libelle.dll"), ...dll),
         ),
+        relierProfil(profil),
         enregistrementPaquet(profil.nom, profil.paquet),
       ),
     );

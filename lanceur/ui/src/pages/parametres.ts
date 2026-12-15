@@ -1,3 +1,4 @@
+import { boutonAssistant } from "./complements.js";
 // Page Paramètres (jalon 214 b) : tous les réglages de jlvi.json et du profil choisi, construits depuis le schéma du
 // cœur (jlvi_core::edition, commande parametres_schema) : sections Réglages de JLVI, Profil choisi et Variables.
 // Chaque champ montre son libellé, sa description, sa valeur, ses valeurs permises, sa valeur par défaut et l'effet d'un
@@ -540,7 +541,7 @@ class EcranParametres {
       choix.addEventListener("change", () => void this.choisirProfil(choix.value));
       outils.append(el("label", { for: "profil-parametres" }, t("parametres.page.choisir_profil")), choix);
     }
-    outils.append(bouton(t("parametres.page.creer"), () => this.dialogueCreer(), "btn", "profils"));
+    outils.append(boutonAssistant());
     const profil = this.profil;
     if (profil !== null) {
       outils.append(
@@ -829,54 +830,6 @@ class EcranParametres {
     document.body.append(dialogue);
     dialogue.showModal();
     champs[0]?.controle.focus();
-  }
-
-  /** Libellé d'un champ de profil, pris dans le schéma. */
-  private libelleProfil(cle: string): string {
-    return this.schema?.profil.find((description) => description.cle === cle)?.libelle ?? cle;
-  }
-
-  private dialogueCreer(): void {
-    const texte = (): HTMLInputElement => el("input", { type: "text", spellcheck: "false" });
-    const nom = texte();
-    const paquet = texte();
-    const exe = texte();
-    exe.value = "bin\\larp.exe";
-    const sauvegardes = texte();
-    const jeu = texte();
-    const famille = el("select");
-    const valeurs = this.schema?.profil.find((d) => d.cle === "paquet.famille")?.genre.valeurs ?? [];
-    for (const valeur of valeurs) {
-      famille.append(el("option", { value: valeur }, valeur));
-    }
-    const facultatif = (controle: HTMLInputElement): string | null => (controle.value.trim() === "" ? null : controle.value);
-    this.dialogue(
-      t("parametres.page.creer_titre"),
-      t("parametres.page.creer_aide"),
-      [
-        { id: "nouveau-nom", libelle: this.libelleProfil("nom"), controle: nom },
-        { id: "nouveau-paquet", libelle: this.libelleProfil("paquet.dossier"), controle: paquet },
-        { id: "nouveau-exe", libelle: this.libelleProfil("paquet.exe"), controle: exe },
-        { id: "nouveau-famille", libelle: this.libelleProfil("paquet.famille"), controle: famille },
-        { id: "nouveau-sauvegardes", libelle: this.libelleProfil("source_des_sauvegardes"), controle: sauvegardes },
-        { id: "nouveau-jeu", libelle: this.libelleProfil("jeu"), controle: jeu },
-      ],
-      t("parametres.page.creer_bouton"),
-      async () => {
-        const nouveau = {
-          nom: nom.value,
-          libelle: null,
-          paquet: paquet.value,
-          exe: facultatif(exe),
-          famille: famille.value === "" ? null : famille.value,
-          sha256: null,
-          source_des_sauvegardes: sauvegardes.value,
-          jeu: facultatif(jeu),
-        };
-        const compte = await appeler<CompteRendu>("parametres_creer_profil", { nouveau });
-        return { compte, profil: nom.value };
-      },
-    );
   }
 
   private dialogueNom(action: "dupliquer" | "renommer", profil: string): void {

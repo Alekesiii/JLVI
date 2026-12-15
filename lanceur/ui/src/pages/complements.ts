@@ -5,14 +5,15 @@
 // Chaque page n'appelle qu'une ou deux fonctions de ce fichier, qui construisent leur partie avec les composants de
 // toute la fenêtre (../dom.ts, icônes SVG de ../icones.ts) et ses classes : panneaux, barres d'outils, fiches, console,
 // boîtes de dialogue. Les textes viennent de fr.json (commande textes_complements, clés listées dans
-// commandes_gestion.rs), les nombres et les chemins sont déjà mis en forme par Rust. Aucun chemin ni numéro de
+// commandes_gestion.rs), les nombres et les chemins sont déjà mis en forme par Rust. Hors assistant de création, aucun chemin ni numéro de
 // processus n'est envoyé à Rust : seulement un nom de profil, un nom de journal, le contenu d'un fichier de profil
 // choisi, et le dossier montré à la confirmation.
 
 import { allerA } from "../coquille.js";
 import { type Enfant, type Ton, ajouter, bouton, cellule, chemin, el, encadre, erreurBloc, etiquette } from "../dom.js";
 import { appeler, attente, messageErreur, t, tAvec } from "./commun.js";
-import type { EtatPartie, LigneVue, ListeProfils } from "./lanceur.js";
+import { choisirProfil, listerProfils } from "./lanceur.js";
+import type { ProfilVue, EtatPartie, LigneVue, ListeProfils } from "./lanceur.js";
 import { confirmer } from "./vues-lanceur.js";
 import { boutonImportSauvegardes } from "./import-sauvegardes.js";
 
@@ -763,11 +764,12 @@ let messageProfils: string | null = null;
 /** Boutons « Nouveau profil… », « Importer un profil… » et « Importer mes sauvegardes d'un autre lanceur… »
  *  (import-sauvegardes.ts), à droite du titre de la page Profils. */
 export function actionsProfils(): HTMLElement {
-  const nouveau = bouton(t("profils.nouveau"), () => void formulaireCreation(), "btn", "profils");
+  const nouveau = boutonAssistant();
+  const copie = bouton(t("assistant.advanced"), () => void formulaireCreation(), "btn");
   nouveau.id = "nouveau-profil";
   const importer = bouton(t("profils.import.bouton"), () => formulaireImport(), "btn", "dossier");
   importer.id = "importer-profil";
-  return el("div", "ligne", nouveau, importer, boutonImportSauvegardes());
+  return el("div", "ligne", nouveau, importer, boutonImportSauvegardes(), copie);
 }
 
 /** Message du dernier profil créé ou importé, une seule fois, sous le titre ; null sinon. */
@@ -781,7 +783,7 @@ export function messageProfilAjoute(): HTMLElement | null {
 }
 
 /** Profil créé ou importé : la boîte se ferme, la page Profils est relue et le montre. */
-function profilAjoute(vue: ProfilCreeVue, fermer: () => void): void {
+function profilAjoute(vue: Pick<ProfilCreeVue, "profil" | "message">, fermer: () => void): void {
   fermer();
   messageProfils = vue.message;
   allerA("profils", { profil: vue.profil });
@@ -790,6 +792,143 @@ function profilAjoute(vue: ProfilCreeVue, fermer: () => void): void {
 /** Ligne d'une fiche : libellé (lié au champ) et valeur. */
 function ligneFiche(id: string, libelle: string, champ: HTMLElement): HTMLElement {
   return el("div", "contents", el("dt", null, el("label", { for: id }, libelle)), el("dd", null, champ));
+}
+
+
+export function boutonAssistant(): HTMLButtonElement {
+  return bouton(t("assistant.start"), () => void assistant(), "btn btn-primaire", "dossier");
+}
+
+export function aideDossiers(): HTMLElement {
+  return el("div", "section", el("p", "sous", t("assistant.fix")),
+    bouton(t("assistant.repair"), () => void assistant(), "btn", "dossier"),
+    bouton(t("onglet.profils"), () => allerA("profils"), "btn", "profils"));
+}
+
+export function relierProfil(profil: ProfilVue): HTMLButtonElement {
+  return bouton(t("assistant.link"), () => void assistant(profil), "btn btn-primaire", "dossier");
+}
+
+async function assistant(existant?: ProfilVue): Promise<void> {
+  const nom = el("input", { id: "assistant-nom", type: "text", maxlength: "32", autocomplete: "off" });
+  nom.value = existant?.nom ?? "JLVI";
+  nom.readOnly = !!existant;
+  const retour = el("div", { "aria-live": "polite" });
+  const fiche = el("dl", "fiche serree", ligneFiche(nom.id, t("profils.creation.nom"), nom));
+  const dossier = (action: string, chemin: string | null = null) =>
+    appeler<string | null>("assistant_dossiers", { action, chemin });
+  const etapes = [
+    ["paquet", t("assistant.paquet"), t("assistant.paquet_hint"), t("assistant.paquet_error")],
+    ["jeu", t("assistant.jeu"), t("assistant.jeu_hint"), t("assistant.jeu_error")],
+    ["sauvegardes", t("assistant.sauvegardes"), t("assistant.sauvegardes_hint"), t("assistant.sauvegardes_error")],
+  ] as const;
+  const champs = etapes.map(([cle, titre, aide, erreur]) => {
+    const champ = el("input", { id: "assistant-" + cle, type: "text", spellcheck: "false", autocomplete: "off" });
+    const info = el("div", { "aria-live": "polite" });
+    function indiquer(ok: boolean): void {
+      champ.setAttribute("aria-invalid", String(!ok));
+      info.replaceChildren(el("p", ok ? "assistant-ok" : "assistant-erreur", ok ? t(cle === "paquet" ? "assistant.found" : "assistant.ok") : erreur));
+    }
+    const verifier = async (): Promise<string | null> => {
+      const brut = champ.value;
+      const valeur = brut.trim().replace(/^"(.*)"$/, "$1");
+      const lu = valeur ? await dossier(cle, valeur) : null;
+      if (champ.value !== brut) return null;
+      if (lu) champ.value = lu;
+      indiquer(!!lu);
+      return lu;
+    };
+    const choisir = bouton(t("assistant.browse"), () => {
+      void dossier("parcourir").then(async (choix) => {
+        if (choix) {
+          champ.value = choix;
+          await verifier();
+        }
+      }).catch((e: unknown) => retour.replaceChildren(erreurBloc(messageErreur(e))));
+    }, "btn", "dossier");
+    champ.addEventListener("input", () => { champ.removeAttribute("aria-invalid"); info.replaceChildren(); });
+    champ.addEventListener("change", () => void verifier().catch(() => indiquer(false)));
+    fiche.append(ligneFiche(champ.id, titre, el("div", null, el("div", "ligne", champ, choisir), el("p", "sous", aide), info)));
+    return { champ, verifier, indiquer };
+  });
+  let fermer: () => void = () => undefined;
+  async function creer(): Promise<void> {
+    if (principal.disabled || !nom.isConnected) return;
+    principal.disabled = true;
+    retour.replaceChildren();
+    try {
+      const profil = nom.value.trim();
+      if (!existant && !/^[a-zA-Z0-9_-]{1,32}$/.test(profil)) {
+        retour.replaceChildren(erreurBloc(t("assistant.name")));
+        nom.focus();
+        return;
+      }
+      const [paquet, jeu, source] = await Promise.all(champs.map((c) => c.verifier()));
+      if (!paquet || !jeu || !source) {
+        champs.find((c) => c.champ.getAttribute("aria-invalid") === "true")?.champ.focus();
+        return;
+      }
+      if (source === jeu || source === paquet) {
+        champs[2]?.indiquer(false);
+        champs[2]?.champ.focus();
+        return;
+      }
+      if (!nom.isConnected) return;
+      retour.replaceChildren(attente());
+      const nouveau = { nom: profil, libelle: null, paquet, exe: "jlvi.exe", famille: "jlvi", sha256: null,
+        source_des_sauvegardes: source, jeu };
+      type Compte = { avertissements: string[] };
+      // The editor validates all changes before saving a single snapshot. Never register files automatically.
+      const compte = existant
+        ? await appeler<Compte>("parametres_modifier_lot", {
+            profil, avance: true,
+            changements: [
+              { cle: "paquet.dossier", saisie: paquet },
+              { cle: "paquet.exe", saisie: "jlvi.exe" },
+              { cle: "paquet.famille", saisie: "jlvi" },
+              { cle: "paquet.options_connues", saisie: null },
+              { cle: "paquet.dll_attendues", saisie: null },
+              { cle: "paquet.sha256_debut", saisie: null },
+              { cle: "dossier_de_travail", saisie: null },
+              { cle: "jeu", saisie: jeu },
+              { cle: "source_des_sauvegardes", saisie: source },
+            ],
+          })
+        : await appeler<Compte>("parametres_creer_profil", { nouveau });
+      choisirProfil(profil);
+      profilAjoute({ profil, message: [existant ? t("assistant.changed") : t("assistant.next"), ...compte.avertissements].join(" ") }, fermer);
+    } catch (e: unknown) {
+      retour.replaceChildren(erreurBloc(typeof e === "object" && e && "message" in e ? String(e.message) : messageErreur(e)));
+    } finally {
+      principal.disabled = false;
+    }
+  }
+  const principal = bouton(existant ? t("assistant.confirm") : t("profils.creation.bouton"), () => void creer(), "btn btn-primaire");
+  fermer = dialogue(existant ? t("assistant.link") : t("assistant.start"), [el("p", "sous", existant ? t("assistant.change") : t("assistant.hint")), fiche, retour], principal);
+  fiche.closest("dialog")?.classList.add("assistant-jlvi");
+  const premier = champs[0];
+  void dossier("detecter").then((valeur) => {
+    if (premier && valeur && !premier.champ.value) {
+      premier.champ.value = valeur;
+      premier.indiquer(true);
+    }
+  }).catch(() => undefined);
+  if (existant) {
+    for (const [i, valeur] of [existant.paquet, existant.jeu, existant.source].entries()) {
+      const c = champs[i];
+      if (!c || !valeur) continue;
+      void dossier(etapes[i]![0], valeur).then((lu) => {
+        if (lu && !c.champ.value) { c.champ.value = lu; c.indiquer(true); }
+      }).catch(() => undefined);
+    }
+    return;
+  }
+  void listerProfils().then(({ profils }) => {
+    let n = 1;
+    const noms = new Set(profils.map((p) => p.nom.toUpperCase()));
+    while (noms.has(n === 1 ? "JLVI" : "JLVI-" + n)) n++;
+    if (nom.value === "JLVI" && n > 1) nom.value = "JLVI-" + n;
+  }).catch(() => undefined);
 }
 
 async function formulaireCreation(): Promise<void> {
@@ -826,6 +965,7 @@ async function formulaireCreation(): Promise<void> {
         ligneFiche("nouveau-nom", t("profils.creation.nom"), nom),
         ligneFiche("nouveau-libelle", t("profils.creation.libelle"), libelle),
       ),
+      message("avert", t("assistant.warning")),
       el("p", "sous", modeles.aide),
       retour,
     ],

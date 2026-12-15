@@ -26,6 +26,15 @@
 
 <p align="center"><b>English</b> · <a href="README.fr.md">Français</a></p>
 
+### [Windows · Download JLVI 0.6.3 with launcher 0.4.1](https://github.com/Alekesiii/JLVI/releases/download/launcher-v0.4.1/JLVI-0.6.3-launcher-0.4.1-windows-x64.zip)
+
+1. Extract the full ZIP to a new folder on any drive and open `launcher\jlvi-lanceur.exe`. On first launch, review and save the proposed configuration.
+2. Click **Set up JLVI**. To fix an existing profile, open **Profiles**, select it and click **Connect this profile to JLVI**. This changes paths and engine references. Create a separate profile to keep old settings separate.
+3. Check the detected folder containing `jlvi.exe`, then choose the game and saves folders. If you have no saves, create a separate empty folder. Confirm, review and register the package, import a copy of your saves and run a dry run.
+4. For a local build, select your own complete package folder. The launcher calculates its hash. Published hashes verify official downloads.
+
+The original 0.6.3 release links below include launcher 0.4.0.
+
 JLVI lets one current-generation Xbox Series title, made with the Microsoft GDK, run on a PC from a copy of that title which you own. Two programs share this repository:
 
 - **the layer** (`jlvi.exe`), written in Rust and licensed GPL-3.0-or-later. It maps the title's executable into memory, answers its console system calls (HLE), recompiles its console shaders to DXIL and draws every frame through Direct3D 12. It runs on Windows, and on Linux through Proton or Wine;

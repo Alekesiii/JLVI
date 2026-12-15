@@ -2088,3 +2088,38 @@ fn prereglages_de_diagnostic_surs() {
         assert!(valider_variable(nom, r"C:\x", true).is_err(), "{nom}");
     }
 }
+
+#[test]
+#[cfg(windows)]
+fn relier_un_profil_a_une_compilation_locale() {
+    let installation = Installation::nouvelle("relier");
+    let mut edition = installation.edition();
+    let dossier = installation.base.join("JLVI local");
+    fs::create_dir(&dossier).unwrap();
+    let chemin = dossier.join("jlvi.exe");
+    let fichier = installation.fichier_profil("TEST");
+    let avant = fs::read(&fichier).unwrap();
+    let changements = [
+        Changement::valeur("paquet.dossier", dossier.to_str().unwrap()),
+        Changement::valeur("paquet.exe", "jlvi.exe"),
+        Changement::valeur("paquet.famille", "jlvi"),
+        Changement::defaut("paquet.options_connues"),
+        Changement::defaut("paquet.dll_attendues"),
+        Changement::defaut("paquet.sha256_debut"),
+        Changement::defaut("dossier_de_travail"),
+        Changement::valeur("jeu", installation.jeu.to_str().unwrap()),
+        Changement::valeur("source_des_sauvegardes", installation.sauvegardes.to_str().unwrap()),
+    ];
+    assert!(edition.modifier_lot("TEST", &changements, true).is_err());
+    assert_eq!(fs::read(&fichier).unwrap(), avant);
+    fs::write(&chemin, b"local build").unwrap();
+    let compte = edition.modifier_lot("TEST", &changements, true).unwrap();
+    assert!(!compte.instantanes.is_empty());
+    let profil = profils::lire_profil(&fichier).unwrap();
+    assert_eq!(profil.paquet.exe, "jlvi.exe");
+    assert_eq!(profil.paquet.famille, Famille::Jlvi);
+    assert_eq!(
+        profil.paquet.sha256,
+        Some(empreintes::empreinte_fichier(&chemin).unwrap().complete())
+    );
+}

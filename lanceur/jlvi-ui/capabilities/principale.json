@@ -26,6 +26,7 @@
     "allow-comparer-profils",
     "allow-suivre-journal",
     "allow-copie-assainie",
+    "allow-assistant-dossiers",
     "allow-modeles-de-profil",
     "allow-creer-profil",
     "allow-examiner-import-profil",

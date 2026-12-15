@@ -1,3 +1,4 @@
+import { boutonAssistant } from "./complements.js";
 // Page Machine (jalon 214) : relevé de ce PC en lecture seule, et configuration recommandée avec la raison de chaque
 // réglage. Au premier lancement (aucun jlvi.json), la fenêtre s'ouvre ici (premierLancement, appelée par main.ts) :
 // la proposition s'affiche tout de suite, et rien n'est écrit sans un clic sur « Enregistrer cette configuration ».
@@ -152,7 +153,7 @@ async function enregistrer(zone: HTMLElement, vue: VueProposition, remplacer: bo
     const ecrit = await appeler<VueEcriture>("enregistrer_configuration", { numero: vue.numero, remplacer });
     // Premier lancement : des sauvegardes d'un autre lanceur trouvées, et aucun profil n'a de copie ? L'assistant
     // d'import se propose ici.
-    zone.replaceChildren(encadre("ok", null, el("p", {}, ecrit.message)), propositionImport());
+    zone.replaceChildren(encadre("ok", null, el("p", {}, ecrit.message)), boutonAssistant(), propositionImport());
   } catch (erreur: unknown) {
     zone.replaceChildren(erreurBloc(texteErreur(erreur)));
   }

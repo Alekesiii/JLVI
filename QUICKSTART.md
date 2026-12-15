@@ -61,7 +61,13 @@ The programs are not code-signed: if Windows SmartScreen shows "Windows protecte
    Add `-WhatIf` first if you want to see what it would write. Do it **before** step 4: the launcher records the
    DLLs of the folder when it registers it.
 
-### 3. Let the launcher configure itself, then create your profile
+### 3. Set up your profile
+
+**Launcher 0.4.1 for Windows** — Open `launcher\jlvi-lanceur.exe`, review and save the proposed configuration, then click **Set up JLVI**. Select the folder containing `jlvi.exe`, your game folder and the source of your saves. For a fresh start, select a separate empty folder.
+
+Already have a profile pointing to the wrong drive? Go to **Profiles**, select it and click **Connect this profile to JLVI**. Check the three folders before confirming. This updates the package settings and reads the hash of your own executable. Only use a trusted download or your own build. Review the package before registering it, import your saves if needed and run a dry run. Existing saves are left in place.
+
+The following commands are the alternative command-line steps.
 
 ```powershell
 cd C:\JLVI\JLVI-0.6.3

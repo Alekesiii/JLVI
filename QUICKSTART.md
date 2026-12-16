@@ -67,7 +67,7 @@ The programs are not code-signed: if Windows SmartScreen shows "Windows protecte
 
 The Windows ZIP includes Microsoft D3D12Core.dll (Agility SDK 1.620.2). Use and redistribution of this component require agreement to the Microsoft terms in D3D12/LICENSE.txt.
 
-**Launcher 0.4.3 for Windows** — Open `launcher\jlvi-lanceur.exe`, review and save the proposed configuration, then click **Set up JLVI**. Select the folder containing `jlvi.exe`, your game folder and the source of your saves. For a fresh start, select a separate empty folder.
+**Launcher 0.6.4 for Windows** — Open `launcher\jlvi-lanceur.exe`, review and save the proposed configuration, then click **Set up JLVI**. Select the folder containing `jlvi.exe`, your game folder and the source of your saves. For a fresh start, select a separate empty folder.
 
 Already have a profile pointing to the wrong drive? Go to **Profiles**, select it and click **Connect this profile to JLVI**. Check the three folders before confirming. This updates the package settings and reads the hash of your own executable. Only use a trusted download or your own build. Review the package before registering it, import your saves if needed and run a dry run. Existing saves are left in place.
 

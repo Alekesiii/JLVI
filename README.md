@@ -8,7 +8,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Alekesiii/JLVI/releases/tag/launcher-v0.4.3"><img src="https://img.shields.io/github/v/release/Alekesiii/JLVI?label=version&color=d23a7a" alt="Latest version"></a>
+  <a href="https://github.com/Alekesiii/JLVI/releases/tag/v0.6.4"><img src="https://img.shields.io/github/v/release/Alekesiii/JLVI?label=version&color=d23a7a" alt="Latest version"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0--or--later-5b1a6e" alt="License: GPL-3.0-or-later"></a>
   <img src="https://img.shields.io/badge/platform-Windows%2010%20%7C%2011%20%C2%B7%20Linux-0078D6" alt="Platform: Windows 10 or 11, and Linux">
   <img src="https://img.shields.io/badge/graphics-NVIDIA%20%C2%B7%20AMD%20%C2%B7%20Intel-ff7a4f" alt="Graphics: NVIDIA, AMD and Intel">
@@ -17,7 +17,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Alekesiii/JLVI/releases/tag/launcher-v0.4.3"><img src="https://img.shields.io/badge/Download-latest%20release-d23a7a?style=for-the-badge" alt="Download the latest release"></a>
+  <a href="https://github.com/Alekesiii/JLVI/releases/tag/v0.6.4"><img src="https://img.shields.io/badge/Download-latest%20release-d23a7a?style=for-the-badge" alt="Download the latest release"></a>
   &nbsp;
   <a href="https://discord.gg/W9fQn59dgT"><img src="https://img.shields.io/badge/Join-Discord-5865F2?style=for-the-badge&logo=discord&logoColor=white" alt="Join the Discord"></a>
   &nbsp;
@@ -26,7 +26,7 @@
 
 <p align="center"><b>English</b> · <a href="README.fr.md">Français</a></p>
 
-### [Windows · Download JLVI 0.6.3 with launcher 0.4.3](https://github.com/Alekesiii/JLVI/releases/download/launcher-v0.4.3/JLVI-0.6.3-launcher-0.4.3-windows-x64.zip)
+### [Windows · Download JLVI 0.6.3 with launcher 0.6.4](https://github.com/Alekesiii/JLVI/releases/download/v0.6.4/JLVI-0.6.4-windows-x64.zip)
 
 1. Extract the full ZIP to a new folder on any drive and open `launcher\jlvi-lanceur.exe`. On first launch, review and save the proposed configuration.
 2. Click **Set up JLVI**. To fix an existing profile, open **Profiles**, select it and click **Connect this profile to JLVI**. This changes paths and engine references. Create a separate profile to keep old settings separate.
@@ -39,7 +39,7 @@ The Windows ZIP includes Microsoft D3D12Core.dll (Agility SDK 1.620.2). Use and 
 
 **Save import** — Select the save source, then the JLVI and game folders. Review both paths before copying. No specific drive is required.
 
-**Windows notice** — Antivirus engines flagged the 0.4.0 launcher and setup program. Avoid both files pending review. Version 0.4.3 is unsigned. SHA-256 checksums verify download integrity and do not guarantee safety.
+**Windows notice** — Antivirus engines flagged the 0.4.0 launcher and setup program. Avoid both files pending review. Version 0.6.4 is unsigned. SHA-256 checksums verify download integrity and do not guarantee safety.
 
 JLVI lets one current-generation Xbox Series title, made with the Microsoft GDK, run on a PC from a copy of that title which you own. Two programs share this repository:
 
@@ -64,10 +64,10 @@ The layer descends from vodka by skuza, a member of the larp family, and JLVI 0.
 
 ### Windows
 
-1. **Download and check.** On the [Releases](https://github.com/Alekesiii/JLVI/releases) page, take `JLVI-0.6.3-launcher-0.4.3-windows-x64.zip` and `SHA256SUMS.txt` from the same release, then compare them in PowerShell. Discard any file whose hash differs.
+1. **Download and check.** On the [Releases](https://github.com/Alekesiii/JLVI/releases) page, take `JLVI-0.6.4-windows-x64.zip` and `SHA256SUMS.txt` from the same release, then compare them in PowerShell. Discard any file whose hash differs.
 
    ```powershell
-   Get-FileHash -Algorithm SHA256 .\JLVI-0.6.3-launcher-0.4.3-windows-x64.zip
+   Get-FileHash -Algorithm SHA256 .\JLVI-0.6.4-windows-x64.zip
    ```
 
 2. **Extract to a folder of your own**, for example `C:\JLVI\`: not inside the title folder, not under `Program Files`, not on a network drive. The layer `jlvi.exe` sits at the root of the archive and the launcher in `launcher\`.

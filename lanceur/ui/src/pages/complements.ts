@@ -626,7 +626,7 @@ interface PaquetEnregistreVue {
  * « Enregistrer le paquet… », sous la fiche du paquet d'un profil : confirmation avec le dossier du paquet, puis le
  * nombre d'exe et de DLL relevés, ou le refus (exe qui ne correspond pas au profil, lien dans le paquet…).
  */
-export function enregistrementPaquet(profil: string, paquet: string): HTMLElement {
+export function enregistrementPaquet(profil: string, paquet: string, variables: [string, string][] = []): HTMLElement {
   const resultat = el("div", { "aria-live": "polite" });
   const enregistrer = bouton(
     t("profils.enregistrer_paquet"),
@@ -635,7 +635,60 @@ export function enregistrementPaquet(profil: string, paquet: string): HTMLElemen
     "bouclier",
   );
   enregistrer.id = "enregistrer-paquet";
-  return el("div", null, el("div", "actions", enregistrer), el("p", "sous texte-court", t("profils.paquet.aide")), resultat);
+  const choix = (valeurs: string[]): HTMLSelectElement => {
+    const liste = el("select", {});
+    for (const valeur of valeurs) liste.append(el("option", {value: valeur}, valeur));
+    return liste;
+  };
+  const sortie = choix(["1080p", "1440p", "2160p", "720p"]);
+  const echelle = choix(["0.667", "1", "0.77", "0.58", "0.5"]);
+  const moteur = choix(["DLSS", "FSR", "XeSS"]);
+  const config = new Map(variables);
+  const definir = (liste: HTMLSelectElement, value: string | undefined) => {
+    if (!value) return;
+    if (!Array.from(liste.options).some(o => o.value === value)) liste.append(el("option",{value},value));
+    liste.value=value;
+  };
+  definir(sortie,config.get("LARP_RESOLUTION"));
+  definir(echelle,config.get("LARP_UPSCALER_SCALE"));
+  definir(moteur,config.get("LARP_UPSCALER")?.toUpperCase());
+  const prediction = el("output", {"aria-live":"polite"});
+  const dimensions: Record<string, [number, number]> = {"4k":[3840,2160],"2160p":[3840,2160],"1440p":[2560,1440],"1080p":[1920,1080],"720p":[1280,720]};
+  const afficher = () => {
+    const taille = dimensions[sortie.value] ?? sortie.value.split("x").map(Number);
+    const facteur = Number(echelle.value);
+    prediction.textContent = taille.length === 2 && taille.every(Number.isFinite) && facteur > 0
+      ? "≈ " + taille.map(v => Math.round(v*facteur/8)*8).join(" × ") + " → " + taille.join(" × ") : "";
+  };
+  sortie.addEventListener("change",afficher);
+  echelle.addEventListener("change",afficher);
+  afficher();
+  const modules = choix(["DLSS", "FSR", "XeSS", "SDL3"]);
+  const appliquer = bouton(t("assistant.apply"), async () => {
+    appliquer.disabled = true;
+    try {
+      await appeler("parametres_modifier_lot", {profil, avance:true, changements:[
+        {cle:"variables.LARP_RESOLUTION",saisie:sortie.value},
+        {cle:"variables.LARP_UPSCALER",saisie:moteur.value.toLowerCase()},
+        {cle:"variables.LARP_UPSCALER_SCALE",saisie:echelle.value},
+        ...(["DLSS","FSR","XESS"].map(n => ({cle:"variables.LARP_"+n+"_PATH",saisie:"{paquet}\\"+n.toLowerCase()}))),
+      ]});
+      resultat.replaceChildren(el("p", null,t("assistant.saved")));
+    } catch (e) { resultat.replaceChildren(erreurBloc(messageErreur(e))); }
+    finally { appliquer.disabled=false; }
+  });
+  const installer = bouton(t("assistant.module"), async () => {
+    installer.disabled=true;
+    resultat.replaceChildren(attente());
+    try {
+      await appeler("installer_module",{profil,module:modules.value});
+      resultat.replaceChildren(el("p",null,t("assistant.installed")));
+    } catch(e) { resultat.replaceChildren(erreurBloc(messageErreur(e))); }
+    finally { installer.disabled=false; }
+  });
+  return el("div", null, el("div", "actions", enregistrer), el("p", "sous texte-court", t("profils.paquet.aide")),
+    el("div","actions",el("label",null,t("assistant.display"),sortie),el("label",null,"Upscaler",moteur),
+    el("label",null,t("assistant.scale"),echelle),prediction,appliquer),el("div","actions",modules,installer),resultat);
 }
 
 async function enregistrerPaquet(profil: string, paquet: string, resultat: HTMLElement): Promise<void> {
@@ -841,6 +894,7 @@ async function assistant(existant?: ProfilVue): Promise<void> {
     const choisir = bouton(t("assistant.browse"), () => {
       void dossier("parcourir").then(async (choix) => {
         if (choix) {
+          if (cle === "sauvegardes") { frais.checked = false; champ.disabled = false; }
           champ.value = choix;
           await verifier();
         }
@@ -851,6 +905,13 @@ async function assistant(existant?: ProfilVue): Promise<void> {
     fiche.append(ligneFiche(champ.id, titre, el("div", null, el("div", "ligne", champ, choisir), el("p", "sous", aide), info)));
     return { champ, verifier, indiquer };
   });
+  const frais = el("input", { type: "checkbox", id: "assistant-frais" });
+  frais.checked = !existant;
+  const sourceChamp = champs[2]!.champ;
+  sourceChamp.disabled = frais.checked;
+  frais.addEventListener("change", () => { sourceChamp.disabled = frais.checked; });
+  sourceChamp.addEventListener("input", () => { frais.checked = false; });
+  fiche.append(ligneFiche(frais.id, t("assistant.fresh"), frais));
   let fermer: () => void = () => undefined;
   async function creer(): Promise<void> {
     if (principal.disabled || !nom.isConnected) return;
@@ -863,7 +924,7 @@ async function assistant(existant?: ProfilVue): Promise<void> {
         nom.focus();
         return;
       }
-      const [paquet, jeu, source] = await Promise.all(champs.map((c) => c.verifier()));
+      const [paquet, jeu, source] = await Promise.all(champs.map((c,i) => i === 2 && frais.checked ? dossier("vide") : c.verifier()));
       if (!paquet || !jeu || !source) {
         champs.find((c) => c.champ.getAttribute("aria-invalid") === "true")?.champ.focus();
         return;
@@ -896,6 +957,20 @@ async function assistant(existant?: ProfilVue): Promise<void> {
           })
         : await appeler<Compte>("parametres_creer_profil", { nouveau });
       choisirProfil(profil);
+      const compteur = el("output",{});
+      retour.replaceChildren(el("p", null, t("assistant.prepare")), compteur);
+      const minuterie = window.setInterval(() => {
+        void appeler<number|null>("progression_import",{profil}).then(n => {
+          if (n !== null) compteur.textContent = (n / 1048576).toFixed(1) + " MiB";
+        }).catch(() => undefined);
+      },1400);
+      try { await appeler("preparer_donnees", { profil }); }
+      catch (err) {
+        window.clearInterval(minuterie);
+        profilAjoute({ profil, message: t("assistant.retry") + " " + messageErreur(err) }, fermer);
+        return;
+      }
+      window.clearInterval(minuterie);
       profilAjoute({ profil, message: [existant ? t("assistant.changed") : t("assistant.next"), ...compte.avertissements].join(" ") }, fermer);
     } catch (e: unknown) {
       retour.replaceChildren(erreurBloc(typeof e === "object" && e && "message" in e ? String(e.message) : messageErreur(e)));

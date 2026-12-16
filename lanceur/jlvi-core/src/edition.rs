@@ -2522,7 +2522,7 @@ impl Edition {
             prefixe_journal: None,
             variables: VARIABLES_NOUVEAU_PROFIL
                 .iter()
-                .map(|(n, v)| ((*n).to_owned(), (*v).to_owned()))
+                .map(|(n, v)| ((*n).to_owned(), if nouveau.exe.as_deref() == Some("jlvi.exe") { v.replace(r"{paquet}\bin\", r"{paquet}\") } else { (*v).to_owned() }))
                 .collect(),
             arguments: ARGUMENTS_PAR_DEFAUT.iter().map(|a| (*a).to_owned()).collect(),
             code_tiers: None,

@@ -508,6 +508,12 @@ class Assistant {
     if (this.copieEnCours) return;
     this.copieEnCours = true;
     this.montrer([this.attente(t("import.assistant.copie_en_cours"))], []);
+    const compteur = el("output", {});
+    this.corps.append(compteur);
+    const minuterie = window.setInterval(() => {
+      void appeler<number | null>("progression_import", {profil: cible.genre === "nouveau" ? cible.nom : cible.profil.nom})
+        .then(n => { if (n !== null) compteur.textContent = (n / 1048576).toFixed(1) + " MiB"; }).catch(() => undefined);
+    }, 1400);
     let resultat: ResultatImportVue;
     try {
       resultat = await appeler<ResultatImportVue>("assistant_import_faire", {
@@ -517,8 +523,10 @@ class Assistant {
           nouveau: cible.genre === "nouveau" ? { modele: "jlvi", paquet: cible.paquet, jeu: cible.jeu, nom: cible.nom, libelle: cible.libelle } : null,
         },
       });
+      window.clearInterval(minuterie);
       this.copieEnCours = false;
     } catch (erreur: unknown) {
+      window.clearInterval(minuterie);
       this.copieEnCours = false;
       if (numero === this.numero) {
         this.montrer([erreurBloc(texteErreur(erreur))], [bouton(t("import.assistant.retour"), () => this.etapeConfirmation())]);

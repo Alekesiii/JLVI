@@ -633,6 +633,15 @@ pub fn construire(profil: &ProfilLancement, contexte: &Contexte<'_>) -> Result<L
         exiger_absolu(dossier, "diagnostic", &invalide)?;
         poser_diagnostic(&mut variables, contexte.fonctions, dossier);
     }
+    if profil.paquet.famille == "jlvi" {
+        for v in &mut variables {
+            if v.nom == "LARP_RESOLUTION"
+                && let Some((largeur, hauteur)) = crate::rendu::sortie_de(&v.valeur)
+            {
+                v.valeur = format!("{largeur}x{hauteur}");
+            }
+        }
+    }
     let mut code_tiers = code_tiers;
     if !contexte.script_hooks.is_empty() && contexte.fonctions.script_hooks {
         for hook in contexte.script_hooks {
@@ -826,7 +835,11 @@ fn exiger_absolu(chemin: &str, champ: &str, invalide: &dyn Fn(&str, &str) -> Ref
 
 /// Mêmes caractères, casse ignorée sous Windows, gardée sous Linux.
 fn meme_casse(a: &str, b: &str) -> bool {
-    if cfg!(windows) { a.eq_ignore_ascii_case(b) } else { a == b }
+    if cfg!(windows) {
+        a.eq_ignore_ascii_case(b)
+    } else {
+        a == b
+    }
 }
 
 /// Même texte de chemin, casse (sous Windows) et barre finale ignorées.
@@ -1389,6 +1402,22 @@ mod tests {
         vodka.paquet.famille = "jlvi".to_owned();
         let lancement = construire(&vodka, &contexte(JEU_SANS_ESPACE, &[], &[])).unwrap();
         assert_eq!(ajouts_jlvi(&lancement), [(NO_MODS, "1"), (ULTRAWIDE, "0")]);
+    }
+
+    #[test]
+    fn profil_jlvi_envoie_les_dimensions_a_la_couche() {
+        let mut p = profil(H6);
+        p.paquet.famille = "jlvi".into();
+        for (alias, taille) in [("1440p", "2560x1440"), ("2160p", "3840x2160")] {
+            p.variables.retain(|(n, _)| n != "LARP_RESOLUTION");
+            p.variables.push(("LARP_RESOLUTION".into(), alias.into()));
+            let v = construire(&p, &contexte(JEU_SANS_ESPACE, &[], &[])).unwrap();
+            assert!(
+                v.variables
+                    .iter()
+                    .any(|v| v.nom == "LARP_RESOLUTION" && v.valeur == taille)
+            );
+        }
     }
 
     #[test]
@@ -2105,7 +2134,10 @@ mod tests {
         let eteint = avec(None, toutes).unwrap();
         assert!(!en_mode_diagnostic(&eteint));
         for nom in [DIAGNOSTIC, JOURNAL_PLANTAGES, MINIDUMPS] {
-            assert!(eteint.variables.iter().all(|v| v.nom != nom), "{nom} posée sans le mode diagnostic");
+            assert!(
+                eteint.variables.iter().all(|v| v.nom != nom),
+                "{nom} posée sans le mode diagnostic"
+            );
         }
         let allume = avec(Some(dossier), toutes).unwrap();
         assert!(en_mode_diagnostic(&allume));
@@ -2131,7 +2163,10 @@ mod tests {
             script_hooks: true,
             ..FonctionsCouche::default()
         };
-        let hooks = vec![r"E:\JLVI-test\mods\G7\a.dll".to_owned(), r"E:\JLVI-test\mods\G7\B\b.asi".to_owned()];
+        let hooks = vec![
+            r"E:\JLVI-test\mods\G7\a.dll".to_owned(),
+            r"E:\JLVI-test\mods\G7\B\b.asi".to_owned(),
+        ];
         let avec = |hooks: &[String], fonctions| {
             construire(
                 &profil(G7),
@@ -2153,7 +2188,10 @@ mod tests {
         // LARP_NO_MODS reste à 1 : la couche ne parcourt aucun dossier d'elle-même.
         assert_eq!(valeur_de(&deux.variables, NO_MODS), "1");
         // Couche sans la fonction : rien.
-        assert_eq!(script_hooks_poses(&avec(&hooks, FonctionsCouche::default()).unwrap()), 0);
+        assert_eq!(
+            script_hooks_poses(&avec(&hooks, FonctionsCouche::default()).unwrap()),
+            0
+        );
         // Chemin relatif ou avec `;` : refus.
         assert!(avec(&["a.dll".to_owned()], fonctions).is_err());
         assert!(avec(&[r"E:\x;y.dll".to_owned()], fonctions).is_err());

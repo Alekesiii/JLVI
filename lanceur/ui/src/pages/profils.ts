@@ -185,7 +185,7 @@ class EcranProfils {
           ...ligneFiche(t("profils.libelle.dll"), ...dll),
         ),
         relierProfil(profil),
-        enregistrementPaquet(profil.nom, profil.paquet),
+        enregistrementPaquet(profil.nom, profil.paquet, profil.variables),
       ),
     );
 

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-preparer-donnees"
+description = "Enables the preparer_donnees command without any pre-configured scope."
+commands.allow = ["preparer_donnees"]
+
+[[permission]]
+identifier = "deny-preparer-donnees"
+description = "Denies the preparer_donnees command without any pre-configured scope."
+commands.deny = ["preparer_donnees"]

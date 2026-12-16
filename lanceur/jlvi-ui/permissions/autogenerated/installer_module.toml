@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-installer-module"
+description = "Enables the installer_module command without any pre-configured scope."
+commands.allow = ["installer_module"]
+
+[[permission]]
+identifier = "deny-installer-module"
+description = "Denies the installer_module command without any pre-configured scope."
+commands.deny = ["installer_module"]

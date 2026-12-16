@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-progression-import"
+description = "Enables the progression_import command without any pre-configured scope."
+commands.allow = ["progression_import"]
+
+[[permission]]
+identifier = "deny-progression-import"
+description = "Denies the progression_import command without any pre-configured scope."
+commands.deny = ["progression_import"]

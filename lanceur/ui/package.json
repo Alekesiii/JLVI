@@ -1,6 +1,6 @@
 {
   "name": "jlvi-ui-pages",
-  "version": "0.4.3",
+  "version": "0.6.4",
   "description": "Pages du lanceur JLVI (TypeScript sans framework), embarquées par jlvi-ui depuis dist/",
   "private": true,
   "license": "GPL-3.0-or-later",

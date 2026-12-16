@@ -55,6 +55,9 @@ pub const COMMANDES_GESTION: &[&str] = &[
     "suivre_journal",
     "copie_assainie",
     "assistant_dossiers",
+    "progression_import",
+    "preparer_donnees",
+    "installer_module",
     "modeles_de_profil",
     "creer_profil",
     "examiner_import_profil",
@@ -121,6 +124,15 @@ pub const CLES_COMPLEMENTS: &[&str] = &[
     "assistant.change",
     "assistant.confirm",
     "assistant.changed",
+    "assistant.fresh",
+    "assistant.prepare",
+    "assistant.display",
+    "assistant.scale",
+    "assistant.apply",
+    "assistant.module",
+    "assistant.saved",
+    "assistant.installed",
+    "assistant.retry",
     "assistant.browse",
     "assistant.start",
     "assistant.repair",
@@ -1240,11 +1252,94 @@ fn paquet_voisin(exe: &Path) -> Option<String> {
         .map(str::to_owned)
 }
 
+#[tauri::command]
+pub fn progression_import(jouer: tauri::State<'_, EtatJouer>, profil: String) -> Option<u64> {
+    let (p, config) = trouver_profil(jouer.contexte(), &profil).ok()?;
+    jlvi_core::sauvegardes::octets_traites(&p.chemin_donnees(&config.racine))
+}
+
+/// Prepare the profile copy through the normal guarded importer.
+#[tauri::command]
+pub async fn preparer_donnees(jouer: tauri::State<'_, EtatJouer>, profil: String) -> Result<(), String> {
+    let contexte = jouer.contexte().clone();
+    en_tache_de_fond(move || {
+        let (p, config) = trouver_profil(&contexte, &profil)?;
+        if p.chemin_donnees(&config.racine).is_dir() {
+            return Ok(());
+        }
+        importer_sauvegardes_de(&contexte, &profil).map(|_| ())
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn installer_module(
+    jouer: tauri::State<'_, EtatJouer>,
+    profil: String,
+    module: String,
+) -> Result<(), String> {
+    let contexte = jouer.contexte().clone();
+    en_tache_de_fond(move || {
+        if !cfg!(windows) || jlvi_core::diagnostic::est_eleve() != Some(false) {
+            return Err(texte("assistant.windows"));
+        }
+        let components = match module.as_str() {
+            "DLSS" => "DLSS,Streamline",
+            "FSR" => "FSR",
+            "XeSS" => "XeSS",
+            "SDL3" => "SDL3",
+            _ => return Err(texte("assistant.module")),
+        };
+        let (p, _) = trouver_profil(&contexte, &profil)?;
+        let local = std::env::current_exe()
+            .ok()
+            .and_then(|exe| paquet_voisin(&exe))
+            .ok_or_else(|| texte("assistant.paquet_error"))?;
+        let root = std::fs::canonicalize(&local).map_err(|e| e.to_string())?;
+        if std::fs::canonicalize(&p.paquet.dossier).map_err(|e| e.to_string())? != root {
+            return Err(texte("assistant.paquet_error"));
+        }
+        let shell = Path::new(&std::env::var_os("SystemRoot").ok_or_else(|| texte("assistant.windows"))?)
+            .join(r"System32\WindowsPowerShell\v1.0\powershell.exe");
+        let body = include_str!("../../../scripts/get-runtimes.ps1");
+        let command = "& ([ScriptBlock]::Create($env:JLVI_MODULE_SCRIPT)) -Destination $env:JLVI_MODULE_ROOT -Components $env:JLVI_MODULE_LIST";
+        let mut process = std::process::Command::new(shell);
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            process.creation_flags(0x08000000);
+        }
+        let res = process
+            .args(["-NoProfile", "-NonInteractive", "-Command", command])
+            .env("JLVI_MODULE_SCRIPT", body)
+            .env("JLVI_MODULE_ROOT", local)
+            .env("JLVI_MODULE_LIST", components)
+            .output()
+            .map_err(|e| e.to_string())?;
+        if !res.status.success() {
+            return Err(String::from_utf8_lossy(&res.stderr).into_owned());
+        }
+        Ok(())
+    })
+    .await
+}
+
 /// Only inspect the fixed markers for the selected folder. Never start or register a program here.
 #[tauri::command]
 pub fn assistant_dossiers(action: String, chemin: Option<String>) -> Option<String> {
     match action.as_str() {
         "parcourir" => demander_dossier(),
+        "vide" => {
+            let root = jlvi_core::config::racine_par_defaut()?;
+            let dir = root.join("source-vide");
+            std::fs::create_dir_all(&dir).ok()?;
+            if dir.canonicalize().ok()? != root.canonicalize().ok()?.join("source-vide")
+                || std::fs::read_dir(&dir).ok()?.next().is_some()
+            {
+                return None;
+            }
+            dir.to_str().map(str::to_owned)
+        }
         "detecter" => paquet_voisin(&std::env::current_exe().ok()?),
         "jeu" | "paquet" | "sauvegardes" => {
             let path = Path::new(chemin.as_deref()?);

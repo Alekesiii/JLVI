@@ -355,6 +355,43 @@ pub fn empreinte_arborescence(dossier: &Path) -> Result<Empreinte, Erreur> {
     Ok(Empreinte { entrees })
 }
 
+// The active import owns its counter. Callers can poll by destination without scanning the saves.
+type Compteur = std::sync::Arc<std::sync::atomic::AtomicU64>;
+static IMPORTS: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<PathBuf, Compteur>>> =
+    std::sync::LazyLock::new(Default::default);
+thread_local! { static LOCAL: std::cell::RefCell<Option<Compteur>> = const { std::cell::RefCell::new(None) }; }
+pub fn octets_traites(destination: &Path) -> Option<u64> {
+    IMPORTS
+        .lock()
+        .ok()?
+        .get(destination)
+        .map(|v| v.load(std::sync::atomic::Ordering::Relaxed))
+}
+struct Activite(PathBuf, Option<Compteur>);
+impl Activite {
+    fn commencer(destination: &Path) -> Self {
+        let valeur = Compteur::default();
+        IMPORTS
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(destination.into(), valeur.clone());
+        Self(destination.into(), LOCAL.replace(Some(valeur)))
+    }
+}
+impl Drop for Activite {
+    fn drop(&mut self) {
+        LOCAL.replace(self.1.take());
+        IMPORTS.lock().unwrap_or_else(|e| e.into_inner()).remove(&self.0);
+    }
+}
+fn octets_lus(n: usize) {
+    LOCAL.with_borrow(|v| {
+        if let Some(v) = v {
+            v.fetch_add(n as u64, std::sync::atomic::Ordering::Relaxed);
+        }
+    });
+}
+
 /// Importe les sauvegardes par copie vérifiée : `source` → `<destination>.partiel` → `destination`.
 ///
 /// Les conteneurs de sauvegarde de la source sont examinés avant toute écriture, et ceux de la copie avant son
@@ -391,6 +428,7 @@ where
     if existe(&destination) {
         return Err(Erreur::DejaPresent { chemin: destination });
     }
+    let _activite = Activite::commencer(&destination);
     let partiel = chemin_partiel(&destination);
     verifier_conteneurs(source)?;
     if existe(&partiel) {
@@ -685,6 +723,7 @@ fn copier_fichier(source: &Path, cible: &Path, tampon: &mut [u8]) -> Result<(u64
             Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
             Err(e) => return Err(lecture_impossible(source, &e)),
         };
+        octets_lus(lus);
         calcul.update(&tampon[..lus]);
         sortie.write_all(&tampon[..lus]).map_err(|e| ecriture(cible, &e))?;
         taille += lus as u64;
@@ -706,6 +745,7 @@ fn sha256_fichier(chemin: &Path, tampon: &mut [u8]) -> Result<(u64, [u8; 32]), E
             Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
             Err(e) => return Err(lecture_impossible(chemin, &e)),
         };
+        octets_lus(lus);
         calcul.update(&tampon[..lus]);
         taille += lus as u64;
     }
